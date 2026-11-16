@@ -49,7 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.inboxzero.data.local.UserPreferences
+import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
@@ -76,17 +76,17 @@ import kotlin.math.abs
  */
 @Composable
 fun InboxScreen(
-    userPreferences: UserPreferences,
+    userPreferenceSettings: UserPreferenceSettings,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
 
-    // --- 1. 监听 UserPreferences 实验参数配置 ---
-    val isAiEnabled by userPreferences.isAiEngineEnabled.collectAsState()
-    val isAutoFoldEnabled by userPreferences.isAutoFoldNoise.collectAsState()
-    val thresholdIndex by userPreferences.thresholdIndex.collectAsState()
-    val isHapticEnabled by userPreferences.isHapticEnabled.collectAsState()
+    // --- 1. 监听 UserPreferenceSettings 实验参数配置 ---
+    val isAiEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
+    val isAutoFoldEnabled by userPreferenceSettings.isAutoFoldNoise.collectAsState()
+    val thresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
+    val isHapticEnabled by userPreferenceSettings.isHapticEnabled.collectAsState()
 
     val thresholdScore = when (thresholdIndex) {
         0 -> 20
@@ -132,6 +132,7 @@ fun InboxScreen(
                     session.copy(
                         isAnalyzing = false,
                         urgencyScore = 92,
+                        aiScore = 92,
                         aiSummary = "下午 3 点实验设备已就绪，请带好实验知情同意书"
                     )
                 } else {
@@ -513,7 +514,8 @@ fun InboxScreen(
                                     if (idx != -1) {
                                         val current = sessionList[idx]
                                         sessionList[idx] = current.copy(
-                                            urgencyScore = maxOf(thresholdScore + 15, 75)
+                                            urgencyScore = maxOf(thresholdScore + 15, 75),
+                                            isUserPromoted = true
                                         )
                                     }
                                 }

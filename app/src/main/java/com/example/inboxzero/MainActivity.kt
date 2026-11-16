@@ -22,14 +22,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val userPreferences = (application as InboxZeroApplication).userPreferences
+        val userPreferenceSettings = (application as InboxZeroApplication).userPreferenceSettings
 
         setContent {
             val systemDark = isSystemInDarkTheme()
 
-            val savedDarkMode by userPreferences.isDarkMode.collectAsState()
-            val fontScaleIndex by userPreferences.fontScaleIndex.collectAsState()
-            val currentLanguage by userPreferences.language.collectAsState()
+            val savedDarkMode by userPreferenceSettings.isDarkMode.collectAsState()
+            val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
+            val currentLanguage by userPreferenceSettings.language.collectAsState()
 
             val isDarkModeEffective = savedDarkMode ?: systemDark
 
@@ -51,14 +51,14 @@ class MainActivity : ComponentActivity() {
                 ) {
                     MainScaffold(
                         inboxPageContent = {
-                            InboxScreen(userPreferences = userPreferences)
+                            InboxScreen(userPreferenceSettings = userPreferenceSettings)
                         },
                         analyticsPageContent = {
                             AnalyticsScreen()
                         },
                         settingsPageContent = {
                             SettingsScreen(
-                                userPreferences = userPreferences,
+                                userPreferenceSettings = userPreferenceSettings,
                                 isDarkModeEffective = isDarkModeEffective
                             )
                         }

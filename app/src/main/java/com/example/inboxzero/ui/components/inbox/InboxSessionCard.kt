@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
@@ -88,19 +89,11 @@ enum class UiAppCategory(val tabIndex: Int, val color: Color) {
 }
 
 fun InboxSession.resolveUiCategory(): UiAppCategory {
-    val pkg = packageName.lowercase(Locale.ROOT)
-    return when {
-        pkg.contains("mm") || pkg.contains("wechat") || pkg.contains("qq") ||
-                pkg.contains("whatsapp") || pkg.contains("telegram") -> UiAppCategory.CHAT
-
-        pkg.contains("ding") || pkg.contains("linkedin") || pkg.contains("canvas") ||
-                pkg.contains("outlook") || pkg.contains("mail") || pkg.contains("slack") ||
-                pkg.contains("teams") -> UiAppCategory.WORK
-
-        pkg.contains("xhs") || pkg.contains("instagram") || pkg.contains("tiktok") ||
-                pkg.contains("weibo") || pkg.contains("bili") || pkg.contains("steam") -> UiAppCategory.SOCIAL
-
-        else -> UiAppCategory.SERVICE
+    return when (appCategory) {
+        AppCategory.CHAT -> UiAppCategory.CHAT
+        AppCategory.WORK -> UiAppCategory.WORK
+        AppCategory.SOCIAL -> UiAppCategory.SOCIAL
+        AppCategory.SERVICE -> UiAppCategory.SERVICE
     }
 }
 

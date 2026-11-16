@@ -5,10 +5,12 @@ import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
+import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 
 class DefaultParser : NotificationParser {
-    override fun parse(sbn: StatusBarNotification): InboxMessage {
+    override fun parse(sbn: StatusBarNotification): ParsedNotification {
         Log.d("InboxZero_Parser", "🔀 流量进入 [DefaultParser] 默认通道")
 
         val extras = sbn.notification.extras
@@ -17,9 +19,10 @@ class DefaultParser : NotificationParser {
         val rawLog = dumpExtras(sbn.packageName, extras)
 
         // ==========================================
-        // 1. 提取系统级核心凭证
+        // 1. 提取系统级核心凭证与应用性质分类
         // ==========================================
-        val systemKey = sbn.key // 极其重要：这是未来消除系统状态栏通知的钥匙
+        val systemKey = sbn.key
+        val appCategoryCode = AppCategory.fromPackageName(sbn.packageName).code
 
         // ==========================================
         // 2. 多媒体附件类型推断
@@ -70,20 +73,25 @@ class DefaultParser : NotificationParser {
         if (extractedSenderName.isEmpty()) extractedSenderName = "未知发件人"
 
         // ==========================================
-        // 4. 完美打包上交
+        // 4. 封装热表模型与冷库抓包载荷
         // ==========================================
-        return InboxMessage(
+        val message = InboxMessage(
             systemKey = systemKey,
             packageName = sbn.packageName,
+            appCategory = appCategoryCode,
             postTime = sbn.postTime,
             title = rawTitle.ifEmpty { extractedSenderName },
             content = text,
             attachmentType = attachmentType,
-            rawDataLog = rawLog,
             messageType = messageType,
             isMentioned = isMentioned,
             groupName = extractedGroupName,
             senderName = extractedSenderName
+        )
+
+        return ParsedNotification(
+            message = message,
+            rawDataLog = rawLog
         )
     }
 

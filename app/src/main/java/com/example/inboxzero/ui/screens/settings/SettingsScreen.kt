@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.inboxzero.InboxZeroApplication
-import com.example.inboxzero.data.local.UserPreferences
+import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.components.settings.SettingActionItem
 import com.example.inboxzero.ui.components.settings.SettingItemBase
@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
-    userPreferences: UserPreferences,
+    userPreferenceSettings: UserPreferenceSettings,
     isDarkModeEffective: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -57,13 +57,13 @@ fun SettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    // 1. 从 UserPreferences 收集所有持久化状态 (杀后台重进依然保留！)
-    val currentLanguage by userPreferences.language.collectAsState()
-    val fontScaleIndex by userPreferences.fontScaleIndex.collectAsState()
-    val isAiEngineEnabled by userPreferences.isAiEngineEnabled.collectAsState()
-    val isAutoFoldNoise by userPreferences.isAutoFoldNoise.collectAsState()
-    val selectedThresholdIndex by userPreferences.thresholdIndex.collectAsState()
-    val isHapticEnabled by userPreferences.isHapticEnabled.collectAsState()
+    // 1. 从 UserPreferenceSettings 收集所有持久化状态 (杀后台重进依然保留！)
+    val currentLanguage by userPreferenceSettings.language.collectAsState()
+    val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
+    val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
+    val isAutoFoldNoise by userPreferenceSettings.isAutoFoldNoise.collectAsState()
+    val selectedThresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
+    val isHapticEnabled by userPreferenceSettings.isHapticEnabled.collectAsState()
 
     // 2. 系统通知监听权限实时检测
     var isNotificationListenerEnabled by remember {
@@ -124,7 +124,7 @@ fun SettingsScreen(
                 title = strings.itemAiEngine,
                 subtitle = if (isAiEngineEnabled) strings.itemAiEngineSubOn else strings.itemAiEngineSubOff,
                 isChecked = isAiEngineEnabled,
-                onCheckedChange = { userPreferences.setAiEngineEnabled(it) },
+                onCheckedChange = { userPreferenceSettings.setAiEngineEnabled(it) },
                 usePrimarySwitch = true,
                 thumbIcon = Icons.Filled.AutoAwesome
             )
@@ -133,7 +133,7 @@ fun SettingsScreen(
                 title = strings.itemAutoFold,
                 subtitle = strings.itemAutoFoldSub,
                 isChecked = isAutoFoldNoise,
-                onCheckedChange = { userPreferences.setAutoFoldNoise(it) },
+                onCheckedChange = { userPreferenceSettings.setAutoFoldNoise(it) },
                 enabled = isAiEngineEnabled
             )
 
@@ -147,7 +147,7 @@ fun SettingsScreen(
                         selectedOption = currentThresholdText,
                         onOptionSelected = { selectedText ->
                             val newIndex = strings.thresholdOptions.indexOf(selectedText)
-                            if (newIndex != -1) userPreferences.setThresholdIndex(newIndex)
+                            if (newIndex != -1) userPreferenceSettings.setThresholdIndex(newIndex)
                         }
                     )
                 }
@@ -166,7 +166,7 @@ fun SettingsScreen(
                         options = languageOptions,
                         selectedOption = currentLanguage.displayName,
                         onOptionSelected = { selectedName ->
-                            userPreferences.setLanguage(AppLanguage.fromDisplayName(selectedName))
+                            userPreferenceSettings.setLanguage(AppLanguage.fromDisplayName(selectedName))
                         }
                     )
                 }
@@ -176,7 +176,7 @@ fun SettingsScreen(
                 title = strings.itemDarkMode,
                 subtitle = strings.itemDarkModeSub,
                 isChecked = isDarkModeEffective,
-                onCheckedChange = { userPreferences.setDarkMode(it) },
+                onCheckedChange = { userPreferenceSettings.setDarkMode(it) },
                 usePrimarySwitch = true,
                 thumbIcon = if (isDarkModeEffective) Icons.Filled.DarkMode else Icons.Filled.LightMode
             )
@@ -191,7 +191,7 @@ fun SettingsScreen(
                         selectedOption = currentFontText,
                         onOptionSelected = { selectedText ->
                             val newIndex = strings.fontScaleOptions.indexOf(selectedText)
-                            if (newIndex != -1) userPreferences.setFontScaleIndex(newIndex)
+                            if (newIndex != -1) userPreferenceSettings.setFontScaleIndex(newIndex)
                         }
                     )
                 }
@@ -201,7 +201,7 @@ fun SettingsScreen(
                 title = strings.itemHaptic,
                 subtitle = strings.itemHapticSub,
                 isChecked = isHapticEnabled,
-                onCheckedChange = { userPreferences.setHapticEnabled(it) }
+                onCheckedChange = { userPreferenceSettings.setHapticEnabled(it) }
             )
         }
 
@@ -253,7 +253,7 @@ fun SettingsScreen(
                         showClearConfirmDialog = false
                         coroutineScope.launch {
                             val app = context.applicationContext as? InboxZeroApplication
-                            app?.database?.messageDao()?.clearAllMessages()
+                            app?.repository?.clearAllMessages()
                             Toast.makeText(context, strings.toastDbCleared, Toast.LENGTH_SHORT).show()
                         }
                     }

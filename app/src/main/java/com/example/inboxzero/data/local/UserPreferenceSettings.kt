@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 1. 使用 Android 原生 SharedPreferences 将设置项物理写入手机闪存 (inboxzero_prefs.xml)，杀后台/重启手机绝不丢失。
  * 2. 对外暴露响应式 StateFlow，让 Compose UI 保持毫秒级无闪烁热更新，同时供后台通知监听服务随时读取实验参数。
  */
-class UserPreferences(context: Context) {
+class UserPreferenceSettings(context: Context) {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
         "inboxzero_user_prefs",

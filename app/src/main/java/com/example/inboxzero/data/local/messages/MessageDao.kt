@@ -12,58 +12,180 @@ import kotlinx.coroutines.flow.Flow
 interface MessageDao {
 
     // ==========================================
-    // 1. 基础写入与修改 (供后台 Worker 或拦截器调用)[cite: 11]
+    // 1. 基础写入与幂等防重
     // ==========================================
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE) //[cite: 11]
-    suspend fun insertMessage(message: MessageEntity) //[cite: 11]
+    /**
+     * 幂等插入新消息：
+     * 若命中 [MessageEntity.dedupKey] 唯一索引，SQLite 自动忽略重复广播并返回 -1L，防止重复入库与重复调用 AI。
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMessage(message: MessageEntity): Long
 
-    @Update //[cite: 11]
-    suspend fun updateMessage(message: MessageEntity) //[cite: 11]
+    @Update
+    suspend fun updateMessage(message: MessageEntity)
 
-    @Delete //[cite: 11]
-    suspend fun deleteMessage(message: MessageEntity) //[cite: 11]
+    @Delete
+    suspend fun deleteMessage(message: MessageEntity)
 
-    @Query("DELETE FROM messages") //[cite: 11]
-    suspend fun clearAllMessages() //[cite: 11]
+    @Query("DELETE FROM messages")
+    suspend fun clearAllMessages()
 
     // ==========================================
-    // 2. 核心业务数据流 (返回 Flow，供 UI 层持续监听)[cite: 11]
+    // 2. 核心业务响应式数据流 (供 Repository / UI / 统计页订阅)
     // ==========================================
 
-    @Query("SELECT * FROM messages WHERE isArchived = 0 ORDER BY postTime DESC") //[cite: 11]
-    fun getAllActiveMessages(): Flow<List<MessageEntity>> //[cite: 11]
+    @Query("SELECT * FROM messages WHERE isArchived = 0 ORDER BY postTime DESC")
+    fun getAllActiveMessages(): Flow<List<MessageEntity>>
 
-    // 替换点：使用 messageType 替代 isGroup，确保精确定位单聊/群聊/系统通知
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND isArchived = 0 ORDER BY postTime ASC")
+    fun getSessionMessagesFlow(sessionId: String): Flow<List<MessageEntity>>
+
     @Query("SELECT * FROM messages WHERE packageName = :packageName AND senderName = :senderName AND messageType = :messageType ORDER BY postTime ASC")
     fun getChatThread(packageName: String, senderName: String, messageType: Int): Flow<List<MessageEntity>>
 
-    @Query("SELECT COUNT(*) FROM messages WHERE isRead = 0 AND isArchived = 0") //[cite: 11]
-    fun getGlobalUnreadCount(): Flow<Int> //[cite: 11]
-
-    // ==========================================
-    // 3. 针对性状态快操[cite: 11]
-    // ==========================================
-
-    // 替换点：同样同步修改为 messageType
-    @Query("UPDATE messages SET isRead = 1 WHERE packageName = :packageName AND senderName = :senderName AND messageType = :messageType")
-    suspend fun markThreadAsRead(packageName: String, senderName: String, messageType: Int)
-
-    // ==========================================
-    // 4. AI 调度专属接口 (新增)[cite: 11]
-    // ==========================================
+    @Query("SELECT COUNT(*) FROM messages WHERE isRead = 0 AND isArchived = 0")
+    fun getGlobalUnreadCount(): Flow<Int>
 
     /**
-     * 获取所有等待 AI 处理的消息 (状态为 0)[cite: 11]
-     * 注意：这里返回 List 而不是 Flow，因为后台 Worker 是一次性拉取任务，不需要像 UI 那样持续监听。[cite: 11]
+     * 统计洞察页与近 N 天趋势查询 (涵盖未归档与已归档历史消息，命中 postTime 索引)
      */
-    @Query("SELECT * FROM messages WHERE aiProcessStatus = 0") //[cite: 11]
-    suspend fun getPendingAiMessages(): List<MessageEntity> //[cite: 11]
+    @Query("SELECT * FROM messages WHERE postTime >= :sinceMillis ORDER BY postTime ASC")
+    fun getMessagesSinceFlow(sinceMillis: Long): Flow<List<MessageEntity>>
 
     /**
-     * AI 分析完成后的“回填接口”。[cite: 11]
-     * 由于我们用了 @Embedded，Room 会自动把 AiMetadata 的属性名映射为列名，这里直接更新对应的列即可。[cite: 11]
+     * 供实验行为日志 (CSV) 全量导出快照读取
      */
-    @Query("UPDATE messages SET aiProcessStatus = :status, aiSummary = :summary, urgencyScore = :score WHERE id = :id") //[cite: 11]
-    suspend fun updateAiResult(id: Long, status: Int, summary: String?, score: Int?) //[cite: 11]
+    @Query("SELECT * FROM messages ORDER BY postTime ASC")
+    suspend fun getAllMessagesSnapshot(): List<MessageEntity>
+
+    // ==========================================
+    // 3. 会话级交互状态快操 (双击已读 / 左划归档 / 内联回复 / 一键清杂音 / 人工提权)
+    // ==========================================
+
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0")
+    suspend fun markSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0")
+    suspend fun archiveSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId IN (:sessionIds) AND isArchived = 0")
+    suspend fun archiveSessions(sessionIds: List<String>, archivedAt: Long = System.currentTimeMillis())
+
+    @Query(
+        """
+        UPDATE messages 
+        SET isReplied = 1,
+            repliedAt = :now,
+            isRead = 1,
+            readAt = COALESCE(readAt, :now),
+            isArchived = 1,
+            archivedAt = :now
+        WHERE sessionId = :sessionId AND isArchived = 0
+        """
+    )
+    suspend fun markSessionRepliedAndArchived(
+        sessionId: String,
+        now: Long = System.currentTimeMillis()
+    )
+
+    /**
+     * 用户手动点击“移出杂音舱”提权：
+     * 仅提升综合生效分 urgencyScore 并标记 isUserPromoted = 1，完整保留原始 aiScore 不被覆盖，便于统计 AI 漏报率。
+     */
+    @Query(
+        """
+        UPDATE messages 
+        SET urgencyScore = :promotedScore,
+            isUserPromoted = 1,
+            aiProcessStatus = CASE WHEN aiProcessStatus = 0 THEN 2 ELSE aiProcessStatus END
+        WHERE sessionId = :sessionId AND isArchived = 0
+        """
+    )
+    suspend fun promoteSessionPriority(sessionId: String, promotedScore: Int)
+
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE packageName = :packageName AND senderName = :senderName AND messageType = :messageType AND isRead = 0")
+    suspend fun markThreadAsRead(
+        packageName: String,
+        senderName: String,
+        messageType: Int,
+        readAt: Long = System.currentTimeMillis()
+    )
+
+    // ==========================================
+    // 4. AI 引擎与后续规则/泊松混合算分调度接口
+    // ==========================================
+
+    @Query("SELECT * FROM messages WHERE aiProcessStatus = 0 ORDER BY postTime ASC")
+    suspend fun getPendingAiMessages(): List<MessageEntity>
+
+    /**
+     * 拉取指定会话最近的活跃消息 (供防抖聚合、LLM 上下文拼接与后续泊松突发查询使用)
+     */
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND isArchived = 0 ORDER BY postTime DESC LIMIT :limit")
+    suspend fun getRecentSessionMessages(sessionId: String, limit: Int = 10): List<MessageEntity>
+
+    /**
+     * 查询指定会话在给定时间窗口内的消息到达数量 (预留给后续泊松过程突发率计算)
+     */
+    @Query("SELECT COUNT(*) FROM messages WHERE sessionId = :sessionId AND postTime >= :sinceMillis")
+    suspend fun countSessionMessagesSince(sessionId: String, sinceMillis: Long): Int
+
+    /**
+     * 单条消息评分与摘要回填
+     */
+    @Query(
+        """
+        UPDATE messages 
+        SET aiProcessStatus = :status,
+            aiSummary = :summary,
+            aiScore = :aiScore,
+            ruleScore = COALESCE(:ruleScore, ruleScore),
+            poissonScore = COALESCE(:poissonScore, poissonScore),
+            urgencyScore = CASE WHEN isUserPromoted = 1 THEN MAX(COALESCE(urgencyScore, 0), :finalScore) ELSE :finalScore END,
+            smartRepliesRaw = :smartRepliesRaw
+        WHERE id = :id
+        """
+    )
+    suspend fun updateAiResult(
+        id: Long,
+        status: Int,
+        summary: String?,
+        finalScore: Int,
+        aiScore: Int? = finalScore,
+        ruleScore: Int? = null,
+        poissonScore: Int? = null,
+        smartRepliesRaw: String? = null
+    )
+
+    /**
+     * 会话级当前批次评分结果回填：
+     * 仅更新当前未读或仍在等待分析 (aiProcessStatus = 0 OR isRead = 0) 的消息，绝不篡改该会话更早期已读历史消息的原始得分；
+     * 若用户此前已手动提权 (isUserPromoted = 1)，防止异步晚到的低分结果将其重新拉回杂音舱。
+     */
+    @Query(
+        """
+        UPDATE messages 
+        SET aiProcessStatus = :status,
+            aiSummary = :summary,
+            aiScore = :aiScore,
+            ruleScore = COALESCE(:ruleScore, ruleScore),
+            poissonScore = COALESCE(:poissonScore, poissonScore),
+            urgencyScore = CASE WHEN isUserPromoted = 1 THEN MAX(COALESCE(urgencyScore, 0), :finalScore) ELSE :finalScore END,
+            smartRepliesRaw = :smartRepliesRaw
+        WHERE sessionId = :sessionId 
+          AND isArchived = 0 
+          AND (aiProcessStatus = 0 OR isRead = 0)
+        """
+    )
+    suspend fun updateSessionAiResult(
+        sessionId: String,
+        status: Int,
+        summary: String?,
+        finalScore: Int,
+        aiScore: Int? = finalScore,
+        ruleScore: Int? = null,
+        poissonScore: Int? = null,
+        smartRepliesRaw: String? = null
+    )
 }
