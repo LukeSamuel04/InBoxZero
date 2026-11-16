@@ -66,11 +66,26 @@ interface MessageDao {
     @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0")
     suspend fun markSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0 AND aiProcessStatus != 0")
+    suspend fun markEvaluatedSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0 AND aiProcessStatus = 0")
+    suspend fun markPendingSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
+
     @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0")
     suspend fun archiveSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus != 0")
+    suspend fun archiveEvaluatedSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus = 0")
+    suspend fun archivePendingSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
+
     @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId IN (:sessionIds) AND isArchived = 0")
     suspend fun archiveSessions(sessionIds: List<String>, archivedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId IN (:sessionIds) AND isArchived = 0 AND aiProcessStatus != 0")
+    suspend fun archiveEvaluatedSessions(sessionIds: List<String>, archivedAt: Long = System.currentTimeMillis())
 
     @Query(
         """

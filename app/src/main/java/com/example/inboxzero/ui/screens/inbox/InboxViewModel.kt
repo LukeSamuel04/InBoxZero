@@ -26,6 +26,8 @@ data class InboxUiState(
     val thresholdScore: Int = 40,
     val isHapticEnabled: Boolean = true,
     val selectedCategoryTab: Int = 0,
+    val pendingSessions: List<InboxSession> = emptyList(),
+    val pendingMessageCount: Int = 0,
     val focusSessions: List<InboxSession> = emptyList(),
     val foldedNoiseSessions: List<InboxSession> = emptyList()
 )
@@ -41,9 +43,10 @@ private data class FilterPrefsSnapshot(
  * 看板状态中枢 (Inbox ViewModel)
  *
  * 核心职责：
- * 1. 订阅 [MessageRepository.getActiveSessions] 真实数据库流与 [UserPreferenceSettings] 实验配置；
- * 2. 响应式完成分类过滤、Baseline/AI 双模式排序，以及焦点区与底部杂音收纳舱分流；
- * 3. 将所有前端手势交互（双击已读、左划归档、内联回复、人工提权、清空杂音、模拟来信）真实写回 SQLite。
+ * 1. 双轨分流：所有尚未完成分析的新消息统一进入顶部 [InboxUiState.pendingSessions] 折叠块，
+ *    而已完成分析的老消息保持原位置和样式不变，直至新消息分析完毕后无缝更新；
+ * 2. 空间稳定排序：已读与未读严格共享同一套紧急度排序规则（双击已读仅改变为磨砂材质，绝不跳动位置或下沉倒挂）；
+ * 3. 精准写库：分别针对待处理折叠块与已评估列表执行精细化状态写入，防止误删未读新来信。
  */
 class InboxViewModel(
     private val repository: MessageRepository,
@@ -73,46 +76,74 @@ class InboxViewModel(
     }
 
     val uiState: StateFlow<InboxUiState> = combine(
-        repository.getActiveSessions(),
+        repository.getActiveInboxSnapshot(),
         _selectedCategoryTab,
         filterPrefsFlow
-    ) { sessions, selectedTab, prefs ->
-        val categoryFiltered = if (selectedTab == 0) {
-            sessions
-        } else {
-            sessions.filter { it.appCategory.tabIndex == selectedTab }
-        }
-
-        val (focusList, noiseList) = if (!prefs.isAiEnabled) {
-            // 对照组 (Baseline 模式)：严格按最新到达时间倒序展示，不折叠杂音
-            categoryFiltered.sortedByDescending { it.latestPostTime } to emptyList()
-        } else {
-            // 实验组 (AI 混合引擎模式)：待分析置顶 -> 未读优先于已读 -> 紧急度高分优先 -> 时间倒序
-            val sorted = categoryFiltered.sortedWith(
-                compareByDescending<InboxSession> { it.isAnalyzing }
-                    .thenBy { it.isRead }
-                    .thenByDescending { it.urgencyScore }
-                    .thenByDescending { it.latestPostTime }
-            )
-            if (prefs.isAutoFoldEnabled) {
-                val focus = sorted.filter { it.isAnalyzing || it.urgencyScore >= prefs.thresholdScore }
-                val noise = sorted.filter { !it.isAnalyzing && it.urgencyScore < prefs.thresholdScore }
-                focus to noise
+    ) { snapshot, selectedTab, prefs ->
+        fun List<InboxSession>.filterByTab(): List<InboxSession> {
+            return if (selectedTab == 0) {
+                this
             } else {
-                sorted to emptyList()
+                filter { it.appCategory.tabIndex == selectedTab }
             }
         }
 
-        InboxUiState(
-            isLoading = false,
-            isAiEnabled = prefs.isAiEnabled,
-            isAutoFoldEnabled = prefs.isAutoFoldEnabled,
-            thresholdScore = prefs.thresholdScore,
-            isHapticEnabled = prefs.isHapticEnabled,
-            selectedCategoryTab = selectedTab,
-            focusSessions = focusList,
-            foldedNoiseSessions = noiseList
-        )
+        if (!prefs.isAiEnabled) {
+            // 对照组 (Baseline 模式)：无 AI 待处理折叠块，全量消息严格按最新到达时间倒序展示
+            val chronoList = snapshot.allChronologicalSessions
+                .filterByTab()
+                .sortedByDescending { it.latestPostTime }
+
+            InboxUiState(
+                isLoading = false,
+                isAiEnabled = false,
+                isAutoFoldEnabled = prefs.isAutoFoldEnabled,
+                thresholdScore = prefs.thresholdScore,
+                isHapticEnabled = prefs.isHapticEnabled,
+                selectedCategoryTab = selectedTab,
+                pendingSessions = emptyList(),
+                pendingMessageCount = 0,
+                focusSessions = chronoList,
+                foldedNoiseSessions = emptyList()
+            )
+        } else {
+            // 实验组 (AI 引擎模式)：
+            // 1. 待处理折叠块：仅收纳 aiProcessStatus == 0 的新消息，按到达时间倒序排列
+            val filteredPending = snapshot.pendingSessions
+                .filterByTab()
+                .sortedByDescending { it.latestPostTime }
+            val filteredPendingMsgCount = filteredPending.sumOf { it.messages.size }
+
+            // 2. 已评估稳态列表：严格按紧急度分数排序（已读与未读保持完全一致的排序顺位，不发生跳变倒挂）
+            val sortedEvaluated = snapshot.evaluatedSessions
+                .filterByTab()
+                .sortedWith(
+                    compareByDescending<InboxSession> { it.urgencyScore }
+                        .thenByDescending { it.latestPostTime }
+                        .thenBy { it.sessionId }
+                )
+
+            val (focusList, noiseList) = if (prefs.isAutoFoldEnabled) {
+                val focus = sortedEvaluated.filter { it.urgencyScore >= prefs.thresholdScore }
+                val noise = sortedEvaluated.filter { it.urgencyScore < prefs.thresholdScore }
+                focus to noise
+            } else {
+                sortedEvaluated to emptyList()
+            }
+
+            InboxUiState(
+                isLoading = false,
+                isAiEnabled = true,
+                isAutoFoldEnabled = prefs.isAutoFoldEnabled,
+                thresholdScore = prefs.thresholdScore,
+                isHapticEnabled = prefs.isHapticEnabled,
+                selectedCategoryTab = selectedTab,
+                pendingSessions = filteredPending,
+                pendingMessageCount = filteredPendingMsgCount,
+                focusSessions = focusList,
+                foldedNoiseSessions = noiseList
+            )
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -120,22 +151,34 @@ class InboxViewModel(
     )
 
     // ==========================================
-    // 用户交互写库指令
+    // 用户交互写库指令 (精准区分待处理折叠块 vs 已评估列表)
     // ==========================================
 
     fun selectCategoryTab(tabIndex: Int) {
         _selectedCategoryTab.value = tabIndex
     }
 
-    fun markSessionAsRead(sessionId: String) {
+    fun markSessionAsRead(sessionId: String, isFromPendingBox: Boolean = false) {
         viewModelScope.launch {
-            repository.markSessionAsRead(sessionId)
+            if (!uiState.value.isAiEnabled) {
+                repository.markSessionAsRead(sessionId)
+            } else if (isFromPendingBox) {
+                repository.markPendingSessionAsRead(sessionId)
+            } else {
+                repository.markEvaluatedSessionAsRead(sessionId)
+            }
         }
     }
 
-    fun archiveSession(sessionId: String) {
+    fun archiveSession(sessionId: String, isFromPendingBox: Boolean = false) {
         viewModelScope.launch {
-            repository.archiveSession(sessionId)
+            if (!uiState.value.isAiEnabled) {
+                repository.archiveSession(sessionId)
+            } else if (isFromPendingBox) {
+                repository.archivePendingSession(sessionId)
+            } else {
+                repository.archiveEvaluatedSession(sessionId)
+            }
         }
     }
 
@@ -158,12 +201,12 @@ class InboxViewModel(
         val noiseIds = uiState.value.foldedNoiseSessions.map { it.sessionId }
         if (noiseIds.isEmpty()) return
         viewModelScope.launch {
-            repository.archiveSessions(noiseIds)
+            repository.archiveEvaluatedSessions(noiseIds)
         }
     }
 
     /**
-     * 顶栏“+ 模拟来信”按钮：真实写入热宽表 messages 与冷表 notification_raw_logs (处于待 AI 分析状态)
+     * 顶栏“+ 模拟来信”按钮：真实写入热宽表与冷库表 (新消息进入顶部待处理进度折叠块，已评估老卡片位置样式保持不变)
      */
     fun simulateIncomingMessage() {
         viewModelScope.launch {

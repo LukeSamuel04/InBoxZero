@@ -142,7 +142,9 @@ data class AppStrings(
     val inboxBtnMarkDone: String,
     val inboxBtnPromote: String,
 
-    // 底部低优杂音收纳舱
+    // 底部低优杂音收纳舱与顶部待处理折叠块
+    val inboxPendingSingular: String,
+    val inboxPendingPlural: String,
     val inboxVaultTitle: String,
     val inboxVaultFoldedPrefix: String,
     val inboxVaultFoldedSuffix: String,
@@ -150,7 +152,12 @@ data class AppStrings(
     val inboxVaultBtnClearAll: String,
     val inboxEmptyTitle: String,
     val inboxEmptySubtitle: String
-)
+) {
+    fun formatPendingMessagesCount(count: Int): String {
+        val template = if (count == 1) inboxPendingSingular else inboxPendingPlural
+        return template.replace("%d", count.toString())
+    }
+}
 
 // ============================================================================
 // 🇨🇳 简体中文词典实例 (ZhStrings)
@@ -260,6 +267,8 @@ val ZhStrings = AppStrings(
     inboxBtnMarkDone = "✓ 归档",
     inboxBtnPromote = "↑ 移出杂音舱",
 
+    inboxPendingSingular = "%d 条消息待处理",
+    inboxPendingPlural = "%d 条消息待处理",
     inboxVaultTitle = "📦 低优与广告收纳舱",
     inboxVaultFoldedPrefix = "已折叠",
     inboxVaultFoldedSuffix = "个",
@@ -377,6 +386,8 @@ val EnStrings = AppStrings(
     inboxBtnMarkDone = "✓ Archive",
     inboxBtnPromote = "↑ Move to Focus",
 
+    inboxPendingSingular = "%d message to be processed",
+    inboxPendingPlural = "%d messages to be processed",
     inboxVaultTitle = "📦 Low-Priority & Ads Vault",
     inboxVaultFoldedPrefix = "Folded",
     inboxVaultFoldedSuffix = "",
@@ -494,6 +505,8 @@ val SvStrings = AppStrings(
     inboxBtnMarkDone = "✓ Arkivera",
     inboxBtnPromote = "↑ Flytta till fokus",
 
+    inboxPendingSingular = "%d meddelande att behandla",
+    inboxPendingPlural = "%d meddelanden att behandla",
     inboxVaultTitle = "📦 Lågprio & Reklamvalv",
     inboxVaultFoldedPrefix = "Dolda",
     inboxVaultFoldedSuffix = "st",

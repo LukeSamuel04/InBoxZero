@@ -32,6 +32,21 @@ data class InsertedMessageReceipt(
 )
 
 /**
+ * 看板双轨快照视图：
+ * 严格实现“所有待分析新消息归入顶部待处理折叠块，已分析老消息位置与样式保持稳定不变”的注意力保护机制。
+ */
+data class ActiveInboxSnapshot(
+    /** 已完成评分的会话列表（老消息位置与样式纹丝不动，直至新消息分析完毕后合并更新） */
+    val evaluatedSessions: List<InboxSession> = emptyList(),
+    /** 尚未完成 AI 分析的新消息会话列表（收纳进顶部进度条折叠块） */
+    val pendingSessions: List<InboxSession> = emptyList(),
+    /** 尚未完成 AI 分析的新消息原始总条数（对应 "X messages to be processed"） */
+    val pendingMessageCount: Int = 0,
+    /** 全量合并视图（供 Baseline 对照组模式按纯时间倒序展示） */
+    val allChronologicalSessions: List<InboxSession> = emptyList()
+)
+
+/**
  * 消息数据仓库：单一事实来源 (Single Source of Truth)
  * 负责热宽表 [MessageEntity]、原始抓包冷表 [NotificationRawLogEntity] 与上层聚合会话 [InboxSession] 的双向协同。
  */
@@ -48,11 +63,6 @@ class MessageRepository(
     // 1. 写入、冷热分流与多引擎评分回填
     // ==========================================
 
-    /**
-     * 接收调度器传递的标准包裹：
-     * 1. 生成确定性 sessionId 与幂等指纹 dedupKey，并快照当前实验模式/阈值后写入热宽表 `messages`；
-     * 2. 若非重复通知且附带原始抓包文本 [rawDataLog]，旁路写入独立冷表 `notification_raw_logs` 并定期滚动淘汰旧日志。
-     */
     suspend fun insertMessage(
         inboxMessage: InboxMessage,
         rawDataLog: String? = null
@@ -85,11 +95,6 @@ class MessageRepository(
         )
     }
 
-    /**
-     * 回填整个会话当前活跃批次的评分、精炼摘要与快捷回复建议：
-     * - 现阶段仅需传入 [score]（默认同步记入 [aiScore]）；
-     * - 后续接入规则与泊松算法后，可分别传入 [aiScore]、[ruleScore]、[poissonScore] 及融合后的 [score]。
-     */
     suspend fun updateSessionAiResult(
         sessionId: String,
         status: Int = 1,
@@ -131,74 +136,113 @@ class MessageRepository(
     }
 
     // ==========================================
-    // 2. 读取操作：实时聚合为前端 InboxSession 流
+    // 2. 读取操作：双轨分流聚合（待处理新消息 vs 已评估稳态消息）
     // ==========================================
 
     /**
-     * 监听所有未归档消息，按 sessionId 实时折叠聚合成 UI 所需的会话列表
+     * 提供看板专用的双轨响应式快照：
+     * - 所有 `aiProcessStatus == 0` 的新消息统一进入 [ActiveInboxSnapshot.pendingSessions]；
+     * - 所有 `aiProcessStatus != 0` 的已评估消息进入 [ActiveInboxSnapshot.evaluatedSessions]，保持原位置与样式稳定不变。
      */
+    fun getActiveInboxSnapshot(): Flow<ActiveInboxSnapshot> {
+        return messageDao.getAllActiveMessages()
+            .onStart { initialSeedGate?.await() }
+            .map { entities ->
+                val pendingEntities = entities.filter { it.aiMetadata.aiProcessStatus == 0 }
+                val evaluatedEntities = entities.filter { it.aiMetadata.aiProcessStatus != 0 }
+
+                ActiveInboxSnapshot(
+                    evaluatedSessions = aggregateEntitiesToSessions(
+                        entities = evaluatedEntities,
+                        isPendingGroup = false
+                    ),
+                    pendingSessions = aggregateEntitiesToSessions(
+                        entities = pendingEntities,
+                        isPendingGroup = true
+                    ),
+                    pendingMessageCount = pendingEntities.size,
+                    allChronologicalSessions = aggregateEntitiesToSessions(
+                        entities = entities,
+                        isPendingGroup = false
+                    )
+                )
+            }
+    }
+
     fun getActiveSessions(): Flow<List<InboxSession>> {
         return messageDao.getAllActiveMessages()
             .onStart { initialSeedGate?.await() }
             .map { entities ->
-            entities
-                .groupBy { it.sessionId }
-                .map { (sessionId, sessionEntitiesDesc) ->
-                    // 数据库取出时为 postTime DESC，反转为时间正序供卡片展开态时间轴展示
-                    val chronologicalEntities = sessionEntitiesDesc.sortedBy { it.postTime }
-                    val latestEntity = chronologicalEntities.last()
-                    val unreadEntities = chronologicalEntities.filter { !it.interactionState.isRead }
-                    val isSessionRead = unreadEntities.isEmpty()
+                aggregateEntitiesToSessions(entities = entities, isPendingGroup = false)
+            }
+    }
 
-                    // 若当前最新消息尚在 AI 分析中 (status == 0)，优先沿用该会话上一条已评出的分数作为平滑过渡
-                    val effectiveScore = chronologicalEntities
-                        .lastOrNull { it.aiMetadata.urgencyScore != null }
-                        ?.aiMetadata
-                        ?.urgencyScore ?: 50
+    private fun aggregateEntitiesToSessions(
+        entities: List<MessageEntity>,
+        isPendingGroup: Boolean
+    ): List<InboxSession> {
+        return entities
+            .groupBy { it.sessionId }
+            .map { (sessionId, sessionEntitiesDesc) ->
+                val chronologicalEntities = sessionEntitiesDesc.sortedBy { it.postTime }
+                val latestEntity = chronologicalEntities.last()
+                val unreadEntities = chronologicalEntities.filter { !it.interactionState.isRead }
+                val isSessionRead = unreadEntities.isEmpty()
 
-                    val effectiveAiScore = chronologicalEntities
-                        .lastOrNull { it.aiMetadata.aiScore != null }
-                        ?.aiMetadata
-                        ?.aiScore
+                val effectiveScore = chronologicalEntities
+                    .lastOrNull { it.aiMetadata.urgencyScore != null }
+                    ?.aiMetadata
+                    ?.urgencyScore ?: 50
 
-                    val effectiveSummary = chronologicalEntities
+                val effectiveAiScore = chronologicalEntities
+                    .lastOrNull { it.aiMetadata.aiScore != null }
+                    ?.aiMetadata
+                    ?.aiScore
+
+                val effectiveSummary = if (isPendingGroup) {
+                    null
+                } else {
+                    chronologicalEntities
                         .lastOrNull { !it.aiMetadata.aiSummary.isNullOrBlank() }
                         ?.aiMetadata
                         ?.aiSummary
+                }
 
-                    val effectiveSmartReplies = latestEntity.aiMetadata.smartRepliesRaw
+                val effectiveSmartReplies = if (isPendingGroup) {
+                    emptyList()
+                } else {
+                    latestEntity.aiMetadata.smartRepliesRaw
                         ?.split("\n")
                         ?.filter { it.isNotBlank() }
                         ?: emptyList()
-
-                    // 只要未读消息中包含任何一条 @我，整张会话卡片即点亮 @ 标记
-                    val hasUnreadMention = unreadEntities.any { it.senderInfo.isMentioned }
-                    val isUserPromoted = chronologicalEntities.any { it.interactionState.isUserPromoted }
-
-                    InboxSession(
-                        sessionId = sessionId,
-                        packageName = latestEntity.packageName,
-                        appDisplayName = resolveAppDisplayName(latestEntity.packageName),
-                        appCategory = AppCategory.fromCode(latestEntity.appCategory),
-                        latestPostTime = latestEntity.postTime,
-                        messageType = latestEntity.senderInfo.messageType,
-                        isMentioned = hasUnreadMention,
-                        groupName = latestEntity.senderInfo.groupName,
-                        senderName = latestEntity.senderInfo.senderName,
-                        senderId = latestEntity.senderInfo.senderId,
-                        isAnalyzing = (latestEntity.aiMetadata.aiProcessStatus == 0),
-                        urgencyScore = effectiveScore,
-                        aiScore = effectiveAiScore,
-                        aiSummary = effectiveSummary,
-                        unreadCount = unreadEntities.size,
-                        isRead = isSessionRead,
-                        isUserPromoted = isUserPromoted,
-                        messages = chronologicalEntities.map { mapToModel(it) },
-                        canInlineReply = (latestEntity.senderInfo.messageType != 3),
-                        smartReplies = effectiveSmartReplies
-                    )
                 }
-        }
+
+                val hasUnreadMention = unreadEntities.any { it.senderInfo.isMentioned }
+                val isUserPromoted = chronologicalEntities.any { it.interactionState.isUserPromoted }
+
+                InboxSession(
+                    sessionId = sessionId,
+                    packageName = latestEntity.packageName,
+                    appDisplayName = resolveAppDisplayName(latestEntity.packageName),
+                    appCategory = AppCategory.fromCode(latestEntity.appCategory),
+                    latestPostTime = latestEntity.postTime,
+                    messageType = latestEntity.senderInfo.messageType,
+                    isMentioned = hasUnreadMention,
+                    groupName = latestEntity.senderInfo.groupName,
+                    senderName = latestEntity.senderInfo.senderName,
+                    senderId = latestEntity.senderInfo.senderId,
+                    isAnalyzing = isPendingGroup,
+                    urgencyScore = effectiveScore,
+                    aiScore = effectiveAiScore,
+                    aiSummary = effectiveSummary,
+                    unreadCount = unreadEntities.size,
+                    isRead = isSessionRead,
+                    isUserPromoted = isUserPromoted,
+                    messages = chronologicalEntities.map { mapToModel(it) },
+                    canInlineReply = (latestEntity.senderInfo.messageType != 3),
+                    smartReplies = effectiveSmartReplies
+                )
+            }
     }
 
     fun getAllActiveMessages(): Flow<List<InboxMessage>> {
@@ -226,7 +270,7 @@ class MessageRepository(
     }
 
     // ==========================================
-    // 3. 冷库按需调阅接口 (供调试专职 Parser 时使用)
+    // 3. 冷库按需调阅接口
     // ==========================================
 
     suspend fun getRawLogByMessageId(messageId: Long): NotificationRawLogEntity? {
@@ -238,20 +282,42 @@ class MessageRepository(
     }
 
     // ==========================================
-    // 4. 会话交互状态快操 (供 ViewModel / UI 调用)
+    // 4. 会话交互状态快操 (支持区分待处理桶与已评估列表，防止误伤未读新来信)
     // ==========================================
 
     suspend fun markSessionAsRead(sessionId: String) {
         messageDao.markSessionAsRead(sessionId)
     }
 
+    suspend fun markEvaluatedSessionAsRead(sessionId: String) {
+        messageDao.markEvaluatedSessionAsRead(sessionId)
+    }
+
+    suspend fun markPendingSessionAsRead(sessionId: String) {
+        messageDao.markPendingSessionAsRead(sessionId)
+    }
+
     suspend fun archiveSession(sessionId: String) {
         messageDao.archiveSession(sessionId)
+    }
+
+    suspend fun archiveEvaluatedSession(sessionId: String) {
+        messageDao.archiveEvaluatedSession(sessionId)
+    }
+
+    suspend fun archivePendingSession(sessionId: String) {
+        messageDao.archivePendingSession(sessionId)
     }
 
     suspend fun archiveSessions(sessionIds: List<String>) {
         if (sessionIds.isNotEmpty()) {
             messageDao.archiveSessions(sessionIds)
+        }
+    }
+
+    suspend fun archiveEvaluatedSessions(sessionIds: List<String>) {
+        if (sessionIds.isNotEmpty()) {
+            messageDao.archiveEvaluatedSessions(sessionIds)
         }
     }
 
@@ -268,7 +334,6 @@ class MessageRepository(
     }
 
     suspend fun clearAllMessages() {
-        // messages 表配置了 ForeignKey.CASCADE，删除主表将自动级联清空 notification_raw_logs 冷表
         messageDao.clearAllMessages()
         rawLogDao?.clearAllRawLogs()
     }
@@ -280,13 +345,8 @@ class MessageRepository(
     companion object {
         private const val RAW_LOG_PRUNE_INTERVAL = 50L
         private const val RAW_LOG_MAX_COUNT = 1000
-        private const val RAW_LOG_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000L // 7 天
+        private const val RAW_LOG_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000L
 
-        /**
-         * 生成确定性会话归组键：
-         * - 群聊按 [包名 + 群名] 归组，确保群内不同成员发言合并至同一张卡片
-         * - 单聊/系统通知按 [包名 + 发件人] 归组
-         */
         fun computeSessionId(model: InboxMessage): String {
             return if (model.messageType == 2 && !model.groupName.isNullOrBlank()) {
                 "${model.packageName}|group|${model.groupName.trim()}"
@@ -296,11 +356,6 @@ class MessageRepository(
             }
         }
 
-        /**
-         * 生成通知幂等去重指纹：
-         * - 模拟测试消息按唯一凭证直通；
-         * - 真实系统通知按 [会话键 + 2秒时间桶 + 发言人哈希 + 内容哈希] 生成唯一键，拦截状态栏重发风暴。
-         */
         fun computeDedupKey(sessionId: String, model: InboxMessage): String {
             if (model.systemKey.startsWith("sim_") || model.systemKey.startsWith("key_")) {
                 return "sim|${model.systemKey}|${model.postTime}"
@@ -315,7 +370,6 @@ class MessageRepository(
     private fun resolveAppDisplayName(packageName: String): String {
         appLabelCache[packageName]?.let { return it }
 
-        // 1. 优先通过系统 PackageManager 查询真机已安装应用的真实名称
         val resolvedFromSystem = try {
             val pm = appContext?.packageManager
             if (pm != null) {
@@ -328,7 +382,6 @@ class MessageRepository(
             null
         }
 
-        // 2. 模拟器未安装对应 App 时，回退至内置常见应用字典
         val finalLabel = resolvedFromSystem ?: fallbackAppLabel(packageName)
         appLabelCache[packageName] = finalLabel
         return finalLabel
@@ -356,6 +409,7 @@ class MessageRepository(
             pkg.contains("steam") -> "Steam"
             pkg.contains("jingdong") || pkg.contains(".jd.") -> "京东"
             pkg.contains("taobao") -> "淘宝"
+            pkg.contains("sf.activity") -> "顺丰速运"
             pkg.contains("android") -> "系统"
             else -> packageName.substringAfterLast('.').replaceFirstChar { it.uppercase() }
         }

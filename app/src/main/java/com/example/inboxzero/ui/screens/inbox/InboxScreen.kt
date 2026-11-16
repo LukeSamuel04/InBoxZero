@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
 import com.example.inboxzero.ui.components.inbox.InboxStatusHeader
 import com.example.inboxzero.ui.components.inbox.uiDisplayTitle
@@ -66,10 +67,11 @@ import kotlin.math.abs
 /**
  * InboxZero 首页智能防焦虑看板 (Tab 0: Inbox Screen)
  *
- * 已全量接入 [InboxViewModel] 与底层 Room 数据库响应式数据流：
- * 1. 状态栏 (InboxStatusHeader)：默认折叠为顶部轻量小胶囊；点击展开大框，停止交互 4 秒后自动缩回。
- * 2. 筛选栏 (SegmentedPillRow)：默认常驻展示；手指上推浏览列表时平滑隐藏，下拉或点小胶囊时展开。
- * 3. 会话卡片与杂音收纳舱：100% 实时映射 SQLite `messages` 热宽表状态。
+ * 注意力分层架构：
+ * 1. 状态栏与筛选栏：轻量小胶囊 + 手势显隐软件性质分类筛选。
+ * 2. 顶部待处理折叠块 (InboxPendingProcessBox)：所有未完成 AI 分析的新消息默认折叠于此，带原地跑动进度条与待处理计数提示。
+ * 3. 核心焦点卡片区：已分析老消息稳居原位，未读呈 3D 清透立体光泽，双击已读原地转为磨砂雾面质感。
+ * 4. 底部杂音收纳舱：低于阈值的消息静默折叠。
  */
 @Composable
 fun InboxScreen(
@@ -80,20 +82,27 @@ fun InboxScreen(
     val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
 
-    // --- 顶栏与卡片瞬态交互状态 (纯视觉显隐状态，业务数据全部由 ViewModel 驱动) ---
     var isStatusExpanded by rememberSaveable { mutableStateOf(false) }
     var statusInteractionTick by remember { mutableIntStateOf(0) }
     var isFilterBarVisible by rememberSaveable { mutableStateOf(true) }
 
-    var expandedSessionId by rememberSaveable { mutableStateOf<String?>(null) }
-    var revealedArchiveSessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    // 使用带前缀作用域的复合键区分待处理块与主列表中的同一会话卡片，防止展开/左划状态串位
+    var expandedCardKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var revealedArchiveCardKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var isPendingBoxExpanded by rememberSaveable { mutableStateOf(false) }
     var isNoiseVaultExpanded by rememberSaveable { mutableStateOf(false) }
 
-    // 仅当用户主动展开状态栏时，启动 4 秒无操作自动收起倒计时（连点“+ 模拟来信”自动续期）
     LaunchedEffect(isStatusExpanded, statusInteractionTick) {
         if (isStatusExpanded) {
             delay(4000L)
             isStatusExpanded = false
+        }
+    }
+
+    // 若待处理消息全部清零，自动复位折叠状态
+    LaunchedEffect(uiState.pendingMessageCount) {
+        if (uiState.pendingMessageCount == 0) {
+            isPendingBoxExpanded = false
         }
     }
 
@@ -103,27 +112,28 @@ fun InboxScreen(
         }
     }
 
-    fun handleDoubleTapReadAndExpand(sessionId: String) {
+    fun handleDoubleTapRead(cardKey: String, sessionId: String, isFromPendingBox: Boolean) {
         triggerHaptic()
-        viewModel.markSessionAsRead(sessionId)
-        expandedSessionId = sessionId
+        viewModel.markSessionAsRead(sessionId = sessionId, isFromPendingBox = isFromPendingBox)
+        if (revealedArchiveCardKey == cardKey) {
+            revealedArchiveCardKey = null
+        }
     }
 
-    fun handleArchiveSession(sessionId: String) {
+    fun handleArchiveSession(cardKey: String, sessionId: String, isFromPendingBox: Boolean) {
         triggerHaptic()
-        viewModel.archiveSession(sessionId)
-        if (expandedSessionId == sessionId) expandedSessionId = null
-        if (revealedArchiveSessionId == sessionId) revealedArchiveSessionId = null
+        viewModel.archiveSession(sessionId = sessionId, isFromPendingBox = isFromPendingBox)
+        if (expandedCardKey == cardKey) expandedCardKey = null
+        if (revealedArchiveCardKey == cardKey) revealedArchiveCardKey = null
     }
 
-    fun handleSendInlineReply(sessionId: String, replyText: String) {
+    fun handleSendInlineReply(cardKey: String, sessionId: String, replyText: String) {
         triggerHaptic()
         viewModel.sendInlineReply(sessionId, replyText)
-        if (expandedSessionId == sessionId) expandedSessionId = null
-        if (revealedArchiveSessionId == sessionId) revealedArchiveSessionId = null
+        if (expandedCardKey == cardKey) expandedCardKey = null
+        if (revealedArchiveCardKey == cardKey) revealedArchiveCardKey = null
     }
 
-    // 原始触摸位移监听：既不拦截子卡片点击/左划事件，又能确保列表较短无法滚动时上下滑动依然灵敏控制筛选栏显隐
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -247,7 +257,7 @@ fun InboxScreen(
                     selectedIndex = uiState.selectedCategoryTab,
                     onOptionSelected = { index ->
                         viewModel.selectCategoryTab(index)
-                        revealedArchiveSessionId = null
+                        revealedArchiveCardKey = null
                     },
                     optionColors = listOf(
                         null,
@@ -259,11 +269,66 @@ fun InboxScreen(
                 )
             }
 
-            // =================================================================
-            // 第三层：核心焦点会话卡片列表 (待分析青 > 高优红 > 中等橙 > 中低绿 > 纯白噪音)
-            // =================================================================
             if (!uiState.isLoading) {
-                if (uiState.focusSessions.isEmpty()) {
+                // =============================================================
+                // 第三层：顶部待 AI 处理新消息紧凑折叠块（原地跑动进度条 + 待处理计数）
+                // =============================================================
+                AnimatedVisibility(
+                    visible = uiState.isAiEnabled && uiState.pendingMessageCount > 0,
+                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+                ) {
+                    InboxPendingProcessBox(
+                        pendingMessageCount = uiState.pendingMessageCount,
+                        isExpanded = isPendingBoxExpanded,
+                        onExpandChange = { isPendingBoxExpanded = it }
+                    ) {
+                        uiState.pendingSessions.forEach { pendingSession ->
+                            val cardKey = "pending|${pendingSession.sessionId}"
+                            key(cardKey) {
+                                InboxSessionCard(
+                                    session = pendingSession,
+                                    threshold = uiState.thresholdScore,
+                                    isExpanded = (expandedCardKey == cardKey),
+                                    isArchiveRevealed = (revealedArchiveCardKey == cardKey),
+                                    onExpandToggle = {
+                                        expandedCardKey = if (expandedCardKey == cardKey) null else cardKey
+                                    },
+                                    onDoubleTapReadAndExpand = {
+                                        handleDoubleTapRead(
+                                            cardKey = cardKey,
+                                            sessionId = pendingSession.sessionId,
+                                            isFromPendingBox = true
+                                        )
+                                    },
+                                    onArchiveRevealChange = { revealed ->
+                                        if (revealed) {
+                                            triggerHaptic()
+                                            revealedArchiveCardKey = cardKey
+                                        } else if (revealedArchiveCardKey == cardKey) {
+                                            revealedArchiveCardKey = null
+                                        }
+                                    },
+                                    onSendInlineReply = { sessionId, replyText ->
+                                        handleSendInlineReply(cardKey, sessionId, replyText)
+                                    },
+                                    onArchiveConfirmed = { sessionId ->
+                                        handleArchiveSession(
+                                            cardKey = cardKey,
+                                            sessionId = sessionId,
+                                            isFromPendingBox = true
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // =============================================================
+                // 第四层：核心已评估会话卡片列表 (严格按分数排序，3D 未读 vs 磨砂已读原地切换)
+                // =============================================================
+                if (uiState.focusSessions.isEmpty() && uiState.pendingMessageCount == 0) {
                     SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -285,35 +350,43 @@ fun InboxScreen(
                             )
                         }
                     }
-                } else {
+                } else if (uiState.focusSessions.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         uiState.focusSessions.forEach { session ->
-                            key(session.sessionId) {
+                            val cardKey = "eval|${session.sessionId}"
+                            key(cardKey) {
                                 InboxSessionCard(
                                     session = session,
                                     threshold = uiState.thresholdScore,
-                                    isExpanded = (expandedSessionId == session.sessionId),
-                                    isArchiveRevealed = (revealedArchiveSessionId == session.sessionId),
+                                    isExpanded = (expandedCardKey == cardKey),
+                                    isArchiveRevealed = (revealedArchiveCardKey == cardKey),
                                     onExpandToggle = {
-                                        expandedSessionId =
-                                            if (expandedSessionId == session.sessionId) null else session.sessionId
+                                        expandedCardKey = if (expandedCardKey == cardKey) null else cardKey
                                     },
                                     onDoubleTapReadAndExpand = {
-                                        handleDoubleTapReadAndExpand(session.sessionId)
+                                        handleDoubleTapRead(
+                                            cardKey = cardKey,
+                                            sessionId = session.sessionId,
+                                            isFromPendingBox = false
+                                        )
                                     },
                                     onArchiveRevealChange = { revealed ->
                                         if (revealed) {
                                             triggerHaptic()
-                                            revealedArchiveSessionId = session.sessionId
-                                        } else if (revealedArchiveSessionId == session.sessionId) {
-                                            revealedArchiveSessionId = null
+                                            revealedArchiveCardKey = cardKey
+                                        } else if (revealedArchiveCardKey == cardKey) {
+                                            revealedArchiveCardKey = null
                                         }
                                     },
                                     onSendInlineReply = { sessionId, replyText ->
-                                        handleSendInlineReply(sessionId, replyText)
+                                        handleSendInlineReply(cardKey, sessionId, replyText)
                                     },
                                     onArchiveConfirmed = { sessionId ->
-                                        handleArchiveSession(sessionId)
+                                        handleArchiveSession(
+                                            cardKey = cardKey,
+                                            sessionId = sessionId,
+                                            isFromPendingBox = false
+                                        )
                                     },
                                     isBaselineMode = !uiState.isAiEnabled
                                 )
@@ -322,9 +395,9 @@ fun InboxScreen(
                     }
                 }
 
-                // =================================================================
-                // 第四层：底部低优与广告静默收纳舱
-                // =================================================================
+                // =============================================================
+                // 第五层：底部低优与广告静默收纳舱
+                // =============================================================
                 if (uiState.foldedNoiseSessions.isNotEmpty()) {
                     val safetyPeekNames = remember(uiState.foldedNoiseSessions, strings) {
                         val topNames = uiState.foldedNoiseSessions.take(3).joinToString("、") { it.uiDisplayTitle }
@@ -372,32 +445,40 @@ fun InboxScreen(
                             }
 
                             uiState.foldedNoiseSessions.forEach { noiseSession ->
-                                key(noiseSession.sessionId) {
+                                val cardKey = "noise|${noiseSession.sessionId}"
+                                key(cardKey) {
                                     InboxSessionCard(
                                         session = noiseSession,
                                         threshold = uiState.thresholdScore,
-                                        isExpanded = (expandedSessionId == noiseSession.sessionId),
-                                        isArchiveRevealed = (revealedArchiveSessionId == noiseSession.sessionId),
+                                        isExpanded = (expandedCardKey == cardKey),
+                                        isArchiveRevealed = (revealedArchiveCardKey == cardKey),
                                         onExpandToggle = {
-                                            expandedSessionId =
-                                                if (expandedSessionId == noiseSession.sessionId) null else noiseSession.sessionId
+                                            expandedCardKey = if (expandedCardKey == cardKey) null else cardKey
                                         },
                                         onDoubleTapReadAndExpand = {
-                                            handleDoubleTapReadAndExpand(noiseSession.sessionId)
+                                            handleDoubleTapRead(
+                                                cardKey = cardKey,
+                                                sessionId = noiseSession.sessionId,
+                                                isFromPendingBox = false
+                                            )
                                         },
                                         onArchiveRevealChange = { revealed ->
                                             if (revealed) {
                                                 triggerHaptic()
-                                                revealedArchiveSessionId = noiseSession.sessionId
-                                            } else if (revealedArchiveSessionId == noiseSession.sessionId) {
-                                                revealedArchiveSessionId = null
+                                                revealedArchiveCardKey = cardKey
+                                            } else if (revealedArchiveCardKey == cardKey) {
+                                                revealedArchiveCardKey = null
                                             }
                                         },
                                         onSendInlineReply = { sessionId, replyText ->
-                                            handleSendInlineReply(sessionId, replyText)
+                                            handleSendInlineReply(cardKey, sessionId, replyText)
                                         },
                                         onArchiveConfirmed = { sessionId ->
-                                            handleArchiveSession(sessionId)
+                                            handleArchiveSession(
+                                                cardKey = cardKey,
+                                                sessionId = sessionId,
+                                                isFromPendingBox = false
+                                            )
                                         },
                                         onPromotePriority = { sessionId ->
                                             triggerHaptic()

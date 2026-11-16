@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -49,11 +50,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +108,11 @@ val InboxSession.uiDisplayTitle: String
     get() = if (messageType == 2 && !groupName.isNullOrBlank()) groupName else senderName
 
 /**
- * 看板会话核心卡片 (方案 A：四级同色系深浅拼色 + 三级阶梯高度 + 左侧宽色带 Logo 剪影)
+ * 看板会话核心卡片
+ *
+ * 视觉材质双态编码（位置保持不变，纯靠光学质感一目了然区分未读/已读）：
+ * 1. 【未读状态】：3D 微立体悬浮阴影 + 左上镜面受光倒角高光棱 + 表面斜向清透光泽扫光，色彩饱满鲜活；
+ * 2. 【已读状态】：物理按压回落贴平 (0dp 阴影) + 完整保留原有重要度色相 (红/橙/绿不褪灰) + 表面覆盖双层硫酸纸磨砂雾面漫反射层。
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -148,69 +159,98 @@ fun InboxSessionCard(
     }
 
     // =========================================================================
-    // 1. 四级重要度色彩编码 (红: 高优 >=70 | 橙: 中等 45..69 | 绿: 中低 20..44 | 白: 噪音 <20)
+    // 1. 四级重要度色相计算（已读态严格保留原重要度色相，不再褪成冷灰色）
     // =========================================================================
     val score = session.urgencyScore
     val baseSurface = MaterialTheme.colorScheme.surface
+    val isDarkTheme = baseSurface.luminance() < 0.5f
 
-    val (targetRibbonColor, targetCardBg, targetBorderColor) = remember(
+    val tierHueColor = remember(score, session.isAnalyzing, isBaselineMode) {
+        when {
+            isBaselineMode -> MorandiTeal
+            session.isAnalyzing -> MorandiTeal
+            score >= 70 -> MorandiRed
+            score >= 45 -> MorandiAmber
+            score >= 20 -> MorandiGreen
+            else -> Color.Gray
+        }
+    }
+
+    val (targetRibbonColor, targetCardBg) = remember(
         score,
         session.isRead,
         session.isAnalyzing,
         isBaselineMode,
-        baseSurface
+        baseSurface,
+        tierHueColor
     ) {
         when {
-            // Baseline 模式或已读状态：统一褪色为纯净白底 + 柔和浅灰侧翼
-            isBaselineMode || session.isRead -> Triple(
-                MorandiTeal.copy(alpha = 0.45f),
-                baseSurface,
-                Color.Gray.copy(alpha = 0.16f)
+            isBaselineMode -> Pair(
+                MorandiTeal.copy(alpha = if (session.isRead) 0.36f else 0.58f),
+                baseSurface
             )
-            // AI 解析中：呼吸青色
-            session.isAnalyzing -> Triple(
+            session.isAnalyzing -> Pair(
                 MorandiTeal.copy(alpha = 0.85f),
-                MorandiTeal.copy(alpha = 0.14f).compositeOver(baseSurface),
-                MorandiTeal.copy(alpha = 0.38f)
+                MorandiTeal.copy(alpha = 0.14f).compositeOver(baseSurface)
             )
-            // 第一级：高优 (>= 70分) -> 浓郁莫兰迪绯红宽色带 + 醒目暖红卡片背景 (24% 浓度)
-            score >= 70 -> Triple(
-                MorandiRed.copy(alpha = 0.88f),
-                MorandiRed.copy(alpha = 0.24f).compositeOver(baseSurface),
-                MorandiRed.copy(alpha = 0.48f)
+            // 第一级：高优 (>= 70分) -> 绯红色系（已读仍保持柔和绯红基底）
+            score >= 70 -> Pair(
+                MorandiRed.copy(alpha = if (session.isRead) 0.68f else 0.92f),
+                MorandiRed.copy(alpha = if (session.isRead) 0.19f else 0.25f).compositeOver(baseSurface)
             )
-            // 第二级：中等 (45..69分) -> 莫兰迪琥珀橙宽色带 + 柔和暖橙卡片背景 (22% 浓度)
-            score >= 45 -> Triple(
-                MorandiAmber.copy(alpha = 0.88f),
-                MorandiAmber.copy(alpha = 0.22f).compositeOver(baseSurface),
-                MorandiAmber.copy(alpha = 0.45f)
+            // 第二级：中等 (45..69分) -> 琥珀橙色系（已读仍保持柔和暖橙基底）
+            score >= 45 -> Pair(
+                MorandiAmber.copy(alpha = if (session.isRead) 0.66f else 0.90f),
+                MorandiAmber.copy(alpha = if (session.isRead) 0.18f else 0.23f).compositeOver(baseSurface)
             )
-            // 第三级：中低 (20..44分) -> 莫兰迪鼠尾草绿宽色带 + 清浅灰绿卡片背景 (18% 浓度)
-            score >= 20 -> Triple(
-                MorandiGreen.copy(alpha = 0.82f),
-                MorandiGreen.copy(alpha = 0.18f).compositeOver(baseSurface),
-                MorandiGreen.copy(alpha = 0.38f)
+            // 第三级：中低 (20..44分) -> 鼠尾草绿色系（已读仍保持清浅灰绿基底）
+            score >= 20 -> Pair(
+                MorandiGreen.copy(alpha = if (session.isRead) 0.62f else 0.86f),
+                MorandiGreen.copy(alpha = if (session.isRead) 0.14f else 0.19f).compositeOver(baseSurface)
             )
-            // 第四级：纯噪音 (< 20分) -> 浅冷灰宽色带 + 纯白底色
-            else -> Triple(
-                Color.Gray.copy(alpha = 0.35f),
-                baseSurface,
-                Color.Gray.copy(alpha = 0.18f)
+            // 第四级：纯噪音 (< 20分) -> 浅冷灰
+            else -> Pair(
+                Color.Gray.copy(alpha = if (session.isRead) 0.26f else 0.40f),
+                baseSurface
             )
         }
     }
 
     val ribbonColor by animateColorAsState(targetValue = targetRibbonColor, label = "RibbonColor")
     val cardBgColor by animateColorAsState(targetValue = targetCardBg, label = "CardBgColor")
-    val borderColor by animateColorAsState(targetValue = targetBorderColor, label = "BorderColor")
-
-    val cardAlpha by animateFloatAsState(
-        targetValue = if (session.isRead) 0.72f else 1.0f,
-        label = "CardReadAlpha"
-    )
 
     // =========================================================================
-    // 2. 三级物理高度与字号阶梯 (高优最大 > 中等其次 > 中低最紧凑)
+    // 2. 3D 立体未读光效 <---> 磨砂雾面已读质感 动画参数
+    // =========================================================================
+    val frostedProgress by animateFloatAsState(
+        targetValue = if (session.isRead) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "FrostedMatteProgress"
+    )
+
+    val targetElevation = when {
+        session.isRead || isBaselineMode -> 0.dp
+        score >= 70 -> 5.5.dp
+        score >= 45 -> 4.dp
+        score >= 20 -> 2.5.dp
+        else -> 1.5.dp
+    }
+    val cardElevation by animateDpAsState(
+        targetValue = targetElevation,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "Card3DElevation"
+    )
+
+    val shadowTint = remember(tierHueColor, isDarkTheme) {
+        if (isDarkTheme) {
+            Color.Black.copy(alpha = 0.55f)
+        } else {
+            Color.Black.copy(alpha = 0.22f).compositeOver(tierHueColor.copy(alpha = 0.55f))
+        }
+    }
+
+    // =========================================================================
+    // 3. 三级物理高度与字号阶梯 (高优最大 > 中等其次 > 中低最紧凑)
     // =========================================================================
     val verticalPad = when {
         isBaselineMode -> 13.dp
@@ -282,16 +322,127 @@ fun InboxSessionCard(
             }
         }
 
-        // 上层前景：左侧 46.dp Logo 剪影宽色带 + 右侧同色系浅底卡片主体
+        // 上层前景：承载 3D 悬浮光泽 (未读) 或 磨砂硫酸纸雾面 (已读)
         Row(
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .alpha(cardAlpha)
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
-                .clip(cardShape)
+                .shadow(
+                    elevation = cardElevation,
+                    shape = cardShape,
+                    clip = true,
+                    ambientColor = shadowTint,
+                    spotColor = shadowTint
+                )
                 .background(cardBgColor)
-                .border(width = 1.dp, color = borderColor, shape = cardShape)
+                .drawWithCache {
+                    val cornerPx = 14.dp.toPx()
+                    val glossStrength = (1f - frostedProgress).coerceIn(0f, 1f)
+                    val frostStrength = frostedProgress.coerceIn(0f, 1f)
+
+                    // 【未读 3D 光泽画笔】：表面左上斜向受光面清透反射 + 立体双色倒角高光棱
+                    val unreadSurfaceSheen = Brush.linearGradient(
+                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.11f else 0.42f) * glossStrength),
+                        0.42f to Color.White.copy(alpha = (if (isDarkTheme) 0.02f else 0.10f) * glossStrength),
+                        1.0f to tierHueColor.copy(alpha = 0.08f * glossStrength),
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.85f, size.height)
+                    )
+
+                    val unread3DBevelBorder = Brush.linearGradient(
+                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.48f else 0.95f) * glossStrength)
+                            .compositeOver(tierHueColor.copy(alpha = 0.55f)),
+                        0.45f to tierHueColor.copy(alpha = 0.46f),
+                        1.0f to Color.Black.copy(alpha = 0.16f * glossStrength)
+                            .compositeOver(tierHueColor.copy(alpha = 0.68f)),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+
+                    // 【已读磨砂质感画笔】：硫酸纸柔雾漫反射蒙版 + 细微喷砂漫射斜纹 + 哑光白雾内边
+                    val frostedDiffuserVeil = Brush.linearGradient(
+                        colors = listOf(
+                            baseSurface.copy(alpha = (if (isDarkTheme) 0.34f else 0.42f) * frostStrength),
+                            baseSurface.copy(alpha = (if (isDarkTheme) 0.26f else 0.32f) * frostStrength),
+                            baseSurface.copy(alpha = (if (isDarkTheme) 0.36f else 0.44f) * frostStrength)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+
+                    val frostedMatteBorder = tierHueColor.copy(alpha = 0.30f * frostStrength)
+                    val frostedInnerHalo = Color.White.copy(
+                        alpha = (if (isDarkTheme) 0.07f else 0.52f) * frostStrength
+                    )
+                    val grainColor = if (isDarkTheme) {
+                        Color.White.copy(alpha = 0.022f * frostStrength)
+                    } else {
+                        Color.White.copy(alpha = 0.16f * frostStrength)
+                    }
+                    val grainStepPx = 5.5.dp.toPx()
+                    val bevelStrokePx = 1.4.dp.toPx()
+                    val matteStrokePx = 1.dp.toPx()
+
+                    onDrawWithContent {
+                        // 1. 若处于未读态，先在背景层之上铺设 3D 斜向镜面光泽，使卡片呈现立体通透感
+                        if (glossStrength > 0.01f) {
+                            drawRect(brush = unreadSurfaceSheen)
+                        }
+
+                        // 2. 绘制卡片主体内容（左侧宽色带、Logo、文字与展开区）
+                        drawContent()
+
+                        // 3. 未读态：绘制 3D 左上高光 + 右下暗棱的立体倒角边框与顶缘亮线
+                        if (glossStrength > 0.01f) {
+                            drawRoundRect(
+                                brush = unread3DBevelBorder,
+                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                style = Stroke(width = bevelStrokePx)
+                            )
+                        }
+
+                        // 4. 已读态：在折叠态表面覆盖磨砂雾面散射膜与细微喷砂纹理（展开阅读详情时自动减淡以便清晰输入）
+                        if (frostStrength > 0.01f) {
+                            val effectiveFrostFactor = if (isExpanded) 0.25f else 1.0f
+                            drawRect(
+                                brush = frostedDiffuserVeil,
+                                alpha = effectiveFrostFactor
+                            )
+
+                            if (!isExpanded) {
+                                // 微米级斜向磨砂漫反射肌理（极轻量线段，零模糊滤镜 GPU 开销）
+                                var x = -size.height
+                                while (x < size.width) {
+                                    drawLine(
+                                        color = grainColor,
+                                        start = Offset(x, 0f),
+                                        end = Offset(x + size.height * 0.65f, size.height),
+                                        strokeWidth = 1.2f
+                                    )
+                                    x += grainStepPx
+                                }
+                            }
+
+                            // 磨砂玻璃特有的内侧柔雾亮晕边 + 外侧哑光色阶细边
+                            drawRoundRect(
+                                color = frostedInnerHalo,
+                                topLeft = Offset(matteStrokePx, matteStrokePx),
+                                size = size.copy(
+                                    width = (size.width - matteStrokePx * 2).coerceAtLeast(0f),
+                                    height = (size.height - matteStrokePx * 2).coerceAtLeast(0f)
+                                ),
+                                cornerRadius = CornerRadius(cornerPx - matteStrokePx, cornerPx - matteStrokePx),
+                                style = Stroke(width = 1.1.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = frostedMatteBorder,
+                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                style = Stroke(width = matteStrokePx)
+                            )
+                        }
+                    }
+                }
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
@@ -313,18 +464,30 @@ fun InboxSessionCard(
                 )
         ) {
             // =================================================================
-            // 左侧 46.dp 宽色带：居中绘制纯白应用 Logo 剪影 (彻底代替文字标签)
+            // 左侧 46.dp 宽色带：未读带 3D 弧面顶光，已读同步呈现柔和磨砂色带
             // =================================================================
+            val ribbonBrush = remember(ribbonColor, frostedProgress, isDarkTheme) {
+                val gloss = 1f - frostedProgress
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (if (isDarkTheme) 0.14f else 0.28f) * gloss)
+                            .compositeOver(ribbonColor),
+                        ribbonColor,
+                        Color.Black.copy(alpha = 0.09f * gloss).compositeOver(ribbonColor)
+                    )
+                )
+            }
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .width(46.dp)
                     .fillMaxHeight()
-                    .background(ribbonColor)
+                    .background(brush = ribbonBrush)
             ) {
                 NotificationAppLogo(
                     packageName = session.packageName,
-                    tint = Color.White,
+                    tint = Color.White.copy(alpha = if (session.isRead) 0.86f else 1.0f),
                     size = if (score >= 70) 22.dp else 19.dp
                 )
             }
@@ -355,7 +518,7 @@ fun InboxSessionCard(
                         )
                         .padding(horizontal = 14.dp, vertical = verticalPad)
                 ) {
-                    // 第 1 行：干净的联系人/群名 + [@] + 未读数 <---> 纯数字紧急度角标
+                    // 第 1 行：干净的联系人/群名 + [@] + 未读数 <---> 紧急度角标
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -369,7 +532,9 @@ fun InboxSessionCard(
                                 text = session.uiDisplayTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(fontSize = titleFontSize),
                                 fontWeight = if (session.isRead) FontWeight.Medium else FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = MaterialTheme.colorScheme.onSurface.copy(
+                                    alpha = if (session.isRead) 0.78f else 1.0f
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -381,7 +546,7 @@ fun InboxSessionCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(MorandiRed.copy(alpha = 0.22f))
+                                        .background(MorandiRed.copy(alpha = 0.24f))
                                         .padding(horizontal = 4.dp, vertical = 1.dp)
                                 ) {
                                     Text(
@@ -407,7 +572,6 @@ fun InboxSessionCard(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        // 右上角：展开态时补充显示软件名与时间，默认折叠态仅显示纯数字胶囊
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (isExpanded || isBaselineMode) {
                                 Text(
@@ -437,10 +601,10 @@ fun InboxSessionCard(
                             fontSize = summaryFontSize,
                             lineHeight = (summaryFontSize.value + 4.5f).sp
                         ),
-                        color = if (!session.isRead && score >= 45) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                        color = when {
+                            session.isRead -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
+                            score >= 45 -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         },
                         maxLines = if (isExpanded) 4 else collapsedMaxLines,
                         overflow = TextOverflow.Ellipsis
@@ -476,7 +640,7 @@ fun InboxSessionCard(
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Min)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Box(
@@ -533,7 +697,7 @@ fun InboxSessionCard(
                                             Box(
                                                 modifier = Modifier
                                                     .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
                                                     .border(
                                                         width = 0.8.dp,
                                                         color = ribbonColor.copy(alpha = 0.55f),
