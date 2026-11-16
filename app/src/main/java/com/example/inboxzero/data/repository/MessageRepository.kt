@@ -12,8 +12,10 @@ import com.example.inboxzero.data.local.rawlogs.RawLogDao
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -37,7 +39,8 @@ class MessageRepository(
     private val messageDao: MessageDao,
     private val rawLogDao: RawLogDao? = null,
     private val userPreferenceSettings: UserPreferenceSettings? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val initialSeedGate: Deferred<Unit>? = null
 ) {
     private val appLabelCache = ConcurrentHashMap<String, String>()
 
@@ -135,7 +138,9 @@ class MessageRepository(
      * 监听所有未归档消息，按 sessionId 实时折叠聚合成 UI 所需的会话列表
      */
     fun getActiveSessions(): Flow<List<InboxSession>> {
-        return messageDao.getAllActiveMessages().map { entities ->
+        return messageDao.getAllActiveMessages()
+            .onStart { initialSeedGate?.await() }
+            .map { entities ->
             entities
                 .groupBy { it.sessionId }
                 .map { (sessionId, sessionEntitiesDesc) ->

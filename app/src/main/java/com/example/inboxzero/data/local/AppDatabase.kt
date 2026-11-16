@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.inboxzero.data.local.messages.MessageDao
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
 import com.example.inboxzero.data.local.rawlogs.RawLogDao
+import com.example.inboxzero.data.local.seed.DatabaseSeeder
 
 @Database(
     entities = [
@@ -28,13 +30,23 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         fun getDatabase(context: Context): AppDatabase {
+            val appContext = context.applicationContext
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
-                    context.applicationContext,
+                    appContext,
                     AppDatabase::class.java,
                     "inboxzero_db"
                 )
                     .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addCallback(
+                        object : Callback() {
+                            override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
+                                super.onDestructiveMigration(db)
+                                // 若开发期升级数据库版本号触发破坏性重建，重置播种标记以便重新注入初始种子集
+                                DatabaseSeeder.resetSeedFlag(appContext)
+                            }
+                        }
+                    )
                     .build()
 
                 INSTANCE = instance
