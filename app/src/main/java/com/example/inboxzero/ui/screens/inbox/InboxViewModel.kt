@@ -213,8 +213,21 @@ class InboxViewModel(
             val step = simulationCounter.incrementAndGet()
             val now = System.currentTimeMillis()
 
-            val simulatedMessage = when (step % 3) {
+            val simulatedMessage = when (step % 4) {
+                // 场景 1：系统服务类强时效通知 (messageType = 3) -> 验证 0ms 零延迟立即触发推理
                 1 -> InboxMessage(
+                    systemKey = "sim_key_$now",
+                    packageName = "com.cmbchina.ccd.pluto.cmbActivity",
+                    appCategory = AppCategory.SERVICE.code,
+                    postTime = now,
+                    title = "招商银行",
+                    content = "【招商银行】验证码 839204，您正在登录科研经费报销系统，5分钟内有效，请勿泄露。",
+                    messageType = 3,
+                    isMentioned = false,
+                    senderName = "招商银行"
+                )
+                // 场景 2：私聊重要消息 (messageType = 1) -> 验证 2.5s 私聊防抖窗口
+                2 -> InboxMessage(
                     systemKey = "sim_key_$now",
                     packageName = "com.tencent.mm",
                     appCategory = AppCategory.CHAT.code,
@@ -225,28 +238,31 @@ class InboxViewModel(
                     isMentioned = false,
                     senderName = "实验室 · 周博士"
                 )
-                2 -> InboxMessage(
+                // 场景 3：工作群 @我 点名消息 (messageType = 2, WORK, @me) -> 验证 1.5s 破窗快车道 + 老卡片无缝合并更新
+                3 -> InboxMessage(
                     systemKey = "sim_key_$now",
                     packageName = "com.alibaba.android.rimet",
                     appCategory = AppCategory.WORK.code,
                     postTime = now,
                     title = "毕设冲刺研发群",
-                    content = "@你 我刚又提交了一版数据库索引优化，拉一下最新分支试试看",
+                    content = "@你 本地 Ollama 两个模型的推理延迟对比表我建好了，你把实测毫秒数填一下！",
                     messageType = 2,
                     isMentioned = true,
                     groupName = "毕设冲刺研发群",
                     senderName = "张学长"
                 )
+                // 场景 4：普通闲聊群刷屏消息 (messageType = 2, CHAT) -> 验证 9.0s 闲聊群长防抖聚合 + 低分自动沉入底部杂音舱
                 else -> InboxMessage(
                     systemKey = "sim_key_$now",
-                    packageName = "com.microsoft.office.outlook",
-                    appCategory = AppCategory.WORK.code,
+                    packageName = "com.tencent.mm",
+                    appCategory = AppCategory.CHAT.code,
                     postTime = now,
-                    title = "Academic Office",
-                    content = "Reminder: Thesis defense room booking confirmation is due by 17:00 today.",
-                    messageType = 1,
+                    title = "周末剧本杀拼车群",
+                    content = "哈哈哈哈昨晚那本太欢乐了，下周六下午场还有人拼车吗？+1+1",
+                    messageType = 2,
                     isMentioned = false,
-                    senderName = "Academic Office"
+                    groupName = "周末剧本杀拼车群",
+                    senderName = "阿杰"
                 )
             }
 

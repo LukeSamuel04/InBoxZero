@@ -48,15 +48,13 @@ object NotificationProcessScheduler {
                 Log.i(
                     "InboxZero_Scheduler",
                     """
-                    📦 消息已落盘 (rowId=${receipt?.rowId}, session=${receipt?.sessionId}):
+                    📦 消息已落盘并移交 AI 防抖调度器 (rowId=${receipt?.rowId}, session=${receipt?.sessionId}):
                     [App] ${cleanMessage.packageName} (Category=${cleanMessage.appCategory})
                     [Type] ${cleanMessage.messageType} (被@: ${cleanMessage.isMentioned})
                     [Sender] ${cleanMessage.senderName} | [Group] ${cleanMessage.groupName ?: "无"}
                     [Content] ${cleanMessage.content}
                     """.trimIndent()
                 )
-
-                // TODO(Next Step): 若当前非 Baseline 模式，将 receipt.sessionId 推入防抖 AI 算分引擎
             } catch (e: Exception) {
                 Log.e("InboxZero_Scheduler", "通知处理流水线发生异常: ${e.message}", e)
             }

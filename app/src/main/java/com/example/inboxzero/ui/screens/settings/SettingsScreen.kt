@@ -61,6 +61,7 @@ fun SettingsScreen(
     val currentLanguage by userPreferenceSettings.language.collectAsState()
     val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
     val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
+    val selectedAiModel by userPreferenceSettings.selectedAiModel.collectAsState()
     val isAutoFoldNoise by userPreferenceSettings.isAutoFoldNoise.collectAsState()
     val selectedThresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
     val isHapticEnabled by userPreferenceSettings.isHapticEnabled.collectAsState()
@@ -127,6 +128,20 @@ fun SettingsScreen(
                 onCheckedChange = { userPreferenceSettings.setAiEngineEnabled(it) },
                 usePrimarySwitch = true,
                 thumbIcon = Icons.Filled.AutoAwesome
+            )
+
+            SettingItemBase(
+                title = strings.itemAiModel,
+                subtitle = strings.itemAiModelSub,
+                trailingContent = {
+                    SecondaryDropdown(
+                        options = userPreferenceSettings.availableAiModels,
+                        selectedOption = selectedAiModel,
+                        onOptionSelected = { chosenModel ->
+                            userPreferenceSettings.setSelectedAiModel(chosenModel)
+                        }
+                    )
+                }
             )
 
             SettingSwitchItem(

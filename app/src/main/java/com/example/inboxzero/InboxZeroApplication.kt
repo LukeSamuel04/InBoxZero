@@ -1,6 +1,8 @@
 package com.example.inboxzero
 
 import android.app.Application
+import com.example.inboxzero.core.ai.config.AiConfigProvider
+import com.example.inboxzero.core.ai.scheduler.AiAnalysisCoordinator
 import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
 import com.example.inboxzero.data.local.AppDatabase
 import com.example.inboxzero.data.local.UserPreferenceSettings
@@ -29,17 +31,35 @@ class InboxZeroApplication : Application() {
         )
     }
 
+    val aiConfigProvider: AiConfigProvider by lazy {
+        AiConfigProvider(userPreferenceSettings = userPreferenceSettings)
+    }
+
+    val aiAnalysisCoordinator: AiAnalysisCoordinator by lazy {
+        AiAnalysisCoordinator(
+            repository = repository,
+            configProvider = aiConfigProvider,
+            userPreferenceSettings = userPreferenceSettings
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
+
+        // 1. 绑定新消息落盘回调：无论是系统真实通知还是 UI 模拟来信，入库后统一由防抖调度中枢接管
+        repository.onPendingMessageInserted = { sessionId, message ->
+            aiAnalysisCoordinator.onNewPendingMessage(sessionId, message)
+        }
         NotificationProcessScheduler.messageRepository = repository
 
-        // 首次建库时在后台 IO 线程自动完成种子注入，完成后放行首个 UI 会话流订阅（零空态闪烁）
+        // 2. 完成首次种子初始化后立即启动 AI 引擎，自动消化积压的待分析消息
         appScope.launch {
             try {
                 DatabaseSeeder.seedIfNeeded(this@InboxZeroApplication, database)
             } finally {
                 initialSeedGate.complete(Unit)
             }
+            aiAnalysisCoordinator.start()
         }
     }
 }

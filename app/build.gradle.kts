@@ -1,8 +1,25 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     id("com.google.devtools.ksp")
 }
+
+val localProps = Properties().apply {
+    val propFile = rootProject.file("local.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+
+fun String.escapeForBuildConfig(): String =
+    "\"" + this.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val aiBaseUrl = localProps.getProperty("AI_BASE_URL", "http://10.0.2.2:11434/v1").trim()
+val aiApiKey = localProps.getProperty("AI_API_KEY", "ollama").trim()
+val aiDefaultModel = localProps.getProperty("AI_DEFAULT_MODEL", "llama3.1:latest").trim()
+val aiModelCandidates = localProps.getProperty("AI_MODEL_CANDIDATES", "llama3.1:latest,qwen3.5:2b").trim()
 
 android {
     namespace = "com.example.inboxzero"
@@ -18,6 +35,11 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "AI_BASE_URL", aiBaseUrl.escapeForBuildConfig())
+        buildConfigField("String", "AI_API_KEY", aiApiKey.escapeForBuildConfig())
+        buildConfigField("String", "AI_DEFAULT_MODEL", aiDefaultModel.escapeForBuildConfig())
+        buildConfigField("String", "AI_MODEL_CANDIDATES", aiModelCandidates.escapeForBuildConfig())
     }
 
     buildTypes {
@@ -34,6 +56,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -55,11 +78,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     val room_version = "2.8.4"
-    // 目前较新的稳定版本
     implementation("androidx.room:room-runtime:$room_version")
-    // Kotlin 扩展和协程支持 (为了我们后续使用 Flow 和 suspend 函数)
     implementation("androidx.room:room-ktx:$room_version")
-    // Room 的注解处理器 (使用 ksp)
     ksp("androidx.room:room-compiler:$room_version")
     implementation("androidx.compose.material:material-icons-extended:1.6.0")
 }

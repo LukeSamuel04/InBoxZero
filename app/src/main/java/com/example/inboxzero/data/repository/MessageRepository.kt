@@ -59,6 +59,12 @@ class MessageRepository(
 ) {
     private val appLabelCache = ConcurrentHashMap<String, String>()
 
+    /**
+     * 新待分析消息落盘事件钩子（由 Application 层绑定至 AiAnalysisCoordinator，保持 data 层无反向依赖）
+     */
+    @Volatile
+    var onPendingMessageInserted: ((sessionId: String, message: InboxMessage) -> Unit)? = null
+
     // ==========================================
     // 1. 写入、冷热分流与多引擎评分回填
     // ==========================================
@@ -86,6 +92,13 @@ class MessageRepository(
                     keepCount = RAW_LOG_MAX_COUNT
                 )
             }
+        }
+
+        if (rowId != -1L && entity.aiMetadata.aiProcessStatus == 0) {
+            onPendingMessageInserted?.invoke(
+                entity.sessionId,
+                inboxMessage.copy(id = rowId, appCategory = entity.appCategory)
+            )
         }
 
         return InsertedMessageReceipt(
