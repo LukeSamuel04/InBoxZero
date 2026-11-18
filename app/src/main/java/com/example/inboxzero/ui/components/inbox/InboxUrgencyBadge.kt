@@ -40,7 +40,8 @@ fun InboxUrgencyBadge(
     isAnalyzing: Boolean,
     score: Int,
     modifier: Modifier = Modifier,
-    isRead: Boolean = false
+    isRead: Boolean = false,
+    isDegradedFallback: Boolean = false
 ) {
     val strings = LocalAppStrings.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -88,6 +89,8 @@ fun InboxUrgencyBadge(
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
 
+            val scoreLabel = if (isDegradedFallback) "~$score" else score.toString()
+
             if (isRead) {
                 // 【已读态】：保留原重要度色相，呈现哑光磨砂胶囊 + 轻巧已读勾号
                 val frostedBg = if (score < 20) {
@@ -110,7 +113,7 @@ fun InboxUrgencyBadge(
                         .padding(horizontal = 7.5.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "✓ $score",
+                        text = "✓ $scoreLabel",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = if (score >= 70) 11.sp else 10.sp
                         ),
@@ -147,7 +150,7 @@ fun InboxUrgencyBadge(
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = score.toString(),
+                        text = scoreLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = if (score >= 70) 11.5.sp else 10.5.sp
                         ),

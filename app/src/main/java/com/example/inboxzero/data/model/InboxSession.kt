@@ -24,6 +24,7 @@ data class InboxSession(
 
     // 3. AI 与混合引擎计算结果 (对应数据库 AiMetadata)
     val isAnalyzing: Boolean = false,
+    val isDegradedFallback: Boolean = false, // true 表示因断网/模型不可达走了本地启发式兜底 (status == 3)
     val urgencyScore: Int = 0,        // 最终综合生效总分 (UI 唯一读取口径)
     val aiScore: Int? = null,         // 纯 LLM 原始语义评分
     val aiSummary: String? = null,

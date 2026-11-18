@@ -3,20 +3,18 @@ package com.example.inboxzero.core.ai.pipeline
 import android.util.Log
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiConfigProvider
+import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.repository.MessageRepository
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 /**
  * 紧急度评分混合编排管线 (Urgency Scoring Pipeline)
  *
- * 架构扩展性设计（已预留后续插槽）：
- * - [Stage 1 · 预留前置规则拦截]：后续接入黑名单/高频营销词直通时可直接在此短路返回 (status = 2)；
- * - [Stage 2 · 当前核心 LLM 语义评估]：调用兼容接口获取 aiScore、无焦虑摘要与快捷回复；
- * - [Stage 3 · 预留泊松突发与规则融合]：后续在此读取 countSessionMessagesSince 计算 poissonScore 并融合为最终 urgencyScore；
- * - [Fallback · 断网/超时优雅降级]：当宿主机未启动 Ollama 或手机断网时，自动以本地客观先验分兜底 (status = 3)，绝不死锁顶部待处理进度块。
+ * 完整评分与降级规范参见项目文档 `docs/scoring_logic.md`。
  */
 class UrgencyScoringPipeline(
     private val repository: MessageRepository,
@@ -26,11 +24,9 @@ class UrgencyScoringPipeline(
 ) {
 
     suspend fun evaluateAndPersistSession(sessionId: String) {
-        // 1. 拉取该会话近期最多 8 条活跃上下文（数据库返回为 postTime DESC，反转为时间正序供模型阅读）
         val recentDesc = repository.getRecentSessionMessages(sessionId = sessionId, limit = 8)
         if (recentDesc.isEmpty()) return
 
-        // 若该会话所有待分析消息已被用户提前归档或已由前序批次处理完毕，直接跳过
         val hasPending = recentDesc.any { it.aiMetadata.aiProcessStatus == 0 }
         if (!hasPending) return
 
@@ -40,7 +36,7 @@ class UrgencyScoringPipeline(
         val currentLanguage = userPreferenceSettings.language.value
         val appName = resolveSimpleAppName(latestEntity.packageName)
 
-        // 2. 调用大模型推理（若遇瞬时网络抖动，最多自动重试 1 次）
+        // 发起大模型评估（瞬时错误最多快速重试 1 次）
         var analysisResult = llmClient.analyzeSession(
             endpoint = endpoint,
             sessionId = sessionId,
@@ -52,9 +48,9 @@ class UrgencyScoringPipeline(
         if (analysisResult.isFailure) {
             Log.w(
                 TAG,
-                "⚠️ 首次调用模型 [${endpoint.modelName}] 失败，1.2s 后自动重试一次: ${analysisResult.exceptionOrNull()?.message}"
+                "⚠️ 首次调用模型 [${endpoint.modelName}] 失败，800ms 后重试一次: ${analysisResult.exceptionOrNull()?.message}"
             )
-            delay(1_200L)
+            delay(800L)
             analysisResult = llmClient.analyzeSession(
                 endpoint = endpoint,
                 sessionId = sessionId,
@@ -64,13 +60,9 @@ class UrgencyScoringPipeline(
             )
         }
 
-        // 3. 结果落盘（或触发断网本地先验兜底）
         analysisResult.fold(
             onSuccess = { llmOutput ->
-                // 现阶段纯 AI 引擎模式：综合生效总分 urgencyScore 直接等于 aiScore
-                // 后续阶段在此插入 ruleScore 与 poissonScore 融合计算即可
                 val finalScore = llmOutput.aiScore
-
                 repository.updateSessionAiResult(
                     sessionId = sessionId,
                     status = 1,
@@ -83,31 +75,55 @@ class UrgencyScoringPipeline(
                 )
             },
             onFailure = { error ->
-                val fallbackScore = computeLocalFallbackScore(chronologicalContext)
-                Log.e(
-                    TAG,
-                    "🛡️ 模型调用最终失败 (${error.message})，触发本地兜底降级 (status=3, fallbackScore=$fallbackScore): $sessionId"
-                )
-                repository.updateSessionAiResult(
-                    sessionId = sessionId,
-                    status = 3,
-                    summary = null, // 置空摘要，UI 自动无缝回退展示原始通知文本
-                    score = fallbackScore,
-                    aiScore = null,
-                    smartReplies = emptyList()
-                )
+                when (configProvider.offlineFallbackMode) {
+                    OfflineFallbackMode.KEEP_PENDING -> {
+                        Log.w(
+                            TAG,
+                            "⏸️ 模型不可达 (${error.message})，当前策略为 KEEP_PENDING，保留 status=0 等待后续重试: $sessionId"
+                        )
+                    }
+
+                    OfflineFallbackMode.LOCAL_HEURISTIC -> {
+                        val fallbackScore = computeLocalFallbackScore(chronologicalContext)
+                        Log.e(
+                            TAG,
+                            "🛡️ 模型调用最终失败 (${error.message})，触发本地启发式降级 (status=3, fallbackScore=$fallbackScore): $sessionId"
+                        )
+                        repository.updateSessionAiResult(
+                            sessionId = sessionId,
+                            status = 3,
+                            summary = null,
+                            score = fallbackScore,
+                            aiScore = null,
+                            smartReplies = emptyList()
+                        )
+                    }
+                }
             }
         )
     }
 
     /**
-     * 当本地 Ollama 未开启或手机处于离线环境时的客观特征降级评分器
+     * 离线/断连状态下的确定性启发式兜底评分器 (status = 3)
+     * 详见 `docs/scoring_logic.md` 第 4 节。
      */
-    private fun computeLocalFallbackScore(messages: List<MessageEntity>): Int {
+    internal fun computeLocalFallbackScore(messages: List<MessageEntity>): Int {
         val latest = messages.last()
+        val combinedText = "${latest.title} ${latest.content}".lowercase(Locale.ROOT)
         val hasMention = messages.any { !it.interactionState.isRead && it.senderInfo.isMentioned }
         val category = AppCategory.fromCode(latest.appCategory)
 
+        // 1. 强时效安全凭证 / 取件码关键词优先保底高分，防止断网漏看关键验证码
+        if (CRITICAL_CREDENTIAL_KEYWORDS.any { combinedText.contains(it) }) {
+            return 88
+        }
+
+        // 2. 明确包含营销退订/促销狂欢特征词，断网下直接压入噪音区间 (<20)
+        if (PROMO_NOISE_KEYWORDS.any { combinedText.contains(it) }) {
+            return 12
+        }
+
+        // 3. 常规会话拓扑与软件性质先验分
         return when {
             hasMention -> 76
             latest.senderInfo.messageType == 1 && category == AppCategory.WORK -> 64
@@ -119,7 +135,7 @@ class UrgencyScoringPipeline(
     }
 
     private fun resolveSimpleAppName(packageName: String): String {
-        val lower = packageName.lowercase()
+        val lower = packageName.lowercase(Locale.ROOT)
         return when {
             lower.contains("tencent.mm") || lower.contains("wechat") -> "WeChat"
             lower.contains("rimet") || lower.contains("ding") -> "DingTalk"
@@ -129,6 +145,9 @@ class UrgencyScoringPipeline(
             lower.contains("telegram") -> "Telegram"
             lower.contains("xhs") || lower.contains("xingin") -> "Xiaohongshu"
             lower.contains("jingdong") || lower.contains(".jd.") -> "JD"
+            lower.contains("taobao") -> "Taobao"
+            lower.contains("cmbchina") -> "CMB Bank"
+            lower.contains("sf.activity") -> "SF Express"
             lower.contains("steam") -> "Steam"
             else -> packageName.substringAfterLast('.')
         }
@@ -136,5 +155,15 @@ class UrgencyScoringPipeline(
 
     companion object {
         private const val TAG = "InboxZero_Pipeline"
+
+        private val CRITICAL_CREDENTIAL_KEYWORDS = listOf(
+            "验证码", "动态码", "校验码", "取件码", "提货码",
+            "verification code", "security code", "authentication code", "two-factor"
+        )
+
+        private val PROMO_NOISE_KEYWORDS = listOf(
+            "退订", "回t", "满减", "限时疯抢", "百亿补贴",
+            "优惠券", "神券", "折扣特惠", "戳此抢购", "unsubscribe"
+        )
     }
 }

@@ -1,0 +1,30 @@
+{
+  "name": "老会话稳态保持与新消息增量合并测试",
+  "description": "先落盘一张已评 86 分的红色老卡片，停顿 2.5s 后追加新消息进入顶部待处理进度块，验证老卡纹丝不动、算完无缝合并",
+  "clearBefore": true,
+  "triggerAiForPresets": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "offsetMinutes": -10,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "小王 · 前端组",
+      "content": "上午那版磨砂已读卡片我已经合进主分支了，视觉区分度特别好！",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 86,
+        "aiScore": 86,
+        "aiSummary": "汇报磨砂已读卡片已合并主分支，等待下一步后端联调",
+        "smartReplies": ["太棒了，辛苦！", "收到，我现在拉代码"]
+      }
+    },
+    {
+      "delayMs": 2500,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "小王 · 前端组",
+      "content": "对了，刚测试发现深色模式下统计页的导出按钮颜色还需要微调，下午联调时顺便对一下！"
+    }
+  ]
+}

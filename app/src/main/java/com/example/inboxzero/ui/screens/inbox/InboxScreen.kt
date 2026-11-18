@@ -235,12 +235,7 @@ fun InboxScreen(
             ) {
                 InboxStatusHeader(
                     isAiEngineEnabled = uiState.isAiEnabled,
-                    currentThreshold = uiState.thresholdScore,
-                    onSimulateMessageClick = {
-                        triggerHaptic()
-                        statusInteractionTick++
-                        viewModel.simulateIncomingMessage()
-                    }
+                    currentThreshold = uiState.thresholdScore
                 )
             }
 

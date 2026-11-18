@@ -166,7 +166,7 @@ class AiAnalysisCoordinator(
         }
     }
 
-    private suspend fun cancelAllPendingTimers() {
+    suspend fun cancelAllPendingTimers() {
         timerMutex.withLock {
             pendingTimers.values.forEach { it.scheduledJob.cancel() }
             pendingTimers.clear()

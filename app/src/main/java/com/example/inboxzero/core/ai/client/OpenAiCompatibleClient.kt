@@ -312,10 +312,11 @@ class OpenAiCompatibleClient {
             $langInstruction
 
             Urgency Score Rubric (integer 0..100):
-            - 70..100 (High/Red): Direct urgent request needing user's action/reply soon, @mention in group, verification code, parcel pickup code, imminent schedule/room change.
-            - 45..69 (Medium/Amber): Meaningful personal/work/course info or routine question, not time-critical.
-            - 20..44 (Low/Green): Group chat idle chatter, group-buy chains, casual social likes/comments not requiring action.
-            - 0..19 (Noise/Gray): Commercial ads, shopping coupons, game sales, promotional broadcasts.
+            - 85..98 (Critical/Red): Time-critical security/verification codes (验证码/OTP/2FA), express parcel pickup codes (取件码), urgent deadlines from mentor/boss/client, or @me production/lab emergencies.
+            - 70..84 (High/Red): Direct personal or work requests needing user's reply or action soon today.
+            - 45..69 (Medium/Amber): Routine office/course announcements, or non-urgent casual private questions (e.g., friend/roommate asking a casual favor with no rush).
+            - 20..44 (Low/Green): Group chat idle chatter, second-hand/group-buy posts, or passive social likes/bookmarks ("赞了/收藏了").
+            - 5..19 (Noise/Gray): Commercial ads, e-commerce coupons/discounts ("满减/疯抢/百亿补贴/退订回T"), game sales, promotional broadcasts.
 
             Summary Rule:
             - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam.

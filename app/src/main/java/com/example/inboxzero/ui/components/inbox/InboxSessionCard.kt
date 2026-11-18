@@ -586,7 +586,8 @@ fun InboxSessionCard(
                                 InboxUrgencyBadge(
                                     isAnalyzing = session.isAnalyzing,
                                     score = session.urgencyScore,
-                                    isRead = session.isRead
+                                    isRead = session.isRead,
+                                    isDegradedFallback = session.isDegradedFallback
                                 )
                             }
                         }

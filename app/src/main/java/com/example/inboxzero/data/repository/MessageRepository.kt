@@ -12,10 +12,8 @@ import com.example.inboxzero.data.local.rawlogs.RawLogDao
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -54,8 +52,7 @@ class MessageRepository(
     private val messageDao: MessageDao,
     private val rawLogDao: RawLogDao? = null,
     private val userPreferenceSettings: UserPreferenceSettings? = null,
-    private val appContext: Context? = null,
-    private val initialSeedGate: Deferred<Unit>? = null
+    private val appContext: Context? = null
 ) {
     private val appLabelCache = ConcurrentHashMap<String, String>()
 
@@ -159,7 +156,6 @@ class MessageRepository(
      */
     fun getActiveInboxSnapshot(): Flow<ActiveInboxSnapshot> {
         return messageDao.getAllActiveMessages()
-            .onStart { initialSeedGate?.await() }
             .map { entities ->
                 val pendingEntities = entities.filter { it.aiMetadata.aiProcessStatus == 0 }
                 val evaluatedEntities = entities.filter { it.aiMetadata.aiProcessStatus != 0 }
@@ -184,7 +180,6 @@ class MessageRepository(
 
     fun getActiveSessions(): Flow<List<InboxSession>> {
         return messageDao.getAllActiveMessages()
-            .onStart { initialSeedGate?.await() }
             .map { entities ->
                 aggregateEntitiesToSessions(entities = entities, isPendingGroup = false)
             }
@@ -232,6 +227,9 @@ class MessageRepository(
 
                 val hasUnreadMention = unreadEntities.any { it.senderInfo.isMentioned }
                 val isUserPromoted = chronologicalEntities.any { it.interactionState.isUserPromoted }
+                val isDegradedFallback = !isPendingGroup &&
+                    (latestEntity.aiMetadata.aiProcessStatus == 3) &&
+                    !isUserPromoted
 
                 InboxSession(
                     sessionId = sessionId,
@@ -245,6 +243,7 @@ class MessageRepository(
                     senderName = latestEntity.senderInfo.senderName,
                     senderId = latestEntity.senderInfo.senderId,
                     isAnalyzing = isPendingGroup,
+                    isDegradedFallback = isDegradedFallback,
                     urgencyScore = effectiveScore,
                     aiScore = effectiveAiScore,
                     aiSummary = effectiveSummary,

@@ -6,24 +6,32 @@ import com.example.inboxzero.data.model.AppCategory
 import java.util.Locale
 
 /**
+ * 断网或模型不可达时的降级策略枚举
+ * - [LOCAL_HEURISTIC]: 当前默认启用。网络不可达时使用确定性关键词与会话拓扑赋本地兜底分 (status = 3)，避免待处理块长期积压；
+ * - [KEEP_PENDING]: 预留策略。严格不做模棱两可的本地猜测，保持 `status = 0` 留在待处理队列，等待网络恢复后重新由大模型评估。
+ */
+enum class OfflineFallbackMode {
+    LOCAL_HEURISTIC,
+    KEEP_PENDING
+}
+
+/**
  * 大模型网络端点快照配置
+ * - [connectTimeoutMs]: 缩短至 2500ms，本机或正常网络握手毫秒级完成；一旦服务未启动可快速感知，不再白等 20 秒；
+ * - [readTimeoutMs]: 保持 60000ms，宽裕兼容本地显卡首次将 4.9GB 模型加载进显存的冷启动耗时。
  */
 data class AiEndpointConfig(
     val baseUrl: String,
     val apiKey: String,
     val modelName: String,
-    val connectTimeoutMs: Int = 10_000,
-    val readTimeoutMs: Int = 60_000 // 宽裕超时，兼容本地 Ollama 首次冷启动将 4.9GB 模型加载进显存
+    val connectTimeoutMs: Int = 2_500,
+    val readTimeoutMs: Int = 60_000
 ) {
-    /**
-     * 判断当前端点是否指向本地宿主机或局域网私有 Ollama / 自建推理节点：
-     * 本地单显卡节点默认采用串行低并发保护显存，云端商业 API 则允许适度并发。
-     */
     val isLocalOrLanEndpoint: Boolean
         get() {
             val lower = baseUrl.lowercase(Locale.ROOT)
-            return lower.contains("10.0.2.2") ||
-                lower.contains("127.0.0.1") ||
+            return lower.contains("127.0.0.1") ||
+                lower.contains("10.0.2.2") ||
                 lower.contains("localhost") ||
                 lower.contains("192.168.") ||
                 lower.contains("10.0.") ||
@@ -33,14 +41,6 @@ data class AiEndpointConfig(
 
 /**
  * 分层动态防抖策略 (Adaptive Debounce Policy)
- *
- * 设计原则：
- * 1. 系统/服务通知 (如验证码、取件码、账单提醒)：0ms 零延迟立即分析，绝不耽误强时效操作；
- * 2. 群聊 @我 点名消息：1.5s 紧急破窗快车道，不被常规群防抖拖慢；
- * 3. 普通私聊会话：2.5s 短窗口，合并对方连发的两三句短消息；
- * 4. 工作/学业群聊：4.5s 中等窗口；
- * 5. 普通社交/生活闲聊群：9.0s 长窗口，充分吸收刷屏废话与接龙消息；
- * 6. 最大等待封顶保护 (Max-Wait Cap = 18s)：防止超高频活跃群因持续刷屏导致无限重置、永远饿死不发车。
  */
 data class DebouncePolicy(
     val systemNotificationDelayMs: Long = 0L,
@@ -56,13 +56,9 @@ data class DebouncePolicy(
         isMentioned: Boolean
     ): Long {
         return when {
-            // 系统通知 / 服务号推送 (验证码等)：立即发车
             messageType == 3 -> systemNotificationDelayMs
-            // 被 @我 点名：紧急破窗缩短等待
             isMentioned -> mentionedFastTrackDelayMs
-            // 私聊单聊
             messageType == 1 -> privateChatDelayMs
-            // 群聊：按群软件性质区分工作群 vs 闲聊群
             messageType == 2 && appCategory == AppCategory.WORK -> workGroupDelayMs
             else -> casualGroupDelayMs
         }
@@ -70,15 +66,16 @@ data class DebouncePolicy(
 }
 
 /**
- * AI 引擎运行时配置提供器：统一整合 BuildConfig (local.properties) 与手机端实时模型选择
+ * AI 引擎运行时配置提供器
  */
 class AiConfigProvider(
     private val userPreferenceSettings: UserPreferenceSettings,
-    val debouncePolicy: DebouncePolicy = DebouncePolicy()
+    val debouncePolicy: DebouncePolicy = DebouncePolicy(),
+    val offlineFallbackMode: OfflineFallbackMode = OfflineFallbackMode.LOCAL_HEURISTIC
 ) {
     fun currentEndpointConfig(): AiEndpointConfig {
         val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
-        val effectiveBaseUrl = rawBaseUrl.ifEmpty { "http://10.0.2.2:11434/v1" }
+        val effectiveBaseUrl = rawBaseUrl.ifEmpty { "http://127.0.0.1:11434/v1" }
         val effectiveApiKey = BuildConfig.AI_API_KEY.trim().ifEmpty { "ollama" }
         val activeModel = userPreferenceSettings.selectedAiModel.value
             .trim()
