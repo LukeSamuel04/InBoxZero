@@ -1,0 +1,21 @@
+{
+  "name": "系统服务通知 0ms 零延迟立算测试",
+  "description": "验证 messageType=3 的验证码与取件码绕过防抖等待，0ms 立即发往大模型推理",
+  "clearBefore": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.google.android.gm",
+      "messageType": 3,
+      "senderName": "GitHub Security",
+      "content": "[GitHub] Your two-factor authentication code is 491082. Do not share this code with anyone."
+    },
+    {
+      "delayMs": 600,
+      "packageName": "com.sf.activity",
+      "messageType": 3,
+      "senderName": "菜鸟驿站",
+      "content": "【菜鸟驿站】您的生鲜冷链包裹已到东门 3 号柜，请凭取件码 9-1-5028 尽快取出以免融化。"
+    }
+  ]
+}

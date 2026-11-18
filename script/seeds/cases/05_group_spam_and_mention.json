@@ -1,0 +1,48 @@
+{
+  "name": "群聊长防抖聚合 vs 工作群 @我 破窗插队测试",
+  "description": "闲聊群每隔 0.8s 连刷 4 条废话触发 9.0s 长防抖；期间工作群发来 @你 消息触发 1.5s 破窗快车道优先分析",
+  "clearBefore": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末奶茶拼单群",
+      "senderName": "小美",
+      "content": "下午点霸王茶姬有人拼免配送费吗？"
+    },
+    {
+      "delayMs": 800,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末奶茶拼单群",
+      "senderName": "阿强",
+      "content": "哈哈哈哈算我一杯伯牙绝弦三分糖去冰！"
+    },
+    {
+      "delayMs": 800,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末奶茶拼单群",
+      "senderName": "小陈",
+      "content": "+1 我也要一杯，链接发群里吧"
+    },
+    {
+      "delayMs": 600,
+      "packageName": "com.alibaba.android.rimet",
+      "messageType": 2,
+      "groupName": "毕设冲刺研发群",
+      "senderName": "周博士",
+      "isMentioned": true,
+      "content": "@你 伦理审查委员会刚打电话询问受试者数据匿名化说明，10 分钟内把说明文档发我一下！"
+    },
+    {
+      "delayMs": 700,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末奶茶拼单群",
+      "senderName": "小美",
+      "content": "好嘞够起送价了，我这就下单哈~"
+    }
+  ]
+}

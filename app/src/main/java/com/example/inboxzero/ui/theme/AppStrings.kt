@@ -45,6 +45,8 @@ data class AppStrings(
     val itemAiEngine: String,
     val itemAiEngineSubOn: String,
     val itemAiEngineSubOff: String,
+    val itemAiModel: String,
+    val itemAiModelSub: String,
     val itemAutoFold: String,
     val itemAutoFoldSub: String,
     val itemThreshold: String,
@@ -142,7 +144,9 @@ data class AppStrings(
     val inboxBtnMarkDone: String,
     val inboxBtnPromote: String,
 
-    // 底部低优杂音收纳舱
+    // 底部低优杂音收纳舱与顶部待处理折叠块
+    val inboxPendingSingular: String,
+    val inboxPendingPlural: String,
     val inboxVaultTitle: String,
     val inboxVaultFoldedPrefix: String,
     val inboxVaultFoldedSuffix: String,
@@ -150,7 +154,12 @@ data class AppStrings(
     val inboxVaultBtnClearAll: String,
     val inboxEmptyTitle: String,
     val inboxEmptySubtitle: String
-)
+) {
+    fun formatPendingMessagesCount(count: Int): String {
+        val template = if (count == 1) inboxPendingSingular else inboxPendingPlural
+        return template.replace("%d", count.toString())
+    }
+}
 
 // ============================================================================
 // 🇨🇳 简体中文词典实例 (ZhStrings)
@@ -171,6 +180,8 @@ val ZhStrings = AppStrings(
     itemAiEngine = "AI 混合紧急度引擎",
     itemAiEngineSubOn = "已启用 LLM + 泊松规则混合排序 (实验组模式)",
     itemAiEngineSubOff = "已关闭 AI 干预，按时间倒序排列 (Baseline 模式)",
+    itemAiModel = "当前推理模型",
+    itemAiModelSub = "支持秒级切换本地 Ollama (llama3.1 / qwen3.5) 或云端兼容模型",
     itemAutoFold = "自动折叠低优杂音",
     itemAutoFoldSub = "将评分低于阈值的群聊与营销通知静默收纳至底部",
     itemThreshold = "免打扰过滤阈值",
@@ -260,6 +271,8 @@ val ZhStrings = AppStrings(
     inboxBtnMarkDone = "✓ 归档",
     inboxBtnPromote = "↑ 移出杂音舱",
 
+    inboxPendingSingular = "%d 条消息待处理",
+    inboxPendingPlural = "%d 条消息待处理",
     inboxVaultTitle = "📦 低优与广告收纳舱",
     inboxVaultFoldedPrefix = "已折叠",
     inboxVaultFoldedSuffix = "个",
@@ -288,6 +301,8 @@ val EnStrings = AppStrings(
     itemAiEngine = "Hybrid AI Urgency Engine",
     itemAiEngineSubOn = "LLM + Poisson hybrid ranking enabled (Experimental Group)",
     itemAiEngineSubOff = "AI disabled, sorted chronologically (Baseline Group)",
+    itemAiModel = "Active LLM Model",
+    itemAiModelSub = "Switch between local Ollama (llama3.1 / qwen3.5) or cloud models",
     itemAutoFold = "Auto-Fold Low Priority Noise",
     itemAutoFoldSub = "Silently group notifications below the urgency threshold",
     itemThreshold = "Noise Filter Threshold",
@@ -377,6 +392,8 @@ val EnStrings = AppStrings(
     inboxBtnMarkDone = "✓ Archive",
     inboxBtnPromote = "↑ Move to Focus",
 
+    inboxPendingSingular = "%d message to be processed",
+    inboxPendingPlural = "%d messages to be processed",
     inboxVaultTitle = "📦 Low-Priority & Ads Vault",
     inboxVaultFoldedPrefix = "Folded",
     inboxVaultFoldedSuffix = "",
@@ -405,6 +422,8 @@ val SvStrings = AppStrings(
     itemAiEngine = "Hybrid AI-brådskemotor",
     itemAiEngineSubOn = "LLM + Poisson-rangordning aktiverad (Experimentgrupp)",
     itemAiEngineSubOff = "AI inaktiverad, kronologisk ordning (Baslinjegrupp)",
+    itemAiModel = "Aktiv AI-modell",
+    itemAiModelSub = "Växla mellan lokala Ollama (llama3.1 / qwen3.5) eller molnmodeller",
     itemAutoFold = "Dölj lågprioriterat brus",
     itemAutoFoldSub = "Samla automatiskt aviseringar under tröskelvärdet",
     itemThreshold = "Tröskelvärde för brusfilter",
@@ -494,6 +513,8 @@ val SvStrings = AppStrings(
     inboxBtnMarkDone = "✓ Arkivera",
     inboxBtnPromote = "↑ Flytta till fokus",
 
+    inboxPendingSingular = "%d meddelande att behandla",
+    inboxPendingPlural = "%d meddelanden att behandla",
     inboxVaultTitle = "📦 Lågprio & Reklamvalv",
     inboxVaultFoldedPrefix = "Dolda",
     inboxVaultFoldedSuffix = "st",

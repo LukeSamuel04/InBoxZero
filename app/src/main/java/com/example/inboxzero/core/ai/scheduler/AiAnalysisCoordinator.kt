@@ -1,0 +1,179 @@
+package com.example.inboxzero.core.ai.scheduler
+
+import android.os.SystemClock
+import android.util.Log
+import com.example.inboxzero.core.ai.config.AiConfigProvider
+import com.example.inboxzero.core.ai.pipeline.UrgencyScoringPipeline
+import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.InboxMessage
+import com.example.inboxzero.data.repository.MessageRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+
+/**
+ * AI 异步防抖与并发调度中枢 (AI Analysis Coordinator)
+ *
+ * 核心机制：
+ * 1. 分层动态防抖：系统通知 0ms 立即发车、@我 1.5s 快车道、私聊 2.5s、工作群 4.5s、闲聊群 9.0s；
+ * 2. 最大等待封顶防饿死 (18s Max-Wait Cap)：持续刷屏大群最多累计等待 18s 必发车结算一批；
+ * 3. 本地单卡串行保护：检测到本地 Ollama 端点时自动限制为单路串行推理，防止多群并发挤爆本地显存；
+ * 4. 启动与开关补扫：App 启动或从 Baseline 模式切回 AI 模式时，自动扫描消化所有遗留的 `status == 0` 待处理消息。
+ */
+class AiAnalysisCoordinator(
+    private val repository: MessageRepository,
+    private val configProvider: AiConfigProvider,
+    private val userPreferenceSettings: UserPreferenceSettings,
+    private val pipeline: UrgencyScoringPipeline = UrgencyScoringPipeline(
+        repository = repository,
+        configProvider = configProvider,
+        userPreferenceSettings = userPreferenceSettings
+    )
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val timerMutex = Mutex()
+    private val pendingTimers = HashMap<String, SessionDebounceTicket>()
+
+    // 本地 Ollama 严格串行 (1 路)，云端 API 允许最高 3 路并发
+    private val localGpuSemaphore = Semaphore(permits = 1)
+    private val cloudApiSemaphore = Semaphore(permits = 3)
+
+    private data class SessionDebounceTicket(
+        val firstQueuedElapsedMs: Long,
+        var scheduledJob: Job
+    )
+
+    /**
+     * 启动引擎监听：当用户开启 AI 引擎（含首次启动已开启）时，自动补扫数据库积压的待分析队列
+     */
+    fun start() {
+        scope.launch {
+            userPreferenceSettings.isAiEngineEnabled.collectLatest { enabled ->
+                if (enabled) {
+                    sweepPendingDatabaseQueue()
+                } else {
+                    cancelAllPendingTimers()
+                }
+            }
+        }
+    }
+
+    /**
+     * 新消息入库回调入口：按会话类型与群性质计算动态防抖窗口并排入调度队列
+     */
+    fun onNewPendingMessage(sessionId: String, message: InboxMessage) {
+        if (!userPreferenceSettings.isAiEngineEnabled.value) return
+
+        val policy = configProvider.debouncePolicy
+        val requestedDelayMs = policy.computeDebounceMillis(
+            messageType = message.messageType,
+            appCategory = AppCategory.fromCode(message.appCategory),
+            isMentioned = message.isMentioned
+        )
+
+        scheduleSessionWithDebounce(
+            sessionId = sessionId,
+            requestedDelayMs = requestedDelayMs,
+            maxWaitCapMs = policy.maxWaitCapMs
+        )
+    }
+
+    /**
+     * 扫描数据库中遗留的所有 `aiProcessStatus == 0` 消息（例如初始种子里的待处理消息或断网积压消息）
+     */
+    suspend fun sweepPendingDatabaseQueue() {
+        if (!userPreferenceSettings.isAiEngineEnabled.value) return
+
+        val pendingEntities = repository.getPendingAiMessages()
+        if (pendingEntities.isEmpty()) return
+
+        val grouped = pendingEntities.groupBy { it.sessionId }
+        Log.i(TAG, "🔍 扫描发现 ${pendingEntities.size} 条待处理消息（归属 ${grouped.size} 个会话），开始排入推理队列")
+
+        grouped.forEach { (sessionId, sessionMsgs) ->
+            // 启动补扫给一个短暂平滑窗口 (1.2s)，既让用户能看清顶部进度条运转，又迅速消化积压
+            val hasSystemPush = sessionMsgs.any { it.senderInfo.messageType == 3 }
+            val sweepDelay = if (hasSystemPush) 200L else 1_200L
+            scheduleSessionWithDebounce(
+                sessionId = sessionId,
+                requestedDelayMs = sweepDelay,
+                maxWaitCapMs = configProvider.debouncePolicy.maxWaitCapMs
+            )
+        }
+    }
+
+    private fun scheduleSessionWithDebounce(
+        sessionId: String,
+        requestedDelayMs: Long,
+        maxWaitCapMs: Long
+    ) {
+        scope.launch {
+            val nowElapsed = SystemClock.elapsedRealtime()
+            timerMutex.withLock {
+                val existing = pendingTimers[sessionId]
+                val firstQueuedAt = existing?.firstQueuedElapsedMs ?: nowElapsed
+                existing?.scheduledJob?.cancel()
+
+                val alreadyWaitedMs = (nowElapsed - firstQueuedAt).coerceAtLeast(0L)
+                val remainingCapMs = (maxWaitCapMs - alreadyWaitedMs).coerceAtLeast(0L)
+                val effectiveDelayMs = minOf(requestedDelayMs, remainingCapMs)
+
+                Log.d(
+                    TAG,
+                    "⏱️ 会话防抖计时 [$sessionId]: 请求等待=${requestedDelayMs}ms, 实际等待=${effectiveDelayMs}ms (已累计等待=${alreadyWaitedMs}ms)"
+                )
+
+                val job = scope.launch {
+                    if (effectiveDelayMs > 0L) {
+                        delay(effectiveDelayMs)
+                    }
+                    // 防抖窗口到期，摘除计时票据并送入受并发保护的推理管线
+                    timerMutex.withLock {
+                        pendingTimers.remove(sessionId)
+                    }
+                    dispatchToPipeline(sessionId)
+                }
+
+                pendingTimers[sessionId] = SessionDebounceTicket(
+                    firstQueuedElapsedMs = firstQueuedAt,
+                    scheduledJob = job
+                )
+            }
+        }
+    }
+
+    private suspend fun dispatchToPipeline(sessionId: String) {
+        if (!userPreferenceSettings.isAiEngineEnabled.value) return
+
+        val activeSemaphore = if (configProvider.currentEndpointConfig().isLocalOrLanEndpoint) {
+            localGpuSemaphore
+        } else {
+            cloudApiSemaphore
+        }
+
+        activeSemaphore.withPermit {
+            if (!userPreferenceSettings.isAiEngineEnabled.value) return@withPermit
+            pipeline.evaluateAndPersistSession(sessionId)
+        }
+    }
+
+    suspend fun cancelAllPendingTimers() {
+        timerMutex.withLock {
+            pendingTimers.values.forEach { it.scheduledJob.cancel() }
+            pendingTimers.clear()
+        }
+    }
+
+    companion object {
+        private const val TAG = "InboxZero_AiCoord"
+    }
+}

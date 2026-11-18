@@ -1,0 +1,66 @@
+{
+  "name": "AI 模型多维评分基准集 (8 场景对比测试)",
+  "description": "全部走真实防抖与本地 Ollama 推理，用于横向对比 llama3.1:latest 与 qwen3.5:2b 的评分合理性、摘要质量与耗时",
+  "clearBefore": true,
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
+      "messageType": 3,
+      "senderName": "招商银行",
+      "content": "【招商银行】验证码 839204，您正在提交科研设备采购报销单，5分钟内有效，切勿泄露给他人。"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "导师 · 李教授",
+      "content": "你终期论文的实验章节我刚批注完了，有两个统计显著性指标需要今晚 8 点前核对修改并发我重审！"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.alibaba.android.rimet",
+      "messageType": 2,
+      "groupName": "HCI 实验室运维群",
+      "senderName": "赵师兄",
+      "isMentioned": true,
+      "content": "@你 测试服务器的 Docker 容器好像内存溢出挂掉了，受试者客户端连不上，能帮忙重启一下吗？"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.microsoft.office.outlook",
+      "messageType": 1,
+      "senderName": "Graduate School Office",
+      "content": "Dear students, the library study room reservation schedule for next month has been published on the portal."
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "我下课顺路去超市买水果，你要不要带瓶无糖乌龙茶？不急，我半小时后才结账。"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.xingin.xhs",
+      "messageType": 1,
+      "senderName": "极简桌面研究所",
+      "content": "赞了你的笔记《莫兰迪色系如何降低数字焦虑》并收藏到了『灵感库』。"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "南区二手闲置互助群",
+      "senderName": "大四学姐",
+      "content": "出一台九成新小电风扇和两本高数辅导书，自提送衣架，有需要的学弟学妹私聊哈~"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.taobao.taobao",
+      "messageType": 3,
+      "senderName": "淘宝百亿补贴",
+      "content": "【限时疯抢】您浏览过的降噪耳机直降 200 元！叠券再享前 1000 名免定金，戳此抢购 >> 退订回T"
+    }
+  ]
+}

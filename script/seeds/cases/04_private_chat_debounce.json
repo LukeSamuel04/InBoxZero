@@ -1,0 +1,28 @@
+{
+  "name": "私聊连珠炮分段打字防抖合并测试",
+  "description": "模拟好友每隔 0.9s 连发 3 条短句，验证 2.5s 私聊滑动防抖将其合并为 1 次 AI 请求并综合提炼摘要",
+  "clearBefore": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "林同学 · 答辩同组",
+      "content": "在吗在吗？"
+    },
+    {
+      "delayMs": 900,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "林同学 · 答辩同组",
+      "content": "刚刚答辩秘书老师突然在门口通知"
+    },
+    {
+      "delayMs": 900,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "林同学 · 答辩同组",
+      "content": "我们这组的演示顺序提前到今天下午 2:15 了，教室改在信息楼 402，你快带转接头过来！"
+    }
+  ]
+}
