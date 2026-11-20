@@ -51,8 +51,11 @@ val TextSecondaryDark = Color(0xFFA0AEC0)  // 暗灰，深色模式次要文字�
 // ==========================================
 // 5. 数据可视化扩展色 (Chart & Analytics Accents)
 // ==========================================
-// 专用于环形饼图 (Donut Chart) 与多维平台分布统计，保持与主色一致的灰调柔和感：
-val MorandiAmber = Color(0xFFD9C5A0)  // 莫兰迪暖沙黄：用于中等优先级 (Medium) 或邮件/办公类平台占比
+// 专用于环形饼图 (Donut Chart) 与多维平台分布统计，保持与主色一致的柔和通透感：
+val MorandiAmber = Color(0xFFE29F74)         // 莫兰迪蜜杏暖橙 (Hue 24°)：用于中等优先级 (Medium 45..69)，与金色彻底拉开色相
+val MorandiGold = Color(0xFFF2C94C)          // 璀璨日光流金 (Hue 45°)：专用于验证码、登录确认等置顶金色卡片主色
+val MorandiGoldDeep = Color(0xFFD9A21B)      // 醇厚鎏金 (Hue 43°)：用于金色卡片角标、主操作胶囊与金属渐变暗部
+val MorandiGoldHighlight = Color(0xFFFFE680) // 浅香槟高光金 (Hue 48°)：用于金色卡片侧边丝带高光与流沙进度条亮部
 val MorandiPurple = Color(0xFFB5A8C2) // 莫兰迪丁香紫：用于社交娱乐类平台或次要分类占比
 val MorandiTeal = Color(0xFF94B4B4)   // 莫兰迪雾霾青：用于系统通知、工具类平台或耗时对比序列
 val MorandiSlate = Color(0xFFB8C2CC)  // 莫兰迪暖岩灰：用于图表中的“其他 (Others)”汇总扇区或未选中态柱体

@@ -20,6 +20,17 @@ class AiDebouncePolicyTest {
     }
 
     @Test
+    fun smsOrPrivateMessageWithSuspectedInstantSignal_usesZeroDelayFastTrackToAi() {
+        val delay = policy.computeDebounceMillis(
+            messageType = 1,
+            appCategory = AppCategory.SERVICE,
+            isMentioned = false,
+            hasInstantSignal = true
+        )
+        assertEquals(0L, delay)
+    }
+
+    @Test
     fun groupChatWithMention_usesFastTrackDelay() {
         val delay = policy.computeDebounceMillis(
             messageType = 2,

@@ -1,0 +1,208 @@
+{
+  "name": "UI 全状态视觉快照集 (0.1s 静态免推理)",
+  "description": "免大模型算力瞬间构建：未读流沙金卡、已读磨砂金卡、金卡下方『⏳ 已过期的验证码』专属折叠条、带常驻取件码按钮的快递卡、全色阶卡片、底部杂音舱与 3 条归档记录",
+  "clearBefore": false,
+  "triggerAiForPresets": false,
+  "messages": [
+    {
+      "offsetMinutes": 0,
+      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
+      "messageType": 3,
+      "senderName": "招商银行",
+      "content": "【招商银行】验证码 839204，您正在提交科研经费报销授权，5分钟内有效，切勿泄露给他人。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 100,
+        "aiScore": 96,
+        "aiSummary": "科研经费报销授权验证码 839204（5分钟内有效）",
+        "isTimeSensitive": true,
+        "ttlSeconds": 30,
+        "extractedCode": "839204"
+      }
+    },
+    {
+      "offsetMinutes": -1,
+      "packageName": "com.google.android.apps.authenticator2",
+      "messageType": 3,
+      "senderName": "Google Authenticator",
+      "content": "检测到新设备 (Windows Chrome) 正在请求登录您的实验云主机，请确认是否为本人操作。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 100,
+        "aiScore": 95,
+        "aiSummary": "新设备请求登录实验云主机，请确认本人操作",
+        "isTimeSensitive": true,
+        "ttlSeconds": 30,
+        "isRead": true
+      }
+    },
+    {
+      "offsetMinutes": -4,
+      "packageName": "com.github.android",
+      "messageType": 3,
+      "senderName": "GitHub 2FA",
+      "content": "[GitHub] Verification code: 491082. Enter this code within 5 minutes.",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 15,
+        "aiScore": 95,
+        "aiSummary": "GitHub 登录验证码 491082",
+        "isTimeSensitive": true,
+        "isExpiredDemoted": true,
+        "extractedCode": "491082",
+        "isRead": true
+      }
+    },
+    {
+      "offsetMinutes": -2,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "导师 · 李教授",
+      "isMentioned": true,
+      "content": "@你 下午 3 点的 HCI 受试者眼动仪已经调试好了，记得把知情同意书打印带过来！",
+      "preset": {
+        "aiProcessStatus": 0
+      }
+    },
+    {
+      "offsetMinutes": -6,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "小王 · 前端组",
+      "content": "统计页和金卡倒计时组件我刚拉下来看了一眼，动画巨丝滑！下午组会改到 305 实验室了。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 88,
+        "aiScore": 88,
+        "aiSummary": "反馈前端组件运行流畅，并通知下午组会改至 305 实验室",
+        "smartReplies": ["收到，下午 305 准时见！", "太好了，稍后同步你"]
+      }
+    },
+    {
+      "offsetMinutes": -12,
+      "packageName": "com.sf.activity",
+      "messageType": 3,
+      "senderName": "顺丰速运 · 校园驿站",
+      "content": "【顺丰速运】您寄往实验室的生理传感器包裹已到达南区 2 号柜，请凭取件码 A2-3-8091 取出。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 78,
+        "aiScore": 78,
+        "aiSummary": "实验室传感器包裹已到南区 2 号柜，取件码 A2-3-8091",
+        "extractedCode": "A2-3-8091"
+      }
+    },
+    {
+      "offsetMinutes": -22,
+      "packageName": "org.telegram.messenger",
+      "messageType": 1,
+      "senderName": "Alex · 交换研究组",
+      "attachmentType": 2,
+      "content": "Hey! 我刚发了一段关于用户实验问卷设计的语音建议，有空听一下~",
+      "preset": {
+        "aiProcessStatus": 3,
+        "urgencyScore": 62,
+        "isRead": true
+      }
+    },
+    {
+      "offsetMinutes": -28,
+      "packageName": "com.instructure.candroid.canvas",
+      "messageType": 3,
+      "senderName": "HCI 课程助教",
+      "content": "各位同学好，下周三上午将举行毕设中期检查，请于本周五 17:00 前在 Canvas 确认汇报顺序。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 54,
+        "aiScore": 54,
+        "aiSummary": "下周三中期检查顺序表已公示，请于周五前在线确认"
+      }
+    },
+    {
+      "offsetMinutes": -45,
+      "packageName": "com.xingin.xhs",
+      "messageType": 1,
+      "senderName": "北欧极简桌面",
+      "content": "博主你好！请问你那篇防焦虑 App 笔记里的莫兰迪鼠尾草绿 HEX 色号是多少呀？",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 36,
+        "aiScore": 36,
+        "aiSummary": "读者私信询问防焦虑笔记中的莫兰迪鼠尾草绿 HEX 色号",
+        "smartReplies": ["色号是 #8FA89B 哦！"]
+      }
+    },
+    {
+      "offsetMinutes": -75,
+      "packageName": "com.jingdong.app.mall",
+      "messageType": 3,
+      "senderName": "京东数码特惠",
+      "content": "您账户中的一张『满3000减300』显示器神券将于今晚 24 点失效，点击立即前往会场选购 >",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 14,
+        "aiScore": 14,
+        "aiSummary": "数码满 3000 减 300 优惠券今晚到期促销"
+      }
+    },
+    {
+      "offsetMinutes": -95,
+      "packageName": "com.taobao.taobao",
+      "messageType": 3,
+      "senderName": "淘宝百亿补贴",
+      "content": "【限时疯抢】数码配件百亿补贴直降 150 元，退订回T",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 11,
+        "aiScore": 11,
+        "aiSummary": "数码配件百亿补贴直降促销广播"
+      }
+    },
+    {
+      "offsetMinutes": -120,
+      "packageName": "com.Slack",
+      "messageType": 1,
+      "senderName": "Lab Ops Bot",
+      "content": "本周五服务器例行维护窗口确认：凌晨 02:00 - 04:00。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 48,
+        "aiScore": 48,
+        "aiSummary": "周五凌晨服务器例行维护时间确认",
+        "isRead": true,
+        "isReplied": true,
+        "isArchived": true
+      }
+    },
+    {
+      "offsetMinutes": -180,
+      "packageName": "com.microsoft.office.outlook",
+      "messageType": 3,
+      "senderName": "IT Helpdesk",
+      "content": "校园 VPN 证书年度更新已完成，无需额外操作。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 32,
+        "aiScore": 32,
+        "aiSummary": "校园 VPN 证书已完成年度例行更新",
+        "isRead": true,
+        "isArchived": true
+      }
+    },
+    {
+      "offsetMinutes": -240,
+      "packageName": "com.valvesoftware.android.steam.community",
+      "messageType": 3,
+      "senderName": "Steam 愿望单",
+      "content": "您愿望单中的《Balatro》开启周末 20% 特惠折扣！",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 12,
+        "aiScore": 12,
+        "aiSummary": "愿望单游戏《Balatro》周末 8 折促销",
+        "isRead": true,
+        "isArchived": true
+      }
+    }
+  ]
+}

@@ -16,6 +16,16 @@ enum class OfflineFallbackMode {
 }
 
 /**
+ * 强时效即时卡片（验证码 / 登录确认）默认置顶倒计时窗口与过期降级分常量
+ * - 当前开发测试阶段设为 30 秒 (30_000L)，后续实机使用仅需修改此常量即可调整为 3~5 分钟；
+ * - 倒计时归零后自动降级为 15 分，确保在所有过滤阈值档位 (20/40/60) 下均自动收折进底部杂音舱。
+ */
+object InstantCardConstants {
+    const val DEFAULT_TTL_MILLIS: Long = 30_000L
+    const val EXPIRED_DEMOTED_SCORE: Int = 15
+}
+
+/**
  * 大模型网络端点快照配置
  * - [connectTimeoutMs]: 缩短至 2500ms，本机或正常网络握手毫秒级完成；一旦服务未启动可快速感知，不再白等 20 秒；
  * - [readTimeoutMs]: 保持 60000ms，宽裕兼容本地显卡首次将 4.9GB 模型加载进显存的冷启动耗时。
@@ -53,13 +63,19 @@ data class DebouncePolicy(
     fun computeDebounceMillis(
         messageType: Int,
         appCategory: AppCategory,
-        isMentioned: Boolean
+        isMentioned: Boolean,
+        hasInstantSignal: Boolean = false
     ): Long {
         return when {
-            messageType == 3 -> systemNotificationDelayMs
+            // 1. 系统/服务推送 (messageType == 3) 或携带疑似强时效信号 (如短信/邮箱验证码)：0ms 零延迟立即送交 AI 终审
+            messageType == 3 || hasInstantSignal -> systemNotificationDelayMs
+            // 2. 群聊 @我 点名：1.5s 紧急破窗快车道
             isMentioned -> mentionedFastTrackDelayMs
+            // 3. 普通私聊：2.5s
             messageType == 1 -> privateChatDelayMs
+            // 4. 工作/学业群聊：4.5s
             messageType == 2 && appCategory == AppCategory.WORK -> workGroupDelayMs
+            // 5. 其他普通社交/生活闲聊群：9.0s
             else -> casualGroupDelayMs
         }
     }

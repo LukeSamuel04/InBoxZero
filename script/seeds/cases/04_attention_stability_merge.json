@@ -1,0 +1,65 @@
+{
+  "name": "老卡片稳态防跳动与新消息增量合并测试",
+  "description": "先静态落盘红/橙/灰三张稳定老卡片，停顿 2.2s 后向已有的 86 分红卡老会话追加新消息，同时打入新会话消息，验证老卡片零跳动、算完原地丝滑更新摘要",
+  "clearBefore": false,
+  "triggerAiForPresets": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "offsetMinutes": -12,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "小王 · 前端组",
+      "content": "上午那版磨砂已读卡片我已经合进主分支了，视觉区分度特别好！",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 86,
+        "aiScore": 86,
+        "aiSummary": "汇报磨砂已读卡片已合并主分支，等待下一步后端联调",
+        "smartReplies": ["太棒了，辛苦！", "收到，我现在拉代码"]
+      }
+    },
+    {
+      "delayMs": 0,
+      "offsetMinutes": -30,
+      "packageName": "com.instructure.candroid.canvas",
+      "messageType": 3,
+      "senderName": "研究方法论课程组",
+      "content": "本周阅读文献列表已上传至课程资源文件夹。",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 52,
+        "aiScore": 52,
+        "aiSummary": "本周课程阅读文献列表已上传至资源库"
+      }
+    },
+    {
+      "delayMs": 0,
+      "offsetMinutes": -60,
+      "packageName": "com.taobao.taobao",
+      "messageType": 3,
+      "senderName": "淘宝百亿补贴",
+      "content": "【限时疯抢】人体工学椅直降 300 元，退订回T",
+      "preset": {
+        "aiProcessStatus": 1,
+        "urgencyScore": 12,
+        "aiScore": 12,
+        "aiSummary": "人体工学椅直降 300 元促销通知"
+      }
+    },
+    {
+      "delayMs": 2200,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "小王 · 前端组",
+      "content": "对了，刚测试发现深色模式下统计页的导出按钮边框对比度偏低，下午联调时顺便一起改掉！"
+    },
+    {
+      "delayMs": 400,
+      "packageName": "com.alibaba.android.rimet",
+      "messageType": 1,
+      "senderName": "学院科研秘书",
+      "content": "同学你好，请今天下班前到行政楼 204 补签一下服务器采购验收单。"
+    }
+  ]
+}

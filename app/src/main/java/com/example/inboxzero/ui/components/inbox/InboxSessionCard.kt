@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
@@ -74,6 +76,9 @@ import com.example.inboxzero.ui.components.shared.notificationapplogo.Notificati
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiGold
+import com.example.inboxzero.ui.theme.MorandiGoldDeep
+import com.example.inboxzero.ui.theme.MorandiGoldHighlight
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiPurple
 import com.example.inboxzero.ui.theme.MorandiRed
@@ -110,9 +115,10 @@ val InboxSession.uiDisplayTitle: String
 /**
  * 看板会话核心卡片
  *
- * 视觉材质双态编码（位置保持不变，纯靠光学质感一目了然区分未读/已读）：
- * 1. 【未读状态】：3D 微立体悬浮阴影 + 左上镜面受光倒角高光棱 + 表面斜向清透光泽扫光，色彩饱满鲜活；
- * 2. 【已读状态】：物理按压回落贴平 (0dp 阴影) + 完整保留原有重要度色相 (红/橙/绿不褪灰) + 表面覆盖双层硫酸纸磨砂雾面漫反射层。
+ * 支持五级语义编码：
+ * - 【强时效金色置顶级】：验证码 / 登录确认专属莫兰迪暖流沙金 + 实时倒计时流沙条 + 一键复制码/跳转应用自动转磨砂金已读；
+ * - 【常规四级】：高优绯红 (>=70) / 中等琥珀橙 (45..69) / 中低鼠尾草绿 (20..44) / 噪音冷灰 (<20)；
+ * - 【材质双态】：未读呈 3D 悬浮镜面高光，已读呈压平磨砂雾面（保留原色相）。
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -128,11 +134,41 @@ fun InboxSessionCard(
     onArchiveConfirmed: (sessionId: String) -> Unit,
     modifier: Modifier = Modifier,
     isBaselineMode: Boolean = false,
-    onPromotePriority: ((sessionId: String) -> Unit)? = null
+    onPromotePriority: ((sessionId: String) -> Unit)? = null,
+    onCopyInstantCode: ((code: String) -> Unit)? = null,
+    onOpenInstantApp: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+
+    val isGoldenActive = session.isInstantActive && !isBaselineMode
+
+    // 强时效金色卡片专属本地帧级倒计时（零数据库轮询开销）
+    var remainingMillis by remember(session.expireAtMillis, isGoldenActive) {
+        val initial = if (isGoldenActive && session.expireAtMillis != null) {
+            (session.expireAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        } else 0L
+        mutableLongStateOf(initial)
+    }
+
+    LaunchedEffect(isGoldenActive, session.expireAtMillis) {
+        val expireAt = session.expireAtMillis ?: return@LaunchedEffect
+        while (isGoldenActive) {
+            val left = (expireAt - System.currentTimeMillis()).coerceAtLeast(0L)
+            remainingMillis = left
+            if (left <= 0L) break
+            delay(100L)
+        }
+    }
+
+    val remainingSeconds = if (isGoldenActive && session.expireAtMillis != null) {
+        ((remainingMillis + 999L) / 1000L).toInt().coerceAtLeast(0)
+    } else null
+
+    val countdownFraction = if (isGoldenActive) {
+        (remainingMillis.toFloat() / InstantCardConstants.DEFAULT_TTL_MILLIS.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     val archiveButtonWidthDp = 76.dp
     val maxRevealPx = with(density) { archiveButtonWidthDp.toPx() }
@@ -159,15 +195,22 @@ fun InboxSessionCard(
     }
 
     // =========================================================================
-    // 1. 四级重要度色相计算（已读态严格保留原重要度色相，不再褪成冷灰色）
+    // 1. 色相计算（金色强时效置顶 + 四级常规重要度；已读态严格保留原色相转为磨砂）
     // =========================================================================
     val score = session.urgencyScore
     val baseSurface = MaterialTheme.colorScheme.surface
     val isDarkTheme = baseSurface.luminance() < 0.5f
 
-    val tierHueColor = remember(score, session.isAnalyzing, isBaselineMode) {
+    val tierHueColor = remember(
+        score,
+        session.isAnalyzing,
+        isBaselineMode,
+        isGoldenActive,
+        session.isInstantExpired
+    ) {
         when {
             isBaselineMode -> MorandiTeal
+            isGoldenActive || session.isInstantExpired -> MorandiGold
             session.isAnalyzing -> MorandiTeal
             score >= 70 -> MorandiRed
             score >= 45 -> MorandiAmber
@@ -181,34 +224,41 @@ fun InboxSessionCard(
         session.isRead,
         session.isAnalyzing,
         isBaselineMode,
-        baseSurface,
-        tierHueColor
+        isGoldenActive,
+        session.isInstantExpired,
+        baseSurface
     ) {
         when {
             isBaselineMode -> Pair(
                 MorandiTeal.copy(alpha = if (session.isRead) 0.36f else 0.58f),
                 baseSurface
             )
+            // 第零级（特权置顶）：短效验证码 / 登录确认 -> 璀璨日光流金（已读转为柔和磨砂香槟金）
+            isGoldenActive -> Pair(
+                if (session.isRead) MorandiGold.copy(alpha = 0.72f) else Color(0xFFE5B224),
+                MorandiGold.copy(alpha = if (session.isRead) 0.14f else 0.22f).compositeOver(baseSurface)
+            )
+            // 已过期的验证卡片（位于专属过期折叠栏内）：清透浅黄香槟色
+            session.isInstantExpired -> Pair(
+                MorandiGold.copy(alpha = 0.52f),
+                MorandiGold.copy(alpha = 0.10f).compositeOver(baseSurface)
+            )
             session.isAnalyzing -> Pair(
                 MorandiTeal.copy(alpha = 0.85f),
                 MorandiTeal.copy(alpha = 0.14f).compositeOver(baseSurface)
             )
-            // 第一级：高优 (>= 70分) -> 绯红色系（已读仍保持柔和绯红基底）
             score >= 70 -> Pair(
                 MorandiRed.copy(alpha = if (session.isRead) 0.68f else 0.92f),
                 MorandiRed.copy(alpha = if (session.isRead) 0.19f else 0.25f).compositeOver(baseSurface)
             )
-            // 第二级：中等 (45..69分) -> 琥珀橙色系（已读仍保持柔和暖橙基底）
             score >= 45 -> Pair(
-                MorandiAmber.copy(alpha = if (session.isRead) 0.66f else 0.90f),
-                MorandiAmber.copy(alpha = if (session.isRead) 0.18f else 0.23f).compositeOver(baseSurface)
+                MorandiAmber.copy(alpha = if (session.isRead) 0.68f else 0.94f),
+                MorandiAmber.copy(alpha = if (session.isRead) 0.15f else 0.21f).compositeOver(baseSurface)
             )
-            // 第三级：中低 (20..44分) -> 鼠尾草绿色系（已读仍保持清浅灰绿基底）
             score >= 20 -> Pair(
                 MorandiGreen.copy(alpha = if (session.isRead) 0.62f else 0.86f),
                 MorandiGreen.copy(alpha = if (session.isRead) 0.14f else 0.19f).compositeOver(baseSurface)
             )
-            // 第四级：纯噪音 (< 20分) -> 浅冷灰
             else -> Pair(
                 Color.Gray.copy(alpha = if (session.isRead) 0.26f else 0.40f),
                 baseSurface
@@ -230,6 +280,7 @@ fun InboxSessionCard(
 
     val targetElevation = when {
         session.isRead || isBaselineMode -> 0.dp
+        isGoldenActive -> 6.dp
         score >= 70 -> 5.5.dp
         score >= 45 -> 4.dp
         score >= 20 -> 2.5.dp
@@ -245,33 +296,34 @@ fun InboxSessionCard(
         if (isDarkTheme) {
             Color.Black.copy(alpha = 0.55f)
         } else {
-            Color.Black.copy(alpha = 0.22f).compositeOver(tierHueColor.copy(alpha = 0.55f))
+            Color.Black.copy(alpha = 0.22f).compositeOver(tierHueColor.copy(alpha = 0.58f))
         }
     }
 
     // =========================================================================
-    // 3. 三级物理高度与字号阶梯 (高优最大 > 中等其次 > 中低最紧凑)
+    // 3. 物理高度与字号阶梯
     // =========================================================================
     val verticalPad = when {
         isBaselineMode -> 13.dp
+        isGoldenActive -> 16.dp
         score >= 70 -> 18.dp
         score >= 45 -> 13.dp
         else -> 9.dp
     }
 
     val titleFontSize = when {
-        score >= 70 -> 15.5.sp
+        isGoldenActive || score >= 70 -> 15.5.sp
         score >= 45 -> 14.2.sp
         else -> 13.2.sp
     }
 
     val summaryFontSize = when {
-        score >= 70 -> 13.2.sp
+        isGoldenActive || score >= 70 -> 13.2.sp
         score >= 45 -> 12.5.sp
         else -> 11.8.sp
     }
 
-    val collapsedMaxLines = if (score >= 70) 2 else 1
+    val collapsedMaxLines = if (isGoldenActive || score >= 70) 2 else 1
 
     val latestRawText = remember(session.messages) {
         val lastMsg = session.messages.lastOrNull()
@@ -291,7 +343,6 @@ fun InboxSessionCard(
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
     ) {
-        // 底层右侧：左划露出的红色 [归档] 按钮
         if (offsetX.value < -2f || isArchiveRevealed) {
             Box(
                 contentAlignment = Alignment.CenterEnd,
@@ -322,7 +373,6 @@ fun InboxSessionCard(
             }
         }
 
-        // 上层前景：承载 3D 悬浮光泽 (未读) 或 磨砂硫酸纸雾面 (已读)
         Row(
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
@@ -341,26 +391,24 @@ fun InboxSessionCard(
                     val glossStrength = (1f - frostedProgress).coerceIn(0f, 1f)
                     val frostStrength = frostedProgress.coerceIn(0f, 1f)
 
-                    // 【未读 3D 光泽画笔】：表面左上斜向受光面清透反射 + 立体双色倒角高光棱
                     val unreadSurfaceSheen = Brush.linearGradient(
-                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.11f else 0.42f) * glossStrength),
-                        0.42f to Color.White.copy(alpha = (if (isDarkTheme) 0.02f else 0.10f) * glossStrength),
-                        1.0f to tierHueColor.copy(alpha = 0.08f * glossStrength),
+                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.13f else 0.46f) * glossStrength),
+                        0.42f to Color.White.copy(alpha = (if (isDarkTheme) 0.03f else 0.12f) * glossStrength),
+                        1.0f to tierHueColor.copy(alpha = 0.09f * glossStrength),
                         start = Offset.Zero,
                         end = Offset(size.width * 0.85f, size.height)
                     )
 
                     val unread3DBevelBorder = Brush.linearGradient(
-                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.48f else 0.95f) * glossStrength)
-                            .compositeOver(tierHueColor.copy(alpha = 0.55f)),
-                        0.45f to tierHueColor.copy(alpha = 0.46f),
+                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.52f else 0.96f) * glossStrength)
+                            .compositeOver(tierHueColor.copy(alpha = 0.60f)),
+                        0.45f to tierHueColor.copy(alpha = 0.50f),
                         1.0f to Color.Black.copy(alpha = 0.16f * glossStrength)
-                            .compositeOver(tierHueColor.copy(alpha = 0.68f)),
+                            .compositeOver(tierHueColor.copy(alpha = 0.72f)),
                         start = Offset.Zero,
                         end = Offset(size.width, size.height)
                     )
 
-                    // 【已读磨砂质感画笔】：硫酸纸柔雾漫反射蒙版 + 细微喷砂漫射斜纹 + 哑光白雾内边
                     val frostedDiffuserVeil = Brush.linearGradient(
                         colors = listOf(
                             baseSurface.copy(alpha = (if (isDarkTheme) 0.34f else 0.42f) * frostStrength),
@@ -371,7 +419,7 @@ fun InboxSessionCard(
                         end = Offset(size.width, size.height)
                     )
 
-                    val frostedMatteBorder = tierHueColor.copy(alpha = 0.30f * frostStrength)
+                    val frostedMatteBorder = tierHueColor.copy(alpha = 0.34f * frostStrength)
                     val frostedInnerHalo = Color.White.copy(
                         alpha = (if (isDarkTheme) 0.07f else 0.52f) * frostStrength
                     )
@@ -381,19 +429,16 @@ fun InboxSessionCard(
                         Color.White.copy(alpha = 0.16f * frostStrength)
                     }
                     val grainStepPx = 5.5.dp.toPx()
-                    val bevelStrokePx = 1.4.dp.toPx()
+                    val bevelStrokePx = if (isGoldenActive) 1.55.dp.toPx() else 1.4.dp.toPx()
                     val matteStrokePx = 1.dp.toPx()
 
                     onDrawWithContent {
-                        // 1. 若处于未读态，先在背景层之上铺设 3D 斜向镜面光泽，使卡片呈现立体通透感
                         if (glossStrength > 0.01f) {
                             drawRect(brush = unreadSurfaceSheen)
                         }
 
-                        // 2. 绘制卡片主体内容（左侧宽色带、Logo、文字与展开区）
                         drawContent()
 
-                        // 3. 未读态：绘制 3D 左上高光 + 右下暗棱的立体倒角边框与顶缘亮线
                         if (glossStrength > 0.01f) {
                             drawRoundRect(
                                 brush = unread3DBevelBorder,
@@ -402,7 +447,6 @@ fun InboxSessionCard(
                             )
                         }
 
-                        // 4. 已读态：在折叠态表面覆盖磨砂雾面散射膜与细微喷砂纹理（展开阅读详情时自动减淡以便清晰输入）
                         if (frostStrength > 0.01f) {
                             val effectiveFrostFactor = if (isExpanded) 0.25f else 1.0f
                             drawRect(
@@ -411,7 +455,6 @@ fun InboxSessionCard(
                             )
 
                             if (!isExpanded) {
-                                // 微米级斜向磨砂漫反射肌理（极轻量线段，零模糊滤镜 GPU 开销）
                                 var x = -size.height
                                 while (x < size.width) {
                                     drawLine(
@@ -424,7 +467,6 @@ fun InboxSessionCard(
                                 }
                             }
 
-                            // 磨砂玻璃特有的内侧柔雾亮晕边 + 外侧哑光色阶细边
                             drawRoundRect(
                                 color = frostedInnerHalo,
                                 topLeft = Offset(matteStrokePx, matteStrokePx),
@@ -463,19 +505,26 @@ fun InboxSessionCard(
                     }
                 )
         ) {
-            // =================================================================
-            // 左侧 46.dp 宽色带：未读带 3D 弧面顶光，已读同步呈现柔和磨砂色带
-            // =================================================================
-            val ribbonBrush = remember(ribbonColor, frostedProgress, isDarkTheme) {
+            val ribbonBrush = remember(ribbonColor, frostedProgress, isDarkTheme, isGoldenActive) {
                 val gloss = 1f - frostedProgress
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = (if (isDarkTheme) 0.14f else 0.28f) * gloss)
-                            .compositeOver(ribbonColor),
-                        ribbonColor,
-                        Color.Black.copy(alpha = 0.09f * gloss).compositeOver(ribbonColor)
+                if (isGoldenActive && gloss > 0.5f) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MorandiGoldHighlight.copy(alpha = 0.75f).compositeOver(ribbonColor),
+                            ribbonColor,
+                            MorandiGoldDeep.copy(alpha = 0.85f).compositeOver(ribbonColor)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = (if (isDarkTheme) 0.16f else 0.32f) * gloss)
+                                .compositeOver(ribbonColor),
+                            ribbonColor,
+                            Color.Black.copy(alpha = 0.09f * gloss).compositeOver(ribbonColor)
+                        )
+                    )
+                }
             }
 
             Box(
@@ -488,13 +537,11 @@ fun InboxSessionCard(
                 NotificationAppLogo(
                     packageName = session.packageName,
                     tint = Color.White.copy(alpha = if (session.isRead) 0.86f else 1.0f),
-                    size = if (score >= 70) 22.dp else 19.dp
+                    size = if (isGoldenActive || score >= 70) 22.dp else 19.dp,
+                    forceSecurityShield = isGoldenActive || session.isInstantExpired
                 )
             }
 
-            // =================================================================
-            // 右侧内容区
-            // =================================================================
             Column(modifier = Modifier.weight(1f)) {
                 Column(
                     modifier = Modifier
@@ -518,7 +565,6 @@ fun InboxSessionCard(
                         )
                         .padding(horizontal = 14.dp, vertical = verticalPad)
                 ) {
-                    // 第 1 行：干净的联系人/群名 + [@] + 未读数 <---> 紧急度角标
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -540,7 +586,6 @@ fun InboxSessionCard(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
 
-                            // 群聊 @我 标记
                             if (session.isMentioned && !session.isRead) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Box(
@@ -558,7 +603,6 @@ fun InboxSessionCard(
                                 }
                             }
 
-                            // 未读计数 (已读后自动隐藏)
                             if (!session.isRead && session.unreadCount > 1) {
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
@@ -587,15 +631,17 @@ fun InboxSessionCard(
                                     isAnalyzing = session.isAnalyzing,
                                     score = session.urgencyScore,
                                     isRead = session.isRead,
-                                    isDegradedFallback = session.isDegradedFallback
+                                    isDegradedFallback = session.isDegradedFallback,
+                                    isInstantActive = isGoldenActive,
+                                    isInstantExpired = session.isInstantExpired,
+                                    remainingSeconds = remainingSeconds
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(if (score >= 70) 6.dp else 4.dp))
+                    Spacer(modifier = Modifier.height(if (isGoldenActive || score >= 70) 6.dp else 4.dp))
 
-                    // 第 2 行：无方括号前缀的自然短句摘要
                     Text(
                         text = summaryDisplay,
                         style = MaterialTheme.typography.bodySmall.copy(
@@ -604,17 +650,80 @@ fun InboxSessionCard(
                         ),
                         color = when {
                             session.isRead -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
-                            score >= 45 -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                            isGoldenActive || score >= 45 -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         },
                         maxLines = if (isExpanded) 4 else collapsedMaxLines,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    // =========================================================
+                    // 快捷提码与验证跳转胶囊：
+                    // 1. 活跃金卡：展示 [📋 复制验证码] 与 [↗ 打开验证应用]；
+                    // 2. 常规长效码卡片（如顺丰/驿站取件码）或过期验证卡片：展示常驻 [📋 复制 XXX] 按钮，不设倒计时。
+                    // =========================================================
+                    val code = session.extractedCode
+                    if (isGoldenActive) {
+                        Spacer(modifier = Modifier.height(9.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!code.isNullOrBlank() && onCopyInstantCode != null) {
+                                GoldenQuickChip(
+                                    text = "${strings.inboxBtnCopyCode} $code",
+                                    isPrimary = !session.isRead,
+                                    accentColor = MorandiGoldDeep,
+                                    onClick = { onCopyInstantCode(code) }
+                                )
+                            }
+
+                            if (onOpenInstantApp != null) {
+                                GoldenQuickChip(
+                                    text = strings.inboxBtnOpenSourceApp,
+                                    isPrimary = code.isNullOrBlank() && !session.isRead,
+                                    accentColor = MorandiGoldDeep,
+                                    onClick = onOpenInstantApp
+                                )
+                            }
+                        }
+                    } else if (!code.isNullOrBlank() && onCopyInstantCode != null && !isBaselineMode) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GoldenQuickChip(
+                                text = "${strings.inboxBtnCopyCode} $code",
+                                isPrimary = false,
+                                accentColor = if (session.isInstantExpired) MorandiGoldDeep else tierHueColor,
+                                onClick = { onCopyInstantCode(code) }
+                            )
+                        }
+                    }
                 }
 
-                // =============================================================
-                // 展开态详情区 (原始消息时间轴 + 后台静默回复输入框)
-                // =============================================================
+                // 强时效金色卡片底部 30s 流沙衰减进度条
+                if (isGoldenActive) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.8.dp)
+                            .background(MorandiGold.copy(alpha = 0.16f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(countdownFraction)
+                                .fillMaxHeight()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(MorandiGoldDeep, MorandiGold, MorandiGoldHighlight)
+                                    )
+                                )
+                        )
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = isExpanded,
                     enter = expandVertically(
@@ -635,7 +744,6 @@ fun InboxSessionCard(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // 原始消息时间轴
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -811,6 +919,46 @@ fun InboxSessionCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GoldenQuickChip(
+    text: String,
+    isPrimary: Boolean,
+    accentColor: Color = MorandiGoldDeep,
+    onClick: () -> Unit
+) {
+    val bg = if (isPrimary) {
+        accentColor.copy(alpha = 0.90f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
+    }
+    val border = if (isPrimary) {
+        Color.White.copy(alpha = 0.45f)
+    } else {
+        accentColor.copy(alpha = 0.48f)
+    }
+    val contentColor = if (isPrimary) {
+        Color.White
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+    }
+
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .border(0.8.dp, border, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 4.5.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+            fontWeight = FontWeight.Bold,
+            color = contentColor
+        )
     }
 }
 

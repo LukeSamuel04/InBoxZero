@@ -1,54 +1,45 @@
 {
-  "name": "AI 模型多维评分基准集 (8 场景对比测试)",
-  "description": "全部走真实防抖与本地 Ollama 推理，用于横向对比 llama3.1:latest 与 qwen3.5:2b 的评分合理性、摘要质量与耗时",
-  "clearBefore": true,
+  "name": "四级色阶梯度与花式广告降噪基准集",
+  "description": "全量走本地 Ollama 推理，覆盖红(>=70)/橙(45..69)/绿(20..44)/灰(<20)完整梯度，用于对比不同本地模型及切换 20/40/60 三档过滤阈值",
+  "clearBefore": false,
   "messages": [
     {
       "delayMs": 0,
-      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
-      "messageType": 3,
-      "senderName": "招商银行",
-      "content": "【招商银行】验证码 839204，您正在提交科研设备采购报销单，5分钟内有效，切勿泄露给他人。"
-    },
-    {
-      "delayMs": 200,
       "packageName": "com.tencent.mm",
       "messageType": 1,
       "senderName": "导师 · 李教授",
       "content": "你终期论文的实验章节我刚批注完了，有两个统计显著性指标需要今晚 8 点前核对修改并发我重审！"
     },
     {
-      "delayMs": 200,
+      "delayMs": 150,
       "packageName": "com.alibaba.android.rimet",
-      "messageType": 2,
-      "groupName": "HCI 实验室运维群",
-      "senderName": "赵师兄",
-      "isMentioned": true,
-      "content": "@你 测试服务器的 Docker 容器好像内存溢出挂掉了，受试者客户端连不上，能帮忙重启一下吗？"
-    },
-    {
-      "delayMs": 200,
-      "packageName": "com.microsoft.office.outlook",
       "messageType": 1,
-      "senderName": "Graduate School Office",
-      "content": "Dear students, the library study room reservation schedule for next month has been published on the portal."
+      "senderName": "张学长 · 算法组",
+      "content": "下午 4 点和隔壁课题组对一下测试集格式，你把最新版的 JSON Schema 发我一份吧。"
     },
     {
-      "delayMs": 200,
+      "delayMs": 150,
+      "packageName": "com.microsoft.office.outlook",
+      "messageType": 3,
+      "senderName": "研究生院培养办",
+      "content": "关于公布下月图书馆研讨间预约排期规则例行调整的通知，详情请查阅门户公告。"
+    },
+    {
+      "delayMs": 150,
       "packageName": "com.tencent.mm",
       "messageType": 1,
       "senderName": "室友阿泽",
       "content": "我下课顺路去超市买水果，你要不要带瓶无糖乌龙茶？不急，我半小时后才结账。"
     },
     {
-      "delayMs": 200,
+      "delayMs": 150,
       "packageName": "com.xingin.xhs",
-      "messageType": 1,
+      "messageType": 3,
       "senderName": "极简桌面研究所",
       "content": "赞了你的笔记《莫兰迪色系如何降低数字焦虑》并收藏到了『灵感库』。"
     },
     {
-      "delayMs": 200,
+      "delayMs": 150,
       "packageName": "com.tencent.mm",
       "messageType": 2,
       "groupName": "南区二手闲置互助群",
@@ -56,11 +47,25 @@
       "content": "出一台九成新小电风扇和两本高数辅导书，自提送衣架，有需要的学弟学妹私聊哈~"
     },
     {
-      "delayMs": 200,
+      "delayMs": 150,
       "packageName": "com.taobao.taobao",
       "messageType": 3,
       "senderName": "淘宝百亿补贴",
       "content": "【限时疯抢】您浏览过的降噪耳机直降 200 元！叠券再享前 1000 名免定金，戳此抢购 >> 退订回T"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
+      "messageType": 3,
+      "senderName": "掌上生活精选",
+      "content": "恭喜获赠账单分期 7 折手续费特惠神券！满 5000 元即可立享，点击去领券，退订回#。"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.valvesoftware.android.steam.community",
+      "messageType": 3,
+      "senderName": "Steam 周末特惠",
+      "content": "独立游戏节狂欢开启！全场百款好评佳作低至 2.5 折，立即查看您的专属优惠列表。"
     }
   ]
 }

@@ -3,7 +3,9 @@ package com.example.inboxzero.core.ai.pipeline
 import android.util.Log
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiConfigProvider
+import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
+import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
@@ -62,7 +64,43 @@ class UrgencyScoringPipeline(
 
         analysisResult.fold(
             onSuccess = { llmOutput ->
-                val finalScore = llmOutput.aiScore
+                val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
+                    packageName = latestEntity.packageName,
+                    title = latestEntity.title,
+                    content = latestEntity.content
+                )
+                val numericOtp = chronologicalContext.asReversed().firstNotNullOfOrNull { msg ->
+                    InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
+                }
+
+                val isDedicatedAuthApp = InstantNotificationDetector.isDedicatedAuthenticatorApp(
+                    latestEntity.packageName
+                ) && hasAuthSignal
+
+                // 双重保险锁：
+                // 1. 专职身份验证器 App（如 Google Authenticator 新设备登录确认）确定性保底升格金卡；
+                // 2. 其余应用需同时满足 AI 确认为短效验证 (isAuthCodeOrPrompt) + 非群聊 + 具备验证特征或数字码 -> 0% 死线误判。
+                val isGoldenAuth = (latestEntity.senderInfo.messageType != 2) && (
+                    isDedicatedAuthApp ||
+                        (llmOutput.isVerificationCode && (hasAuthSignal || numericOtp != null))
+                )
+
+                val finalScore = if (isGoldenAuth) 100 else llmOutput.aiScore
+                val expireAt = if (isGoldenAuth) {
+                    System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
+                } else null
+
+                // 金卡提取短效数字验证码；常规高/中优通知（如顺丰驿站通知）提取长效取件码供常驻复制按钮使用（不倒计时）
+                val extractedCode = when {
+                    isGoldenAuth -> numericOtp
+                    llmOutput.aiScore >= 40 -> {
+                        chronologicalContext.asReversed().firstNotNullOfOrNull { msg ->
+                            InstantNotificationDetector.extractParcelPickupCode("${msg.title} ${msg.content}")
+                        }
+                    }
+                    else -> null
+                }
+
                 repository.updateSessionAiResult(
                     sessionId = sessionId,
                     status = 1,
@@ -71,7 +109,10 @@ class UrgencyScoringPipeline(
                     aiScore = llmOutput.aiScore,
                     ruleScore = null,
                     poissonScore = null,
-                    smartReplies = llmOutput.smartReplies
+                    smartReplies = if (isGoldenAuth) emptyList() else llmOutput.smartReplies,
+                    isTimeSensitive = isGoldenAuth,
+                    expireAt = expireAt,
+                    extractedCode = extractedCode
                 )
             },
             onFailure = { error ->
@@ -148,6 +189,8 @@ class UrgencyScoringPipeline(
             lower.contains("taobao") -> "Taobao"
             lower.contains("cmbchina") -> "CMB Bank"
             lower.contains("sf.activity") -> "SF Express"
+            lower.contains("authenticator") -> "Google Authenticator"
+            lower.contains("github") -> "GitHub"
             lower.contains("steam") -> "Steam"
             else -> packageName.substringAfterLast('.')
         }

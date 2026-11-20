@@ -13,68 +13,65 @@ class DefaultParser : NotificationParser {
     override fun parse(sbn: StatusBarNotification): ParsedNotification {
         Log.d("InboxZero_Parser", "🔀 流量进入 [DefaultParser] 默认通道")
 
-        val extras = sbn.notification.extras
-        val rawTitle = extras.getString(Notification.EXTRA_TITLE) ?: ""
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
+        val notification = sbn.notification
+        val extras = notification.extras
+        val rawTitle = extras.getString(Notification.EXTRA_TITLE)?.trim() ?: ""
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
         val rawLog = dumpExtras(sbn.packageName, extras)
 
-        // ==========================================
-        // 1. 提取系统级核心凭证与应用性质分类
-        // ==========================================
         val systemKey = sbn.key
-        val appCategoryCode = AppCategory.fromPackageName(sbn.packageName).code
+        val appCategory = AppCategory.fromPackageName(sbn.packageName)
+        val appCategoryCode = appCategory.code
+        val hasReplyAction = hasInlineReplyAction(notification)
 
         // ==========================================
-        // 2. 多媒体附件类型推断
+        // 1. 多媒体附件类型推断
         // ==========================================
-        var attachmentType = 0
-        if (text.contains("[图片]") || text.contains("[Photo]")) {
-            attachmentType = 1
-        } else if (text.contains("[语音]") || text.contains("[Voice]")) {
-            attachmentType = 2
+        val attachmentType = when {
+            text.contains("[图片]") || text.contains("[Photo]") -> 1
+            text.contains("[语音]") || text.contains("[Voice]") -> 2
+            else -> 0
         }
 
         // ==========================================
-        // 3. 消息类型与业务属性推断
+        // 2. 消息拓扑类型精准推断 (1=单聊, 2=群聊, 3=系统/服务单向通知)
         // ==========================================
-        var messageType = 1 // 默认当做单聊
+        val isMentioned = rawTitle.contains("@") || text.contains("@")
+        val isSystemCategory = notification.category in SYSTEM_SERVICE_CATEGORIES
+
+        var messageType = 1
         var extractedGroupName: String? = null
         var extractedSenderName = rawTitle
 
-        // 【推断 A】：是否被 @ 提及？ (简单正则：标题或内容里含有 @)
-        val isMentioned = rawTitle.contains("@") || text.contains("@")
-
-        // 【推断 B】：是否为系统通知？ (如果是 Android 自身系统，或者干脆没标题的纯功能通知)
         if (rawTitle.isEmpty() || sbn.packageName == "android" || sbn.packageName == "com.android.systemui") {
+            // 纯系统底层通知
             messageType = 3
-            extractedSenderName = "系统推送"
-        }
-        // 【推断 C】：如果是普通的通讯软件，判断是不是群聊？
-        else {
+            extractedSenderName = rawTitle.ifEmpty { "系统推送" }
+        } else if (isSystemCategory || (appCategory == AppCategory.SERVICE && !hasReplyAction)) {
+            // 银行、快递、电商、验证器等不带快捷回复入口的单向服务推送 -> 归为系统/服务通知 (天然享受 0ms 防抖且隐藏无用回复框)
+            messageType = 3
+            extractedSenderName = rawTitle
+        } else {
             val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-            val conversationTitle = extras.getString(Notification.EXTRA_CONVERSATION_TITLE)
+            val conversationTitle = extras.getString(Notification.EXTRA_CONVERSATION_TITLE)?.trim()
 
-            if (isSystemGroup || conversationTitle != null) {
-                // 走 Android 标准 MessagingStyle 的规范群聊
+            if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
                 messageType = 2
-                extractedGroupName = conversationTitle
-            } else if (rawTitle.contains(": ")) {
-                // 走降级正则：非标 App 喜欢的 "群名: 发件人" 格式
+                extractedGroupName = conversationTitle ?: rawTitle
+            } else if ((appCategory == AppCategory.CHAT || appCategory == AppCategory.WORK || hasReplyAction) &&
+                rawTitle.contains(": ")
+            ) {
                 val parts = rawTitle.split(": ", limit = 2)
                 if (parts.size == 2) {
                     messageType = 2
-                    extractedGroupName = parts[0]
-                    extractedSenderName = parts[1]
+                    extractedGroupName = parts[0].trim()
+                    extractedSenderName = parts[1].trim()
                 }
             }
         }
 
-        // 兜底防空
         if (extractedSenderName.isEmpty()) extractedSenderName = "未知发件人"
 
-        // ==========================================
-        // 4. 封装热表模型与冷库抓包载荷
-        // ==========================================
         val message = InboxMessage(
             systemKey = systemKey,
             packageName = sbn.packageName,
@@ -95,11 +92,37 @@ class DefaultParser : NotificationParser {
         )
     }
 
+    /**
+     * 探测系统通知是否携带真实的 RemoteInput 双向聊天回复动作
+     */
+    private fun hasInlineReplyAction(notification: Notification): Boolean {
+        val actions = notification.actions ?: return false
+        return actions.any { action ->
+            val inputs = action.remoteInputs
+            inputs != null && inputs.isNotEmpty()
+        }
+    }
+
     private fun dumpExtras(packageName: String, extras: Bundle): String {
         val builder = StringBuilder().append("--- [$packageName 原始包裹] ---\n")
         for (key in extras.keySet()) {
             builder.append("$key -> ${extras.get(key)}\n")
         }
         return builder.toString()
+    }
+
+    companion object {
+        private val SYSTEM_SERVICE_CATEGORIES = setOf(
+            Notification.CATEGORY_SYSTEM,
+            Notification.CATEGORY_SERVICE,
+            Notification.CATEGORY_STATUS,
+            Notification.CATEGORY_PROMO,
+            Notification.CATEGORY_RECOMMENDATION,
+            Notification.CATEGORY_TRANSPORT,
+            Notification.CATEGORY_REMINDER,
+            Notification.CATEGORY_EVENT,
+            Notification.CATEGORY_PROGRESS,
+            Notification.CATEGORY_ERROR
+        )
     }
 }

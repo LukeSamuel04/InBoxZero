@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.example.inboxzero.core.ai.config.AiConfigProvider
 import com.example.inboxzero.core.ai.pipeline.UrgencyScoringPipeline
+import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
@@ -74,10 +75,16 @@ class AiAnalysisCoordinator(
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
         val policy = configProvider.debouncePolicy
+        val hasInstantSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
+            packageName = message.packageName,
+            title = message.title,
+            content = message.content
+        )
         val requestedDelayMs = policy.computeDebounceMillis(
             messageType = message.messageType,
             appCategory = AppCategory.fromCode(message.appCategory),
-            isMentioned = message.isMentioned
+            isMentioned = message.isMentioned,
+            hasInstantSignal = hasInstantSignal
         )
 
         scheduleSessionWithDebounce(
@@ -100,9 +107,16 @@ class AiAnalysisCoordinator(
         Log.i(TAG, "🔍 扫描发现 ${pendingEntities.size} 条待处理消息（归属 ${grouped.size} 个会话），开始排入推理队列")
 
         grouped.forEach { (sessionId, sessionMsgs) ->
-            // 启动补扫给一个短暂平滑窗口 (1.2s)，既让用户能看清顶部进度条运转，又迅速消化积压
-            val hasSystemPush = sessionMsgs.any { it.senderInfo.messageType == 3 }
-            val sweepDelay = if (hasSystemPush) 200L else 1_200L
+            // 启动补扫给一个短暂平滑窗口 (1.2s)，系统推送或疑似强时效消息优先 200ms 快速发车
+            val isFastTrack = sessionMsgs.any { msg ->
+                msg.senderInfo.messageType == 3 ||
+                    InstantNotificationDetector.hasSuspectedAuthSignal(
+                        packageName = msg.packageName,
+                        title = msg.title,
+                        content = msg.content
+                    )
+            }
+            val sweepDelay = if (isFastTrack) 200L else 1_200L
             scheduleSessionWithDebounce(
                 sessionId = sessionId,
                 requestedDelayMs = sweepDelay,

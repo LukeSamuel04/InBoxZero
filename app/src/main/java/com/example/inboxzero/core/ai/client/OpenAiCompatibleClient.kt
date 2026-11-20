@@ -22,6 +22,7 @@ data class LlmSessionAnalysisResult(
     val aiScore: Int,
     val summary: String,
     val smartReplies: List<String>,
+    val isVerificationCode: Boolean,
     val modelUsed: String,
     val latencyMs: Long
 )
@@ -103,7 +104,7 @@ class OpenAiCompatibleClient {
                 📊 [AI 推理基准记录]
                 Model: ${parsed.modelUsed} | Latency: ${parsed.latencyMs} ms | Endpoint: ${endpoint.baseUrl}
                 Session: $sessionId (ContextMsgs=${contextMessages.size})
-                Score: ${parsed.aiScore} | Summary: ${parsed.summary}
+                Score: ${parsed.aiScore} | VerificationCode: ${parsed.isVerificationCode} | Summary: ${parsed.summary}
                 SmartReplies: ${parsed.smartReplies}
                 """.trimIndent()
             )
@@ -214,10 +215,22 @@ class OpenAiCompatibleClient {
             ).take(2)
         }
 
+        val isVerificationCode = resultJson.optBoolean(
+            "isAuthCodeOrPrompt",
+            resultJson.optBoolean(
+                "is_auth_code_or_prompt",
+                resultJson.optBoolean(
+                    "isVerificationCode",
+                    resultJson.optBoolean("isAuthCode", false)
+                )
+            )
+        )
+
         return LlmSessionAnalysisResult(
             aiScore = rawScore,
             summary = summary,
             smartReplies = smartReplies,
+            isVerificationCode = isVerificationCode,
             modelUsed = actualModel,
             latencyMs = latencyMs
         )
@@ -312,18 +325,20 @@ class OpenAiCompatibleClient {
             $langInstruction
 
             Urgency Score Rubric (integer 0..100):
-            - 85..98 (Critical/Red): Time-critical security/verification codes (验证码/OTP/2FA), express parcel pickup codes (取件码), urgent deadlines from mentor/boss/client, or @me production/lab emergencies.
-            - 70..84 (High/Red): Direct personal or work requests needing user's reply or action soon today.
+            - 85..98 (Critical/Red): Short-lived verification codes (验证码/OTP/2FA), urgent deadlines from mentor/boss/client, or @me production/lab emergencies.
+            - 70..84 (High/Red): Direct personal/work requests needing action today, or express/locker parcel pickup codes (快递取件码).
             - 45..69 (Medium/Amber): Routine office/course announcements, or non-urgent casual private questions (e.g., friend/roommate asking a casual favor with no rush).
             - 20..44 (Low/Green): Group chat idle chatter, second-hand/group-buy posts, or passive social likes/bookmarks ("赞了/收藏了").
-            - 5..19 (Noise/Gray): Commercial ads, e-commerce coupons/discounts ("满减/疯抢/百亿补贴/退订回T"), game sales, promotional broadcasts.
+            - 5..19 (Noise/Gray): Commercial ads, e-commerce coupons/discounts ("满减/疯抢/百亿补贴/福利码/退订回T"), game sales, promotional broadcasts.
 
-            Summary Rule:
-            - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam.
+            Summary & Short-Lived Sign-in Auth Rules:
+            - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
+            - 'isAuthCodeOrPrompt': true ONLY when this notification is directly delivering a real short-lived security verification code (OTP/2FA/动态验证码) OR an active login approval request waiting for user confirmation right now (新设备请求登录确认 / Authenticator 批准登录).
+            - STRICT EXCLUSIONS: 'isAuthCodeOrPrompt' MUST be false for ALL other messages — including urgent work/thesis deadlines, server alerts, parcel/food pickup codes (快递取件码/取餐码), promo codes ("福利码/优惠码"), post-login warnings ("已在异地登录成功"), or human chats merely complaining about codes (e.g., "收不到验证码").
             - $replyRule
 
             Exact JSON Schema:
-            {"urgencyScore": 85, "summary": "...", "smartReplies": ["...", "..."]}$qwenNoThinkSuffix
+            {"urgencyScore": 85, "isAuthCodeOrPrompt": false, "summary": "...", "smartReplies": ["...", "..."]}$qwenNoThinkSuffix
         """.trimIndent()
     }
 

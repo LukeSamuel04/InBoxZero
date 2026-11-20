@@ -14,7 +14,7 @@ import com.example.inboxzero.data.local.rawlogs.RawLogDao
         MessageEntity::class,
         NotificationRawLogEntity::class
     ],
-    version = 3, // 热宽表 messages + 独立原始抓包冷库 notification_raw_logs 双表分离架构
+    version = 4, // 已升级至 v4：新增强时效金色即时卡片生命周期字段 (isTimeSensitive / expireAt / extractedCode / isExpiredDemoted)
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
