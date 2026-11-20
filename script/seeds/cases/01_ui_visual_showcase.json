@@ -75,7 +75,8 @@
         "urgencyScore": 88,
         "aiScore": 88,
         "aiSummary": "反馈前端组件运行流畅，并通知下午组会改至 305 实验室",
-        "smartReplies": ["收到，下午 305 准时见！", "太好了，稍后同步你"]
+        "smartReplies": ["收到，下午 305 准时见！", "太好了，稍后同步你"],
+        "userFeedbackState": 1
       }
     },
     {

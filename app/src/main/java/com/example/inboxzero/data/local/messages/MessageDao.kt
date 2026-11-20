@@ -105,19 +105,98 @@ interface MessageDao {
     )
 
     /**
-     * 用户手动点击“移出杂音舱”提权：
-     * 仅提升综合生效分 urgencyScore 并标记 isUserPromoted = 1，完整保留原始 aiScore 不被覆盖，便于统计 AI 漏报率。
+     * 用户显式点击 [✓ 准] 确认 AI 评分准确：
+     * 若此前曾滑块改判过，同步恢复 AI 原始分数与原始验证状态，并将 userFeedbackState 记为 1 (ACCURATE)。
      */
     @Query(
         """
-        UPDATE messages 
-        SET urgencyScore = :promotedScore,
-            isUserPromoted = 1,
-            aiProcessStatus = CASE WHEN aiProcessStatus = 0 THEN 2 ELSE aiProcessStatus END
-        WHERE sessionId = :sessionId AND isArchived = 0
+        UPDATE messages
+        SET userFeedbackState = 1,
+            userTargetTier = NULL,
+            feedbackAt = :now,
+            isUserPromoted = 0,
+            urgencyScore = COALESCE(aiScore, urgencyScore),
+            isTimeSensitive = aiInitialIsAuth,
+            isExpiredDemoted = CASE
+                WHEN aiInitialIsAuth = 1 AND expireAt IS NOT NULL AND expireAt <= :now THEN 1
+                ELSE 0
+            END
+        WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus != 0
         """
     )
-    suspend fun promoteSessionPriority(sessionId: String, promotedScore: Int)
+    suspend fun confirmSessionAiAccurate(
+        sessionId: String,
+        now: Long = System.currentTimeMillis()
+    )
+
+    /**
+     * 用户通过五档磁吸滑块改判重要度档位（支持反复重拉原地覆盖，不产生重复脏记录，且完整保留原始 aiScore 与 aiInitialIsAuth）：
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET userFeedbackState = 2,
+            userTargetTier = :targetTier,
+            feedbackAt = :now,
+            urgencyScore = :targetScore,
+            isUserPromoted = CASE WHEN :targetTier >= 2 THEN 1 ELSE 0 END,
+            isTimeSensitive = :isInstantTier,
+            expireAt = :expireAt,
+            isExpiredDemoted = 0,
+            extractedCode = COALESCE(:extractedCode, extractedCode)
+        WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus != 0
+        """
+    )
+    suspend fun applySessionTierCorrection(
+        sessionId: String,
+        targetTier: Int,
+        targetScore: Int,
+        isInstantTier: Boolean,
+        expireAt: Long?,
+        extractedCode: String?,
+        now: Long = System.currentTimeMillis()
+    )
+
+    /**
+     * 撤销用户反馈（恢复未评价状态及 AI 原始打分与分类）
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET userFeedbackState = 0,
+            userTargetTier = NULL,
+            feedbackAt = NULL,
+            isUserPromoted = 0,
+            urgencyScore = COALESCE(aiScore, urgencyScore, 50),
+            isTimeSensitive = aiInitialIsAuth,
+            isExpiredDemoted = CASE
+                WHEN aiInitialIsAuth = 1 AND expireAt IS NOT NULL AND expireAt <= :now THEN 1
+                ELSE 0
+            END
+        WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus != 0
+        """
+    )
+    suspend fun resetSessionFeedback(
+        sessionId: String,
+        now: Long = System.currentTimeMillis()
+    )
+
+    /**
+     * 当用户手动将卡片调至“即时验证”档位并收起卡片时，刷新满额 30s 置顶倒计时窗口
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET expireAt = :newExpireAt,
+            isExpiredDemoted = 0,
+            urgencyScore = 100
+        WHERE sessionId = :sessionId AND isArchived = 0 AND isTimeSensitive = 1
+        """
+    )
+    suspend fun refreshSessionInstantExpireAt(
+        sessionId: String,
+        newExpireAt: Long
+    )
 
     @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE packageName = :packageName AND senderName = :senderName AND messageType = :messageType AND isRead = 0")
     suspend fun markThreadAsRead(
@@ -206,9 +285,10 @@ interface MessageDao {
         SET aiProcessStatus = :status,
             aiSummary = :summary,
             aiScore = :aiScore,
+            aiInitialIsAuth = CASE WHEN :isTimeSensitive = 1 THEN 1 ELSE aiInitialIsAuth END,
             ruleScore = COALESCE(:ruleScore, ruleScore),
             poissonScore = COALESCE(:poissonScore, poissonScore),
-            urgencyScore = CASE WHEN isUserPromoted = 1 THEN MAX(COALESCE(urgencyScore, 0), :finalScore) ELSE :finalScore END,
+            urgencyScore = CASE WHEN userFeedbackState = 2 THEN COALESCE(urgencyScore, :finalScore) ELSE :finalScore END,
             smartRepliesRaw = :smartRepliesRaw,
             isTimeSensitive = CASE WHEN :isTimeSensitive = 1 THEN 1 ELSE isTimeSensitive END,
             expireAt = COALESCE(expireAt, :expireAt),

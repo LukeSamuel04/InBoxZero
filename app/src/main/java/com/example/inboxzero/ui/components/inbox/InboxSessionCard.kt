@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
@@ -134,25 +136,56 @@ fun InboxSessionCard(
     onArchiveConfirmed: (sessionId: String) -> Unit,
     modifier: Modifier = Modifier,
     isBaselineMode: Boolean = false,
-    onPromotePriority: ((sessionId: String) -> Unit)? = null,
+    isHapticEnabled: Boolean = true,
     onCopyInstantCode: ((code: String) -> Unit)? = null,
-    onOpenInstantApp: (() -> Unit)? = null
+    onOpenInstantApp: (() -> Unit)? = null,
+    onConfirmFeedbackAccurate: (() -> Unit)? = null,
+    onSelectFeedbackTier: ((tier: FeedbackRatingTier) -> Unit)? = null,
+    onResetFeedback: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    val isGoldenActive = session.isInstantActive && !isBaselineMode
+    var isFeedbackSliderOpen by remember { mutableStateOf(false) }
+    var livePreviewTier by remember { mutableStateOf<FeedbackRatingTier?>(null) }
 
-    // 强时效金色卡片专属本地帧级倒计时（零数据库轮询开销）
-    var remainingMillis by remember(session.expireAtMillis, isGoldenActive) {
-        val initial = if (isGoldenActive && session.expireAtMillis != null) {
-            (session.expireAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-        } else 0L
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded) {
+            isFeedbackSliderOpen = false
+            livePreviewTier = null
+        }
+    }
+
+    val isPinnedManualInstant = isExpanded &&
+        session.feedbackState == UserFeedbackState.CORRECTED &&
+        session.userTargetTier == FeedbackRatingTier.INSTANT
+
+    val isGoldenActive = !isBaselineMode && when {
+        livePreviewTier != null -> (livePreviewTier == FeedbackRatingTier.INSTANT)
+        else -> session.isInstantActive
+    }
+
+    val isVisualInstantExpired = !isBaselineMode && when {
+        livePreviewTier != null -> false
+        else -> session.isInstantExpired
+    }
+
+    // 强时效金色卡片专属本地帧级倒计时（若用户在展开态刚手动拨到“即时”档，暂停保持满额 30s 预览，合上卡片瞬间正式开跑）
+    var remainingMillis by remember(session.expireAtMillis, isGoldenActive, isPinnedManualInstant) {
+        val initial = when {
+            !isGoldenActive -> 0L
+            isPinnedManualInstant || livePreviewTier == FeedbackRatingTier.INSTANT -> InstantCardConstants.DEFAULT_TTL_MILLIS
+            session.expireAtMillis != null -> (session.expireAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+            else -> InstantCardConstants.DEFAULT_TTL_MILLIS
+        }
         mutableLongStateOf(initial)
     }
 
-    LaunchedEffect(isGoldenActive, session.expireAtMillis) {
+    LaunchedEffect(isGoldenActive, session.expireAtMillis, isPinnedManualInstant, livePreviewTier) {
+        if (!isGoldenActive || isPinnedManualInstant || livePreviewTier == FeedbackRatingTier.INSTANT) {
+            return@LaunchedEffect
+        }
         val expireAt = session.expireAtMillis ?: return@LaunchedEffect
         while (isGoldenActive) {
             val left = (expireAt - System.currentTimeMillis()).coerceAtLeast(0L)
@@ -162,8 +195,8 @@ fun InboxSessionCard(
         }
     }
 
-    val remainingSeconds = if (isGoldenActive && session.expireAtMillis != null) {
-        ((remainingMillis + 999L) / 1000L).toInt().coerceAtLeast(0)
+    val remainingSeconds = if (isGoldenActive) {
+        ((remainingMillis + 999L) / 1000L).toInt().coerceIn(0, 30)
     } else null
 
     val countdownFraction = if (isGoldenActive) {
@@ -195,9 +228,9 @@ fun InboxSessionCard(
     }
 
     // =========================================================================
-    // 1. 色相计算（金色强时效置顶 + 四级常规重要度；已读态严格保留原色相转为磨砂）
+    // 1. 色相计算（支持滑块拖动期间实时颜色预览，卡片保持原位不跳走）
     // =========================================================================
-    val score = session.urgencyScore
+    val score = livePreviewTier?.canonicalScore ?: session.urgencyScore
     val baseSurface = MaterialTheme.colorScheme.surface
     val isDarkTheme = baseSurface.luminance() < 0.5f
 
@@ -206,11 +239,11 @@ fun InboxSessionCard(
         session.isAnalyzing,
         isBaselineMode,
         isGoldenActive,
-        session.isInstantExpired
+        isVisualInstantExpired
     ) {
         when {
             isBaselineMode -> MorandiTeal
-            isGoldenActive || session.isInstantExpired -> MorandiGold
+            isGoldenActive || isVisualInstantExpired -> MorandiGold
             session.isAnalyzing -> MorandiTeal
             score >= 70 -> MorandiRed
             score >= 45 -> MorandiAmber
@@ -225,7 +258,7 @@ fun InboxSessionCard(
         session.isAnalyzing,
         isBaselineMode,
         isGoldenActive,
-        session.isInstantExpired,
+        isVisualInstantExpired,
         baseSurface
     ) {
         when {
@@ -239,7 +272,7 @@ fun InboxSessionCard(
                 MorandiGold.copy(alpha = if (session.isRead) 0.14f else 0.22f).compositeOver(baseSurface)
             )
             // 已过期的验证卡片（位于专属过期折叠栏内）：清透浅黄香槟色
-            session.isInstantExpired -> Pair(
+            isVisualInstantExpired -> Pair(
                 MorandiGold.copy(alpha = 0.52f),
                 MorandiGold.copy(alpha = 0.10f).compositeOver(baseSurface)
             )
@@ -486,6 +519,7 @@ fun InboxSessionCard(
                     }
                 }
                 .draggable(
+                    enabled = !isFeedbackSliderOpen,
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
                         coroutineScope.launch {
@@ -538,7 +572,7 @@ fun InboxSessionCard(
                     packageName = session.packageName,
                     tint = Color.White.copy(alpha = if (session.isRead) 0.86f else 1.0f),
                     size = if (isGoldenActive || score >= 70) 22.dp else 19.dp,
-                    forceSecurityShield = isGoldenActive || session.isInstantExpired
+                    forceSecurityShield = isGoldenActive || isVisualInstantExpired
                 )
             }
 
@@ -629,11 +663,11 @@ fun InboxSessionCard(
                             if (!isBaselineMode) {
                                 InboxUrgencyBadge(
                                     isAnalyzing = session.isAnalyzing,
-                                    score = session.urgencyScore,
+                                    score = score,
                                     isRead = session.isRead,
-                                    isDegradedFallback = session.isDegradedFallback,
+                                    isDegradedFallback = session.isDegradedFallback && livePreviewTier == null,
                                     isInstantActive = isGoldenActive,
-                                    isInstantExpired = session.isInstantExpired,
+                                    isInstantExpired = isVisualInstantExpired,
                                     remainingSeconds = remainingSeconds
                                 )
                             }
@@ -894,24 +928,29 @@ fun InboxSessionCard(
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically
+                            if (!isBaselineMode &&
+                                !session.isAnalyzing &&
+                                onConfirmFeedbackAccurate != null &&
+                                onSelectFeedbackTier != null &&
+                                onResetFeedback != null
                             ) {
-                                if (onPromotePriority != null) {
-                                    ActionChipButton(
-                                        text = strings.inboxBtnPromote,
-                                        accentColor = MorandiAmber,
-                                        onClick = { onPromotePriority(session.sessionId) }
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-
-                                ActionChipButton(
-                                    text = strings.inboxBtnMarkDone,
-                                    accentColor = MorandiGreen,
-                                    onClick = { onArchiveConfirmed(session.sessionId) }
+                                InboxFeedbackBar(
+                                    currentEffectiveTier = FeedbackRatingTier.fromSessionState(
+                                        score = session.urgencyScore,
+                                        isInstantOrExpiredAuth = session.isInstantActive || session.isInstantExpired
+                                    ),
+                                    feedbackState = session.feedbackState,
+                                    userTargetTier = session.userTargetTier,
+                                    isHapticEnabled = isHapticEnabled,
+                                    onConfirmAccurate = onConfirmFeedbackAccurate,
+                                    onTierSelected = onSelectFeedbackTier,
+                                    onResetFeedback = onResetFeedback,
+                                    onSliderLockSwipeChange = { locked ->
+                                        isFeedbackSliderOpen = locked
+                                    },
+                                    onPreviewTierChange = { preview ->
+                                        livePreviewTier = preview
+                                    }
                                 )
                             }
                         }
@@ -993,29 +1032,6 @@ private fun RawMessageRow(
             ),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
             modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun ActionChipButton(
-    text: String,
-    accentColor: Color,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-            .border(0.8.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }

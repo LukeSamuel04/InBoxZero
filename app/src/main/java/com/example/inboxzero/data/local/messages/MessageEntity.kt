@@ -29,20 +29,21 @@ data class AiMetadata(
      * 评分与分析状态机：
      * 0 = 等待处理 (默认)
      * 1 = AI 分析成功
-     * 2 = 本地规则直通 / 强时效 0ms 瞬时卡片 / Baseline 模式免分析
+     * 2 = 本地规则直通 / Baseline 模式免分析
      * 3 = 网络异常 / 降级本地评分
      */
     val aiProcessStatus: Int = 0,
     val urgencyScore: Int? = null,         // 最终综合生效总分 (0..100)，UI 渲染与排序唯一读取口径
-    val aiScore: Int? = null,              // 纯 LLM 原始语义评分 (0..100)
+    val aiScore: Int? = null,              // 纯 LLM 原始语义评分快照 (0..100，永不被用户改判覆盖)
+    val aiInitialIsAuth: Boolean = false,  // 纯 LLM 原始短效验证判定快照 (永不被用户改判覆盖)
     val ruleScore: Int? = null,            // 本地规则直通或加减分
     val poissonScore: Int? = null,         // 预留：泊松过程突发到达率评分
     val aiSummary: String? = null,         // LLM 一句话精炼无焦虑摘要
     val smartRepliesRaw: String? = null,   // 以换行符分隔存储快捷回复短语
-    val isTimeSensitive: Boolean = false,  // 是否为验证码、登录确认等强时效即时消息
-    val expireAt: Long? = null,            // 强时效金色置顶的绝对过期毫秒时间戳
+    val isTimeSensitive: Boolean = false,  // 当前生效：是否为验证码、登录确认等短效置顶消息
+    val expireAt: Long? = null,            // 短效金色置顶的绝对过期毫秒时间戳
     val extractedCode: String? = null,     // 提取出的数字验证码或驿站取件码
-    val isExpiredDemoted: Boolean = false  // 倒计时结束后是否已完成退火降级进折叠栏
+    val isExpiredDemoted: Boolean = false  // 倒计时结束后是否已完成退火收纳进过期折叠栏
 )
 
 data class InteractionState(
@@ -58,8 +59,25 @@ data class InteractionState(
     val thresholdSnapshot: Int = 40
 )
 
+/**
+ * 用户显式评分反馈记录 (v5 新增，专供 SFT 微调、DPO 强化学习与本地个性化 RAG 检索)
+ */
+data class UserFeedbackRecord(
+    /**
+     * 显式反馈状态：
+     * 0 = 未反馈 (NONE)
+     * 1 = 确认准确 (ACCURATE)
+     * 2 = 滑块改判 (CORRECTED)
+     */
+    val userFeedbackState: Int = 0,
+    /** 用户在五档磁吸滑块选定的目标刻度 (0=杂音, 1=低, 2=中, 3=高, 4=即时；未改判时为 null) */
+    val userTargetTier: Int? = null,
+    /** 最近一次反馈或修改的毫秒时间戳 */
+    val feedbackAt: Long? = null
+)
+
 // ==========================================
-// 核心业务热宽表 (Hot Wide Table v4)
+// 核心业务热宽表 (Hot Wide Table v5)
 // ==========================================
 
 @Entity(
@@ -69,6 +87,7 @@ data class InteractionState(
         Index(value = ["sessionId", "isArchived", "postTime"]),
         Index(value = ["isArchived", "postTime"]),
         Index(value = ["isTimeSensitive", "isExpiredDemoted", "expireAt"]),
+        Index(value = ["userFeedbackState", "isArchived"]),
         Index(value = ["postTime"]),
         Index(value = ["aiProcessStatus"]),
         Index(value = ["packageName", "messageType"])
@@ -94,5 +113,8 @@ data class MessageEntity(
     val aiMetadata: AiMetadata = AiMetadata(),
 
     @Embedded
-    val interactionState: InteractionState = InteractionState()
+    val interactionState: InteractionState = InteractionState(),
+
+    @Embedded
+    val feedbackRecord: UserFeedbackRecord = UserFeedbackRecord()
 )

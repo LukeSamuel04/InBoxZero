@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.data.repository.MessageRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +18,26 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
+ * 卡片当前在看板中的物理分区枚举（用于实现“模式 A：展开态原地锁位防手滑，收起卡片后才移位”）
+ */
+enum class InboxCardZone {
+    PENDING,
+    ACTIVE_GOLDEN,
+    EXPIRED_GOLDEN,
+    FOCUS,
+    NOISE_VAULT
+}
+
+private data class PinnedExpandedLock(
+    val cardKey: String,
+    val sessionId: String,
+    val zone: InboxCardZone,
+    val frozenSortScore: Int,
+    val frozenPostTime: Long,
+    val frozenIsRead: Boolean
+)
+
+/**
  * 首页智能防焦虑看板 UI 状态契约
  */
 data class InboxUiState(
@@ -25,6 +47,7 @@ data class InboxUiState(
     val thresholdScore: Int = 40,
     val isHapticEnabled: Boolean = true,
     val selectedCategoryTab: Int = 0,
+    val expandedCardKey: String? = null,
     val pendingSessions: List<InboxSession> = emptyList(),
     val pendingMessageCount: Int = 0,
     val activeGoldenSessions: List<InboxSession> = emptyList(),
@@ -43,10 +66,10 @@ private data class FilterPrefsSnapshot(
 /**
  * 看板状态中枢 (Inbox ViewModel)
  *
- * 短效验证码金色队列与专属过期收纳规则：
- * 1. 所有处于倒计时有效期内的短效验证会话 (`isInstantActive == true`) 绝对置顶于最顶端；
- * 2. 金色队列内部：未读卡片按到达时间倒序排在最前（新来的在最顶上），已读（磨砂金）卡片沉在金色队列最下方；
- * 3. 倒计时满 30s 到点瞬间，自动转入紧贴金卡正下方的独立轻量折叠条 (`expiredGoldenSessions`)，与底部的商业广告杂音舱彻底物理隔离。
+ * 核心交互规则：
+ * 1. 短效验证金卡队列：未读排前、已读磨砂沉在金卡队列底部；满 30s 自动转入紧贴金卡下方的专属过期折叠条；
+ * 2. 评分反馈模式 A（展开锁位）：卡片处于展开态时，无论用户在五档磁吸滑块上如何调整档位，卡片仅实时预览变色，
+ *    物理分区与排序锚点完全锁定不动（可随时重拉或点恢复原判）；当用户收起卡片或左滑归档时再释放锁位完成归位。
  */
 class InboxViewModel(
     private val repository: MessageRepository,
@@ -54,6 +77,7 @@ class InboxViewModel(
 ) : ViewModel() {
 
     private val _selectedCategoryTab = MutableStateFlow(0)
+    private val _pinnedLock = MutableStateFlow<PinnedExpandedLock?>(null)
 
     init {
         observeAndScheduleInstantCardExpirations()
@@ -103,8 +127,9 @@ class InboxViewModel(
     val uiState: StateFlow<InboxUiState> = combine(
         repository.getActiveInboxSnapshot(),
         _selectedCategoryTab,
-        filterPrefsFlow
-    ) { snapshot, selectedTab, prefs ->
+        filterPrefsFlow,
+        _pinnedLock
+    ) { snapshot, selectedTab, prefs, lock ->
         fun List<InboxSession>.filterByTab(): List<InboxSession> {
             return if (selectedTab == 0) {
                 this
@@ -125,6 +150,7 @@ class InboxViewModel(
                 thresholdScore = prefs.thresholdScore,
                 isHapticEnabled = prefs.isHapticEnabled,
                 selectedCategoryTab = selectedTab,
+                expandedCardKey = lock?.cardKey,
                 pendingSessions = emptyList(),
                 pendingMessageCount = 0,
                 activeGoldenSessions = emptyList(),
@@ -139,39 +165,61 @@ class InboxViewModel(
             val filteredPendingMsgCount = filteredPending.sumOf { it.messages.size }
 
             val evaluatedFiltered = snapshot.evaluatedSessions.filterByTab()
+            val activeEvalLock = lock?.takeIf { l ->
+                l.zone != InboxCardZone.PENDING && evaluatedFiltered.any { it.sessionId == l.sessionId }
+            }
 
-            // A. 活跃置顶金色队列：未读排前、已读磨砂沉在金卡队列底部；同态按到达时间倒序
-            val sortedActiveGolden = evaluatedFiltered
-                .filter { it.isInstantActive }
+            fun resolveEffectiveZone(session: InboxSession): InboxCardZone {
+                if (activeEvalLock != null && session.sessionId == activeEvalLock.sessionId) {
+                    return activeEvalLock.zone
+                }
+                return when {
+                    session.isInstantActive -> InboxCardZone.ACTIVE_GOLDEN
+                    session.isInstantExpired -> InboxCardZone.EXPIRED_GOLDEN
+                    prefs.isAutoFoldEnabled && session.urgencyScore < prefs.thresholdScore -> InboxCardZone.NOISE_VAULT
+                    else -> InboxCardZone.FOCUS
+                }
+            }
+
+            val byZone = evaluatedFiltered.groupBy { resolveEffectiveZone(it) }
+
+            val sortedActiveGolden = byZone[InboxCardZone.ACTIVE_GOLDEN]
+                .orEmpty()
                 .sortedWith(
-                    compareBy<InboxSession> { it.isRead }
-                        .thenByDescending { it.latestPostTime }
+                    compareBy<InboxSession> { s ->
+                        if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenIsRead else s.isRead
+                    }
+                        .thenByDescending { s ->
+                            if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenPostTime else s.latestPostTime
+                        }
                         .thenBy { it.sessionId }
                 )
 
-            // B. 已过期的验证码专属队列（紧贴金卡下方独立折叠，绝不混入底部垃圾广告舱）
-            val sortedExpiredGolden = evaluatedFiltered
-                .filter { it.isInstantExpired }
+            val sortedExpiredGolden = byZone[InboxCardZone.EXPIRED_GOLDEN]
+                .orEmpty()
                 .sortedWith(
-                    compareByDescending<InboxSession> { it.latestPostTime }
+                    compareByDescending<InboxSession> { s ->
+                        if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenPostTime else s.latestPostTime
+                    }
                         .thenBy { it.sessionId }
                 )
 
-            // C. 常规已评估队列：严格按紧急度分数排序
-            val sortedNormal = evaluatedFiltered
-                .filter { !it.isInstantActive && !it.isInstantExpired }
-                .sortedWith(
-                    compareByDescending<InboxSession> { it.urgencyScore }
-                        .thenByDescending { it.latestPostTime }
-                        .thenBy { it.sessionId }
-                )
+            val scoreComparator = compareByDescending<InboxSession> { s ->
+                if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenSortScore else s.urgencyScore
+            }
+                .thenByDescending { s ->
+                    if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenPostTime else s.latestPostTime
+                }
+                .thenBy { it.sessionId }
 
-            val (normalFocus, normalNoise) = if (prefs.isAutoFoldEnabled) {
-                val focus = sortedNormal.filter { it.urgencyScore >= prefs.thresholdScore }
-                val noise = sortedNormal.filter { it.urgencyScore < prefs.thresholdScore }
-                focus to noise
-            } else {
-                sortedNormal to emptyList()
+            val sortedFocus = byZone[InboxCardZone.FOCUS].orEmpty().sortedWith(scoreComparator)
+            val sortedNoise = byZone[InboxCardZone.NOISE_VAULT].orEmpty().sortedWith(scoreComparator)
+
+            val effectiveExpandedKey = when {
+                lock == null -> null
+                lock.zone == InboxCardZone.PENDING && filteredPending.any { it.sessionId == lock.sessionId } -> lock.cardKey
+                activeEvalLock != null -> activeEvalLock.cardKey
+                else -> null
             }
 
             InboxUiState(
@@ -181,12 +229,13 @@ class InboxViewModel(
                 thresholdScore = prefs.thresholdScore,
                 isHapticEnabled = prefs.isHapticEnabled,
                 selectedCategoryTab = selectedTab,
+                expandedCardKey = effectiveExpandedKey,
                 pendingSessions = filteredPending,
                 pendingMessageCount = filteredPendingMsgCount,
                 activeGoldenSessions = sortedActiveGolden,
                 expiredGoldenSessions = sortedExpiredGolden,
-                focusSessions = normalFocus,
-                foldedNoiseSessions = normalNoise
+                focusSessions = sortedFocus,
+                foldedNoiseSessions = sortedNoise
             )
         }
     }.stateIn(
@@ -195,7 +244,55 @@ class InboxViewModel(
         initialValue = InboxUiState(isLoading = true)
     )
 
+    /**
+     * 切换卡片展开/收起状态（模式 A 核心控制点）：
+     * - 展开时：快照当前物理分区与排序锚点，防止调滑块时卡片乱飞；
+     * - 收起时：释放锁位使卡片平滑归位；若刚被手动改判为“即时”档，从收起这一刻起刷新满额 30s 倒计时。
+     */
+    fun toggleCardExpanded(
+        cardKey: String,
+        session: InboxSession,
+        zone: InboxCardZone
+    ) {
+        val previousLock = _pinnedLock.value
+        if (previousLock != null) {
+            finalizeClosingCardIfNeeded(previousLock.sessionId)
+        }
+
+        if (previousLock?.cardKey == cardKey) {
+            _pinnedLock.value = null
+        } else {
+            _pinnedLock.value = PinnedExpandedLock(
+                cardKey = cardKey,
+                sessionId = session.sessionId,
+                zone = zone,
+                frozenSortScore = session.urgencyScore,
+                frozenPostTime = session.latestPostTime,
+                frozenIsRead = session.isRead
+            )
+        }
+    }
+
+    private fun finalizeClosingCardIfNeeded(closingSessionId: String) {
+        val currentState = uiState.value
+        val allEvaluated = currentState.activeGoldenSessions +
+            currentState.expiredGoldenSessions +
+            currentState.focusSessions +
+            currentState.foldedNoiseSessions
+
+        val target = allEvaluated.firstOrNull { it.sessionId == closingSessionId } ?: return
+        if (target.feedbackState == UserFeedbackState.CORRECTED &&
+            target.userTargetTier == FeedbackRatingTier.INSTANT
+        ) {
+            viewModelScope.launch {
+                repository.refreshSessionInstantCountdown(closingSessionId)
+            }
+        }
+    }
+
     fun selectCategoryTab(tabIndex: Int) {
+        _pinnedLock.value?.let { finalizeClosingCardIfNeeded(it.sessionId) }
+        _pinnedLock.value = null
         _selectedCategoryTab.value = tabIndex
     }
 
@@ -212,6 +309,9 @@ class InboxViewModel(
     }
 
     fun archiveSession(sessionId: String, isFromPendingBox: Boolean = false) {
+        if (_pinnedLock.value?.sessionId == sessionId) {
+            _pinnedLock.value = null
+        }
         viewModelScope.launch {
             if (!uiState.value.isAiEnabled) {
                 repository.archiveSession(sessionId)
@@ -225,21 +325,38 @@ class InboxViewModel(
 
     fun sendInlineReply(sessionId: String, replyText: String) {
         if (replyText.isBlank()) return
+        if (_pinnedLock.value?.sessionId == sessionId) {
+            _pinnedLock.value = null
+        }
         viewModelScope.launch {
             repository.markSessionRepliedAndArchived(sessionId)
         }
     }
 
-    fun promoteSessionPriority(sessionId: String) {
+    fun confirmSessionFeedbackAccurate(sessionId: String) {
         viewModelScope.launch {
-            val promotedScore = maxOf(uiState.value.thresholdScore + 15, 75)
-            repository.promoteSessionPriority(sessionId, promotedScore)
+            repository.confirmSessionFeedbackAccurate(sessionId)
+        }
+    }
+
+    fun submitSessionTierCorrection(sessionId: String, tier: FeedbackRatingTier) {
+        viewModelScope.launch {
+            repository.submitSessionTierCorrection(sessionId, tier)
+        }
+    }
+
+    fun resetSessionFeedback(sessionId: String) {
+        viewModelScope.launch {
+            repository.resetSessionFeedback(sessionId)
         }
     }
 
     fun clearAllExpiredGolden() {
         val expiredIds = uiState.value.expiredGoldenSessions.map { it.sessionId }
         if (expiredIds.isEmpty()) return
+        if (_pinnedLock.value?.sessionId in expiredIds) {
+            _pinnedLock.value = null
+        }
         viewModelScope.launch {
             repository.archiveEvaluatedSessions(expiredIds)
         }
@@ -248,6 +365,9 @@ class InboxViewModel(
     fun clearAllFoldedNoise() {
         val noiseIds = uiState.value.foldedNoiseSessions.map { it.sessionId }
         if (noiseIds.isEmpty()) return
+        if (_pinnedLock.value?.sessionId in noiseIds) {
+            _pinnedLock.value = null
+        }
         viewModelScope.launch {
             repository.archiveEvaluatedSessions(noiseIds)
         }
