@@ -32,10 +32,12 @@ data class InboxSession(
     val expireAtMillis: Long? = null,
     val extractedCode: String? = null,
 
-    // 5. 聚合消息列表与基础交互状态
+    // 5. 聚合消息列表、交互状态与 AI 评分显式反馈状态
     val unreadCount: Int = 1,
     val isRead: Boolean = false,
     val isUserPromoted: Boolean = false,
+    val feedbackState: UserFeedbackState = UserFeedbackState.NONE,
+    val userTargetTier: FeedbackRatingTier? = null,
     val messages: List<InboxMessage>,
     val canInlineReply: Boolean = true,
     val smartReplies: List<String> = emptyList()

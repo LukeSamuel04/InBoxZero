@@ -151,6 +151,17 @@ data class AppStrings(
     val inboxExpiredAuthTitle: String,
     val inboxExpiredAuthBtnClear: String,
 
+    // AI 评分准确度反馈与五档磁吸纠偏滑块
+    val feedbackPromptLabel: String,
+    val feedbackBtnAccurate: String,
+    val feedbackBtnInaccurate: String,
+    val feedbackStatusAccurate: String,
+    val feedbackStatusCorrectedPrefix: String,
+    val feedbackSliderHintPrefix: String,
+    val feedbackHoldWhileOpenHint: String,
+    val feedbackBtnReset: String,
+    val feedbackTierLabels: List<String>,
+
     // 底部低优杂音收纳舱与顶部待处理折叠块
     val inboxPendingSingular: String,
     val inboxPendingPlural: String,
@@ -285,6 +296,16 @@ val ZhStrings = AppStrings(
     inboxExpiredAuthTitle = "⏳ 已过期的登录验证",
     inboxExpiredAuthBtnClear = "🧹 清空过期验证",
 
+    feedbackPromptLabel = "AI 评分：",
+    feedbackBtnAccurate = "✓ 准",
+    feedbackBtnInaccurate = "不准？",
+    feedbackStatusAccurate = "✓ 已确认准确",
+    feedbackStatusCorrectedPrefix = "✓ 已改判：",
+    feedbackSliderHintPrefix = "滑动校准：",
+    feedbackHoldWhileOpenHint = "（合上卡片后移位）",
+    feedbackBtnReset = "↺ 恢复原判",
+    feedbackTierLabels = listOf("杂音", "低", "中", "高", "即时"),
+
     inboxPendingSingular = "%d 条消息待处理",
     inboxPendingPlural = "%d 条消息待处理",
     inboxVaultTitle = "📦 低优与广告收纳舱",
@@ -413,6 +434,16 @@ val EnStrings = AppStrings(
     inboxExpiredAuthTitle = "⏳ Expired Sign-in Verifications",
     inboxExpiredAuthBtnClear = "🧹 Clear Expired",
 
+    feedbackPromptLabel = "AI Score:",
+    feedbackBtnAccurate = "✓ Accurate",
+    feedbackBtnInaccurate = "Wrong?",
+    feedbackStatusAccurate = "✓ Marked accurate",
+    feedbackStatusCorrectedPrefix = "✓ Set to: ",
+    feedbackSliderHintPrefix = "Slide tier: ",
+    feedbackHoldWhileOpenHint = "(moves on close)",
+    feedbackBtnReset = "↺ Reset",
+    feedbackTierLabels = listOf("Noise", "Low", "Med", "High", "Instant"),
+
     inboxPendingSingular = "%d message to be processed",
     inboxPendingPlural = "%d messages to be processed",
     inboxVaultTitle = "📦 Low-Priority & Ads Vault",
@@ -540,6 +571,16 @@ val SvStrings = AppStrings(
     badgeInstantExpired = "Utgången",
     inboxExpiredAuthTitle = "⏳ Utgångna inloggningsverifieringar",
     inboxExpiredAuthBtnClear = "🧹 Rensa utgångna",
+
+    feedbackPromptLabel = "AI-poäng:",
+    feedbackBtnAccurate = "✓ Rätt",
+    feedbackBtnInaccurate = "Fel?",
+    feedbackStatusAccurate = "✓ Markerad rätt",
+    feedbackStatusCorrectedPrefix = "✓ Ändrad: ",
+    feedbackSliderHintPrefix = "Dra nivå: ",
+    feedbackHoldWhileOpenHint = "(flyttas vid stängning)",
+    feedbackBtnReset = "↺ Återställ",
+    feedbackTierLabels = listOf("Brus", "Låg", "Medel", "Hög", "Direkt"),
 
     inboxPendingSingular = "%d meddelande att behandla",
     inboxPendingPlural = "%d meddelanden att behandla",

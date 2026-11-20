@@ -2,6 +2,7 @@ package com.example.inboxzero.data.repository
 
 import android.content.Context
 import com.example.inboxzero.core.ai.config.InstantCardConstants
+import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -11,8 +12,10 @@ import com.example.inboxzero.data.local.messages.SenderInfo
 import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
 import com.example.inboxzero.data.local.rawlogs.RawLogDao
 import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.UserFeedbackState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -266,16 +269,19 @@ class MessageRepository(
 
                 val hasUnreadMention = unreadEntities.any { it.senderInfo.isMentioned }
                 val isUserPromoted = chronologicalEntities.any { it.interactionState.isUserPromoted }
+                val feedbackState = UserFeedbackState.fromCode(latestEntity.feedbackRecord.userFeedbackState)
+                val userTargetTier = FeedbackRatingTier.fromLevel(latestEntity.feedbackRecord.userTargetTier)
                 val isDegradedFallback = !isPendingGroup &&
                     !isInstantActive &&
                     (latestEntity.aiMetadata.aiProcessStatus == 3) &&
+                    (feedbackState != UserFeedbackState.CORRECTED) &&
                     !isUserPromoted
 
                 InboxSession(
                     sessionId = sessionId,
                     packageName = latestEntity.packageName,
                     appDisplayName = resolveAppDisplayName(latestEntity.packageName),
-                    appCategory = AppCategory.fromCode(latestEntity.appCategory),
+                    appCategory = AppCategory.fromCode(latestEntity.packageName.let { latestEntity.appCategory }),
                     latestPostTime = activeInstantEntity?.postTime ?: latestEntity.postTime,
                     messageType = latestEntity.senderInfo.messageType,
                     isMentioned = hasUnreadMention,
@@ -295,6 +301,8 @@ class MessageRepository(
                     unreadCount = unreadEntities.size,
                     isRead = isSessionRead,
                     isUserPromoted = isUserPromoted,
+                    feedbackState = feedbackState,
+                    userTargetTier = userTargetTier,
                     messages = chronologicalEntities.map { mapToModel(it) },
                     canInlineReply = (latestEntity.senderInfo.messageType != 3) && !isInstantActive,
                     smartReplies = effectiveSmartReplies
@@ -382,8 +390,52 @@ class MessageRepository(
         messageDao.markSessionRepliedAndArchived(sessionId)
     }
 
-    suspend fun promoteSessionPriority(sessionId: String, promotedScore: Int) {
-        messageDao.promoteSessionPriority(sessionId, promotedScore)
+    suspend fun confirmSessionFeedbackAccurate(sessionId: String) {
+        messageDao.confirmSessionAiAccurate(sessionId)
+    }
+
+    suspend fun submitSessionTierCorrection(
+        sessionId: String,
+        tier: FeedbackRatingTier
+    ) {
+        val isInstantTier = (tier == FeedbackRatingTier.INSTANT)
+        val now = System.currentTimeMillis()
+        // 展开态下若调为“即时”档，给一个宽裕的临时过期窗口防止调滑块时提前过期，收起卡片时再刷新为标准 30s
+        val expireAt = if (isInstantTier) {
+            now + InstantCardConstants.DEFAULT_TTL_MILLIS + 120_000L
+        } else {
+            null
+        }
+        val extractedCode = if (isInstantTier) {
+            messageDao.getRecentSessionMessages(sessionId, limit = 5)
+                .firstNotNullOfOrNull { msg ->
+                    InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
+                }
+        } else {
+            null
+        }
+
+        messageDao.applySessionTierCorrection(
+            sessionId = sessionId,
+            targetTier = tier.level,
+            targetScore = tier.canonicalScore,
+            isInstantTier = isInstantTier,
+            expireAt = expireAt,
+            extractedCode = extractedCode,
+            now = now
+        )
+    }
+
+    suspend fun resetSessionFeedback(sessionId: String) {
+        messageDao.resetSessionFeedback(sessionId)
+    }
+
+    suspend fun refreshSessionInstantCountdown(sessionId: String) {
+        val newExpireAt = System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
+        messageDao.refreshSessionInstantExpireAt(
+            sessionId = sessionId,
+            newExpireAt = newExpireAt
+        )
     }
 
     suspend fun markThreadAsRead(packageName: String, senderName: String, messageType: Int) {

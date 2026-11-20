@@ -14,7 +14,7 @@ import com.example.inboxzero.data.local.rawlogs.RawLogDao
         MessageEntity::class,
         NotificationRawLogEntity::class
     ],
-    version = 4, // 已升级至 v4：新增强时效金色即时卡片生命周期字段 (isTimeSensitive / expireAt / extractedCode / isExpiredDemoted)
+    version = 5, // 已升级至 v5：新增 UserFeedbackRecord 评分反馈与纠偏字段组 (userFeedbackState / userTargetTier / feedbackAt / aiInitialIsAuth)
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

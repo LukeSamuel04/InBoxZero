@@ -15,6 +15,7 @@ import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.messages.SenderInfo
+import com.example.inboxzero.data.local.messages.UserFeedbackRecord
 import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
@@ -358,6 +359,10 @@ private object DebugReplayCoordinator {
             else -> System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
         }
         val extractedCode = preset.optString("extractedCode", "").trim().ifEmpty { null }
+        val userFeedbackState = preset.optInt("userFeedbackState", 0)
+        val userTargetTier = if (preset.has("userTargetTier") && !preset.isNull("userTargetTier")) {
+            preset.optInt("userTargetTier")
+        } else null
 
         val entity = MessageEntity(
             dedupKey = dedupKey,
@@ -379,6 +384,7 @@ private object DebugReplayCoordinator {
                 aiProcessStatus = status,
                 urgencyScore = urgencyScore,
                 aiScore = aiScore,
+                aiInitialIsAuth = isTimeSensitive,
                 ruleScore = ruleScore,
                 poissonScore = poissonScore,
                 aiSummary = summary,
@@ -398,6 +404,11 @@ private object DebugReplayCoordinator {
                 archivedAt = if (isArchived) postTime + 45_000L else null,
                 isBaselineSnapshot = !app.userPreferenceSettings.isAiEngineEnabled.value,
                 thresholdSnapshot = app.userPreferenceSettings.getCurrentThresholdScore()
+            ),
+            feedbackRecord = UserFeedbackRecord(
+                userFeedbackState = userFeedbackState,
+                userTargetTier = userTargetTier,
+                feedbackAt = if (userFeedbackState != 0) postTime + 20_000L else null
             )
         )
 
