@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.room.withTransaction
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -347,6 +348,16 @@ private object DebugReplayCoordinator {
         val isArchived = preset.optBoolean("isArchived", false)
         val isReplied = preset.optBoolean("isReplied", false)
         val isUserPromoted = preset.optBoolean("isUserPromoted", false)
+        val isTimeSensitive = preset.optBoolean("isTimeSensitive", false)
+        val isExpiredDemoted = preset.optBoolean("isExpiredDemoted", false)
+        val ttlSeconds = preset.optLong("ttlSeconds", -1L)
+        val expireAt = when {
+            !isTimeSensitive -> null
+            isExpiredDemoted -> System.currentTimeMillis() - 60_000L
+            ttlSeconds > 0L -> System.currentTimeMillis() + ttlSeconds * 1000L
+            else -> System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
+        }
+        val extractedCode = preset.optString("extractedCode", "").trim().ifEmpty { null }
 
         val entity = MessageEntity(
             dedupKey = dedupKey,
@@ -371,7 +382,11 @@ private object DebugReplayCoordinator {
                 ruleScore = ruleScore,
                 poissonScore = poissonScore,
                 aiSummary = summary,
-                smartRepliesRaw = smartRepliesRaw
+                smartRepliesRaw = smartRepliesRaw,
+                isTimeSensitive = isTimeSensitive,
+                expireAt = expireAt,
+                extractedCode = extractedCode,
+                isExpiredDemoted = isExpiredDemoted
             ),
             interactionState = InteractionState(
                 isRead = isRead,

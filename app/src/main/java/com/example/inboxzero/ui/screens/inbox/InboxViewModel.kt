@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.repository.MessageRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -25,6 +27,8 @@ data class InboxUiState(
     val selectedCategoryTab: Int = 0,
     val pendingSessions: List<InboxSession> = emptyList(),
     val pendingMessageCount: Int = 0,
+    val activeGoldenSessions: List<InboxSession> = emptyList(),
+    val expiredGoldenSessions: List<InboxSession> = emptyList(),
     val focusSessions: List<InboxSession> = emptyList(),
     val foldedNoiseSessions: List<InboxSession> = emptyList()
 )
@@ -38,6 +42,11 @@ private data class FilterPrefsSnapshot(
 
 /**
  * 看板状态中枢 (Inbox ViewModel)
+ *
+ * 短效验证码金色队列与专属过期收纳规则：
+ * 1. 所有处于倒计时有效期内的短效验证会话 (`isInstantActive == true`) 绝对置顶于最顶端；
+ * 2. 金色队列内部：未读卡片按到达时间倒序排在最前（新来的在最顶上），已读（磨砂金）卡片沉在金色队列最下方；
+ * 3. 倒计时满 30s 到点瞬间，自动转入紧贴金卡正下方的独立轻量折叠条 (`expiredGoldenSessions`)，与底部的商业广告杂音舱彻底物理隔离。
  */
 class InboxViewModel(
     private val repository: MessageRepository,
@@ -45,6 +54,32 @@ class InboxViewModel(
 ) : ViewModel() {
 
     private val _selectedCategoryTab = MutableStateFlow(0)
+
+    init {
+        observeAndScheduleInstantCardExpirations()
+    }
+
+    private fun observeAndScheduleInstantCardExpirations() {
+        viewModelScope.launch {
+            repository.demoteExpiredTimeSensitiveMessages()
+
+            repository.getActiveInboxSnapshot().collectLatest { snapshot ->
+                val activeExpiring = snapshot.evaluatedSessions
+                    .filter { it.isInstantActive && it.expireAtMillis != null }
+
+                if (activeExpiring.isEmpty()) return@collectLatest
+
+                val now = System.currentTimeMillis()
+                val earliestExpireAt = activeExpiring.minOf { it.expireAtMillis!! }
+                val waitMs = (earliestExpireAt - now).coerceAtLeast(0L)
+
+                if (waitMs > 0L) {
+                    delay(waitMs + 30L)
+                }
+                repository.demoteExpiredTimeSensitiveMessages()
+            }
+        }
+    }
 
     private val filterPrefsFlow = combine(
         userPreferenceSettings.isAiEngineEnabled,
@@ -92,6 +127,8 @@ class InboxViewModel(
                 selectedCategoryTab = selectedTab,
                 pendingSessions = emptyList(),
                 pendingMessageCount = 0,
+                activeGoldenSessions = emptyList(),
+                expiredGoldenSessions = emptyList(),
                 focusSessions = chronoList,
                 foldedNoiseSessions = emptyList()
             )
@@ -101,20 +138,40 @@ class InboxViewModel(
                 .sortedByDescending { it.latestPostTime }
             val filteredPendingMsgCount = filteredPending.sumOf { it.messages.size }
 
-            val sortedEvaluated = snapshot.evaluatedSessions
-                .filterByTab()
+            val evaluatedFiltered = snapshot.evaluatedSessions.filterByTab()
+
+            // A. 活跃置顶金色队列：未读排前、已读磨砂沉在金卡队列底部；同态按到达时间倒序
+            val sortedActiveGolden = evaluatedFiltered
+                .filter { it.isInstantActive }
+                .sortedWith(
+                    compareBy<InboxSession> { it.isRead }
+                        .thenByDescending { it.latestPostTime }
+                        .thenBy { it.sessionId }
+                )
+
+            // B. 已过期的验证码专属队列（紧贴金卡下方独立折叠，绝不混入底部垃圾广告舱）
+            val sortedExpiredGolden = evaluatedFiltered
+                .filter { it.isInstantExpired }
+                .sortedWith(
+                    compareByDescending<InboxSession> { it.latestPostTime }
+                        .thenBy { it.sessionId }
+                )
+
+            // C. 常规已评估队列：严格按紧急度分数排序
+            val sortedNormal = evaluatedFiltered
+                .filter { !it.isInstantActive && !it.isInstantExpired }
                 .sortedWith(
                     compareByDescending<InboxSession> { it.urgencyScore }
                         .thenByDescending { it.latestPostTime }
                         .thenBy { it.sessionId }
                 )
 
-            val (focusList, noiseList) = if (prefs.isAutoFoldEnabled) {
-                val focus = sortedEvaluated.filter { it.urgencyScore >= prefs.thresholdScore }
-                val noise = sortedEvaluated.filter { it.urgencyScore < prefs.thresholdScore }
+            val (normalFocus, normalNoise) = if (prefs.isAutoFoldEnabled) {
+                val focus = sortedNormal.filter { it.urgencyScore >= prefs.thresholdScore }
+                val noise = sortedNormal.filter { it.urgencyScore < prefs.thresholdScore }
                 focus to noise
             } else {
-                sortedEvaluated to emptyList()
+                sortedNormal to emptyList()
             }
 
             InboxUiState(
@@ -126,8 +183,10 @@ class InboxViewModel(
                 selectedCategoryTab = selectedTab,
                 pendingSessions = filteredPending,
                 pendingMessageCount = filteredPendingMsgCount,
-                focusSessions = focusList,
-                foldedNoiseSessions = noiseList
+                activeGoldenSessions = sortedActiveGolden,
+                expiredGoldenSessions = sortedExpiredGolden,
+                focusSessions = normalFocus,
+                foldedNoiseSessions = normalNoise
             )
         }
     }.stateIn(
@@ -175,6 +234,14 @@ class InboxViewModel(
         viewModelScope.launch {
             val promotedScore = maxOf(uiState.value.thresholdScore + 15, 75)
             repository.promoteSessionPriority(sessionId, promotedScore)
+        }
+    }
+
+    fun clearAllExpiredGolden() {
+        val expiredIds = uiState.value.expiredGoldenSessions.map { it.sessionId }
+        if (expiredIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.archiveEvaluatedSessions(expiredIds)
         }
     }
 

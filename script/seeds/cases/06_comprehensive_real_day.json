@@ -1,0 +1,139 @@
+{
+  "name": "全景真实数字生活综合压测集 (18 条消息 / 12 个会话)",
+  "description": "横跨聊天/办公/社交/服务 4 大 Tab：检验 2 张真短效金卡（满 30s 进顶部专属过期条）、1 张常驻快递取件码卡片（带复制按钮不倒计时）、1 条假验证码吐槽、2 路高优紧急死线零误判、群聊接龙聚合与多源广告降噪",
+  "clearBefore": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
+      "messageType": 3,
+      "senderName": "招商银行",
+      "content": "【招商银行】验证码 619402，您正在提交科研经费报销授权，5分钟内有效，切勿泄露给他人。"
+    },
+    {
+      "delayMs": 250,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "好友阿杰",
+      "content": "服了，博士网申系统服务器太卡了，点了三次都收不到邮箱验证码，我晚上再填吧"
+    },
+    {
+      "delayMs": 300,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "导师 · 李教授",
+      "content": "你终期论文第三章的消融实验折线图我刚审完了"
+    },
+    {
+      "delayMs": 650,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "导师 · 李教授",
+      "content": "显著性 p 值标注漏了一列，今天下午 5 点前务必修正重发给我定稿！"
+    },
+    {
+      "delayMs": 250,
+      "packageName": "com.taobao.taobao",
+      "messageType": 3,
+      "senderName": "淘宝百亿补贴",
+      "content": "【限时疯抢】您浏览过的降噪耳机直降 200 元！叠券再享免息分期，戳此抢购 >> 退订回T"
+    },
+    {
+      "delayMs": 300,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末羽毛球约球群",
+      "senderName": "老张",
+      "content": "周六下午体育馆 3 号场我订好啦，来的接龙~"
+    },
+    {
+      "delayMs": 450,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末羽毛球约球群",
+      "senderName": "小美",
+      "content": "算我一个！我带两桶新球过来"
+    },
+    {
+      "delayMs": 450,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "周末羽毛球约球群",
+      "senderName": "阿强",
+      "content": "+1 哈哈哈哈打完顺便去吃烧烤"
+    },
+    {
+      "delayMs": 300,
+      "packageName": "com.alibaba.android.rimet",
+      "messageType": 2,
+      "groupName": "HCI 实验室运维群",
+      "senderName": "陈同学",
+      "content": "糟了，实验数据采集后台突然报 502 错误"
+    },
+    {
+      "delayMs": 450,
+      "packageName": "com.alibaba.android.rimet",
+      "messageType": 2,
+      "groupName": "HCI 实验室运维群",
+      "senderName": "赵师兄",
+      "isMentioned": true,
+      "content": "@你 推理节点的 Docker 容器好像显存溢出挂掉了，受试者连不上，快帮忙重启一下！"
+    },
+    {
+      "delayMs": 300,
+      "packageName": "com.google.android.apps.authenticator2",
+      "messageType": 3,
+      "senderName": "Google Authenticator",
+      "content": "检测到新设备 (Windows Chrome) 正在请求登录您的实验云主机，请确认是否为本人操作。"
+    },
+    {
+      "delayMs": 300,
+      "packageName": "com.sf.activity",
+      "messageType": 3,
+      "senderName": "顺丰速运 · 校园驿站",
+      "content": "【顺丰速运】您的生物传感器冷链包裹已到南区 2 号柜，请凭取件码 B1-4-2095 取出。"
+    },
+    {
+      "delayMs": 250,
+      "packageName": "com.instructure.candroid.canvas",
+      "messageType": 3,
+      "senderName": "HCI 课程助教",
+      "content": "各位同学好，下周三上午举行毕设中期答辩彩排，请于周五前在线确认汇报顺序。"
+    },
+    {
+      "delayMs": 250,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "我刚从图书馆出来准备顺路去趟超市"
+    },
+    {
+      "delayMs": 650,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "你要不要带盒冰牛奶或者无糖乌龙茶？不急，我半小时后才结账"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.xingin.xhs",
+      "messageType": 3,
+      "senderName": "极简桌面研究所",
+      "content": "极简桌面研究所 赞了你的笔记《莫兰迪色系如何降低通知焦虑》并收藏到了灵感库。"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.valvesoftware.android.steam.community",
+      "messageType": 3,
+      "senderName": "Steam 特惠",
+      "content": "Steam 周末发行商特卖现已开启，全场低至 2 折！"
+    },
+    {
+      "delayMs": 300,
+      "packageName": "com.valvesoftware.android.steam.community",
+      "messageType": 3,
+      "senderName": "Steam 特惠",
+      "content": "您愿望单中的《Dave the Diver》正在进行限时 30% 折扣特惠！"
+    }
+  ]
+}

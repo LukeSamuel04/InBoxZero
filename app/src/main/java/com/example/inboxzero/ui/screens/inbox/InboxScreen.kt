@@ -1,5 +1,9 @@
 package com.example.inboxzero.ui.screens.inbox
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -44,11 +48,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
+import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
 import com.example.inboxzero.ui.components.inbox.InboxStatusHeader
@@ -59,6 +66,7 @@ import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiGoldDeep
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiPurple
 import kotlinx.coroutines.delay
@@ -79,6 +87,7 @@ fun InboxScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
 
@@ -90,6 +99,7 @@ fun InboxScreen(
     var expandedCardKey by rememberSaveable { mutableStateOf<String?>(null) }
     var revealedArchiveCardKey by rememberSaveable { mutableStateOf<String?>(null) }
     var isPendingBoxExpanded by rememberSaveable { mutableStateOf(false) }
+    var isExpiredAuthExpanded by rememberSaveable { mutableStateOf(false) }
     var isNoiseVaultExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(isStatusExpanded, statusInteractionTick) {
@@ -103,6 +113,12 @@ fun InboxScreen(
     LaunchedEffect(uiState.pendingMessageCount) {
         if (uiState.pendingMessageCount == 0) {
             isPendingBoxExpanded = false
+        }
+    }
+
+    LaunchedEffect(uiState.expiredGoldenSessions.size) {
+        if (uiState.expiredGoldenSessions.isEmpty()) {
+            isExpiredAuthExpanded = false
         }
     }
 
@@ -132,6 +148,32 @@ fun InboxScreen(
         viewModel.sendInlineReply(sessionId, replyText)
         if (expandedCardKey == cardKey) expandedCardKey = null
         if (revealedArchiveCardKey == cardKey) revealedArchiveCardKey = null
+    }
+
+    fun handleCopyInstantCode(session: InboxSession, code: String) {
+        triggerHaptic()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("InboxZeroCode", code))
+        viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = false)
+        Toast.makeText(
+            context,
+            strings.inboxToastCodeCopied.replace("%s", code),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    fun handleOpenInstantSourceApp(session: InboxSession) {
+        triggerHaptic()
+        viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = false)
+        val latestKey = session.messages.lastOrNull()?.systemKey
+        val launched = NotificationIntentCache.launchSourceApp(
+            context = context,
+            packageName = session.packageName,
+            systemKey = latestKey
+        )
+        if (!launched) {
+            Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     Box(
@@ -321,9 +363,160 @@ fun InboxScreen(
                 }
 
                 // =============================================================
-                // 第四层：核心已评估会话卡片列表 (严格按分数排序，3D 未读 vs 磨砂已读原地切换)
+                // 第四层-A：活跃短效验证码流沙金置顶队列（30s 倒计时）
                 // =============================================================
-                if (uiState.focusSessions.isEmpty() && uiState.pendingMessageCount == 0) {
+                if (uiState.activeGoldenSessions.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        uiState.activeGoldenSessions.forEach { goldenSession ->
+                            val cardKey = "gold|${goldenSession.sessionId}"
+                            key(cardKey) {
+                                InboxSessionCard(
+                                    session = goldenSession,
+                                    threshold = uiState.thresholdScore,
+                                    isExpanded = (expandedCardKey == cardKey),
+                                    isArchiveRevealed = (revealedArchiveCardKey == cardKey),
+                                    onExpandToggle = {
+                                        expandedCardKey = if (expandedCardKey == cardKey) null else cardKey
+                                    },
+                                    onDoubleTapReadAndExpand = {
+                                        handleDoubleTapRead(
+                                            cardKey = cardKey,
+                                            sessionId = goldenSession.sessionId,
+                                            isFromPendingBox = false
+                                        )
+                                    },
+                                    onArchiveRevealChange = { revealed ->
+                                        if (revealed) {
+                                            triggerHaptic()
+                                            revealedArchiveCardKey = cardKey
+                                        } else if (revealedArchiveCardKey == cardKey) {
+                                            revealedArchiveCardKey = null
+                                        }
+                                    },
+                                    onSendInlineReply = { sessionId, replyText ->
+                                        handleSendInlineReply(cardKey, sessionId, replyText)
+                                    },
+                                    onArchiveConfirmed = { sessionId ->
+                                        handleArchiveSession(
+                                            cardKey = cardKey,
+                                            sessionId = sessionId,
+                                            isFromPendingBox = false
+                                        )
+                                    },
+                                    isBaselineMode = false,
+                                    onCopyInstantCode = { code ->
+                                        handleCopyInstantCode(goldenSession, code)
+                                    },
+                                    onOpenInstantApp = {
+                                        handleOpenInstantSourceApp(goldenSession)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // =============================================================
+                // 第四层-B：紧贴金卡正下方的专属“⏳ 已过期的验证码”轻量折叠条（平时隐形 0 占位，与底部广告舱物理隔离）
+                // =============================================================
+                AnimatedVisibility(
+                    visible = uiState.isAiEnabled && uiState.expiredGoldenSessions.isNotEmpty(),
+                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                    exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+                ) {
+                    CollapsibleContainer(
+                        summaryLeftText = strings.inboxExpiredAuthTitle,
+                        summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.expiredGoldenSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
+                        summarySubtitle = null,
+                        highlightColor = MorandiGoldDeep,
+                        isExpanded = isExpiredAuthExpanded,
+                        onExpandChange = { isExpiredAuthExpanded = it }
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MorandiGoldDeep.copy(alpha = 0.14f))
+                                        .border(0.8.dp, MorandiGoldDeep.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            triggerHaptic()
+                                            viewModel.clearAllExpiredGolden()
+                                            isExpiredAuthExpanded = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = strings.inboxExpiredAuthBtnClear,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            uiState.expiredGoldenSessions.forEach { expiredSession ->
+                                val cardKey = "expired_gold|${expiredSession.sessionId}"
+                                key(cardKey) {
+                                    InboxSessionCard(
+                                        session = expiredSession,
+                                        threshold = uiState.thresholdScore,
+                                        isExpanded = (expandedCardKey == cardKey),
+                                        isArchiveRevealed = (revealedArchiveCardKey == cardKey),
+                                        onExpandToggle = {
+                                            expandedCardKey = if (expandedCardKey == cardKey) null else cardKey
+                                        },
+                                        onDoubleTapReadAndExpand = {
+                                            handleDoubleTapRead(
+                                                cardKey = cardKey,
+                                                sessionId = expiredSession.sessionId,
+                                                isFromPendingBox = false
+                                            )
+                                        },
+                                        onArchiveRevealChange = { revealed ->
+                                            if (revealed) {
+                                                triggerHaptic()
+                                                revealedArchiveCardKey = cardKey
+                                            } else if (revealedArchiveCardKey == cardKey) {
+                                                revealedArchiveCardKey = null
+                                            }
+                                        },
+                                        onSendInlineReply = { sessionId, replyText ->
+                                            handleSendInlineReply(cardKey, sessionId, replyText)
+                                        },
+                                        onArchiveConfirmed = { sessionId ->
+                                            handleArchiveSession(
+                                                cardKey = cardKey,
+                                                sessionId = sessionId,
+                                                isFromPendingBox = false
+                                            )
+                                        },
+                                        onCopyInstantCode = { code ->
+                                            handleCopyInstantCode(expiredSession, code)
+                                        },
+                                        onOpenInstantApp = {
+                                            handleOpenInstantSourceApp(expiredSession)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =============================================================
+                // 第四层-C：常规核心已评估卡片列表 (严格按分数排序，快递取件码等长效待办常驻于此)
+                // =============================================================
+                if (uiState.activeGoldenSessions.isEmpty() &&
+                    uiState.focusSessions.isEmpty() &&
+                    uiState.pendingMessageCount == 0
+                ) {
                     SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -383,7 +576,13 @@ fun InboxScreen(
                                             isFromPendingBox = false
                                         )
                                     },
-                                    isBaselineMode = !uiState.isAiEnabled
+                                    isBaselineMode = !uiState.isAiEnabled,
+                                    onCopyInstantCode = { code ->
+                                        handleCopyInstantCode(session, code)
+                                    },
+                                    onOpenInstantApp = {
+                                        handleOpenInstantSourceApp(session)
+                                    }
                                 )
                             }
                         }

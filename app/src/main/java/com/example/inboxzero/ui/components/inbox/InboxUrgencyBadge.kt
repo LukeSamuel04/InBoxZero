@@ -28,12 +28,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
+import com.example.inboxzero.ui.theme.MorandiGold
+import com.example.inboxzero.ui.theme.MorandiGoldDeep
+import com.example.inboxzero.ui.theme.MorandiGoldHighlight
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiTeal
 
 /**
- * AI 紧急度角标 (支持 3D 清透高光未读态 vs 同色系磨砂雾面已读态)
+ * AI 紧急度与强时效倒计时角标
+ * - 常规卡片：支持 3D 清透高光未读态 vs 同色系磨砂雾面已读态；
+ * - 强时效金色卡片：动态展示 `⏳ 28s` 倒计时（已读态展示磨砂金 `✓ 28s`），过期降级后展示 `已过期`。
  */
 @Composable
 fun InboxUrgencyBadge(
@@ -41,10 +46,74 @@ fun InboxUrgencyBadge(
     score: Int,
     modifier: Modifier = Modifier,
     isRead: Boolean = false,
-    isDegradedFallback: Boolean = false
+    isDegradedFallback: Boolean = false,
+    isInstantActive: Boolean = false,
+    isInstantExpired: Boolean = false,
+    remainingSeconds: Int? = null
 ) {
     val strings = LocalAppStrings.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    if (isInstantActive && remainingSeconds != null) {
+        if (isRead) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = modifier
+                    .clip(CircleShape)
+                    .background(MorandiGold.copy(alpha = if (isDark) 0.24f else 0.28f))
+                    .border(0.9.dp, MorandiGoldDeep.copy(alpha = 0.48f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "✓ ${remainingSeconds}s",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
+                )
+            }
+        } else {
+            val goldRim = Brush.verticalGradient(
+                colors = listOf(
+                    MorandiGoldHighlight.copy(alpha = 0.90f),
+                    MorandiGold.copy(alpha = 0.55f)
+                )
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = modifier
+                    .clip(CircleShape)
+                    .background(MorandiGoldDeep)
+                    .border(0.9.dp, goldRim, CircleShape)
+                    .padding(horizontal = 8.5.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "⏳ ${remainingSeconds}s",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            }
+        }
+        return
+    }
+
+    if (isInstantExpired) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.11f))
+                .padding(horizontal = 7.5.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = strings.badgeInstantExpired,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+            )
+        }
+        return
+    }
 
     Crossfade(
         targetState = isAnalyzing,
@@ -81,7 +150,6 @@ fun InboxUrgencyBadge(
                 )
             }
         } else {
-            // 四级色彩对应：>=70 绯红，45..69 琥珀橙，20..44 鼠尾草绿，<20 浅冷灰
             val tierAccentColor = when {
                 score >= 70 -> MorandiRed
                 score >= 45 -> MorandiAmber
@@ -92,7 +160,6 @@ fun InboxUrgencyBadge(
             val scoreLabel = if (isDegradedFallback) "~$score" else score.toString()
 
             if (isRead) {
-                // 【已读态】：保留原重要度色相，呈现哑光磨砂胶囊 + 轻巧已读勾号
                 val frostedBg = if (score < 20) {
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.09f)
                 } else {
@@ -122,7 +189,6 @@ fun InboxUrgencyBadge(
                     )
                 }
             } else {
-                // 【未读态】：饱满实心色阶 + 顶部 3D 微高光描边
                 val bgColor = when {
                     score < 20 -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
                     score >= 70 -> tierAccentColor.copy(alpha = 0.94f)

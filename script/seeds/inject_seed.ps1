@@ -1,7 +1,9 @@
 param(
     [Parameter(Position = 0)]
     [string]$Case = "",
-    [switch]$Clear,
+    [Alias("NoClear")]
+    [switch]$Append,
+    [switch]$InstallApk,
     [string]$Model = "",
     [string]$Device = ""
 )
@@ -9,11 +11,12 @@ param(
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+
 function Resolve-AdbPath {
     $cmd = Get-Command "adb" -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
 
-    $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
     $localProps = Join-Path $repoRoot "local.properties"
     if (Test-Path $localProps) {
         $lines = Get-Content $localProps
@@ -52,6 +55,34 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# Optional APK reinstall or stale-APK warning check
+$localApk = Join-Path $repoRoot "app\build\outputs\apk\debug\app-debug.apk"
+if ($InstallApk) {
+    if (Test-Path $localApk) {
+        Write-Host ">>> Reinstalling latest local app-debug.apk onto emulator..." -ForegroundColor Magenta
+        & $adb @deviceArgs install -r -t $localApk | Out-Null
+        & $adb @deviceArgs shell am start -n "com.example.inboxzero/.MainActivity" | Out-Null
+        Start-Sleep -Milliseconds 1200
+    } else {
+        Write-Host "[WARN] app-debug.apk not found at $localApk; skipping -InstallApk." -ForegroundColor Yellow
+    }
+} elseif (Test-Path $localApk) {
+    try {
+        $apkWriteTime = (Get-Item $localApk).LastWriteTime
+        $pkgDump = & $adb @deviceArgs shell dumpsys package com.example.inboxzero
+        $matchLine = $pkgDump | Select-String "lastUpdateTime=(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})" | Select-Object -First 1
+        if ($matchLine) {
+            $installedTime = [datetime]::ParseExact($matchLine.Matches[0].Groups[1].Value, "yyyy-MM-dd HH:mm:ss", $null)
+            if (($apkWriteTime - $installedTime).TotalMinutes -gt 2) {
+                Write-Host "[WARN] Local app-debug.apk ($($apkWriteTime.ToString('MM-dd HH:mm'))) is newer than emulator base APK ($($installedTime.ToString('MM-dd HH:mm')))." -ForegroundColor Yellow
+                Write-Host "       If you changed Kotlin code recently, add '-InstallApk' or run Stop + Run in Android Studio." -ForegroundColor DarkYellow
+            }
+        }
+    } catch {
+        # Ignore locale/time parsing differences silently
+    }
+}
+
 # Ensure ADB reverse tunnel (emulator 127.0.0.1:11434 -> host Windows 127.0.0.1:11434 Ollama) is active
 & $adb @deviceArgs reverse tcp:11434 tcp:11434 | Out-Null
 
@@ -84,7 +115,7 @@ if ($Case -ne "") {
     Write-Host "==========================================================" -ForegroundColor Cyan
     Write-Host "   InboxZero Remote Seed & AI Test Injector (Emulator)    " -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host "  [0] Clear & Reset Database (reset_db.ps1)" -ForegroundColor Yellow
+    Write-Host "  [0] Clear & Reset Database Only (reset_db.ps1)" -ForegroundColor Yellow
 
     for ($i = 0; $i -lt $caseFiles.Count; $i++) {
         $f = $caseFiles[$i]
@@ -115,14 +146,22 @@ if ($Case -ne "") {
     }
 }
 
+# Step 1: Always invoke reset_db.ps1 first to clean dirty data & cancel timers unless -Append is specified
+if (-not $Append) {
+    Write-Host ">>> [Step 1/2] Calling reset_db.ps1 to clean dirty database & cancel pending timers..." -ForegroundColor Yellow
+    & (Join-Path $PSScriptRoot "reset_db.ps1") -Device $Device -Model $Model
+    Start-Sleep -Milliseconds 400
+} else {
+    Write-Host ">>> [Step 1/2] Append mode (-Append): keeping existing messages on screen." -ForegroundColor DarkYellow
+}
+
+# Step 2: Push selected test case payload and trigger replay
 $remoteDir = "/sdcard/Android/data/com.example.inboxzero/cache"
 $remoteFileName = "debug_seed_payload.json"
 $remoteFullPath = "$remoteDir/$remoteFileName"
 
-Write-Host ">>> Preparing remote cache directory on emulator..." -ForegroundColor DarkCyan
 & $adb @deviceArgs shell mkdir -p $remoteDir | Out-Null
-
-Write-Host ">>> Pushing test case [$($selectedFile.Name)]..." -ForegroundColor Cyan
+Write-Host ">>> [Step 2/2] Injecting test case [$($selectedFile.Name)]..." -ForegroundColor Cyan
 & $adb @deviceArgs push $selectedFile.FullName $remoteFullPath | Out-Null
 
 $broadcastArgs = @()
@@ -134,13 +173,10 @@ $broadcastArgs += @(
     "--es", "file_name", $remoteFileName
 )
 
-if ($Clear) {
-    $broadcastArgs += @("--ez", "clear_before", "true")
-}
-if ($Model -ne "") {
+if ($Append -and $Model -ne "") {
     $broadcastArgs += @("--es", "set_model", $Model)
 }
 
 $out = & $adb @broadcastArgs
 Write-Host $out -ForegroundColor DarkGray
-Write-Host "[OK] Injected [$($selectedFile.Name)] into InboxZero! Watch emulator screen & Logcat (InboxZero_AI_Benchmark)." -ForegroundColor Green
+Write-Host "[OK] Injected [$($selectedFile.Name)]! Watch emulator screen & Logcat (InboxZero_AI_Benchmark)." -ForegroundColor Green

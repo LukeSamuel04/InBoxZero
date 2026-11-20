@@ -23,6 +23,13 @@ class NotificationInterceptService : NotificationListenerService() {
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (sbn.isOngoing || (flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
+        // 缓存原通知点击跳转句柄，供金色即时卡片“打开验证应用”一键唤醒目标界面
+        NotificationIntentCache.record(
+            systemKey = sbn.key,
+            packageName = pkg,
+            contentIntent = sbn.notification.contentIntent
+        )
+
         // 3. 门卫将有效通知异步交由后台调度中心处理，零阻塞主线程
         NotificationProcessScheduler.processNotification(sbn)
     }

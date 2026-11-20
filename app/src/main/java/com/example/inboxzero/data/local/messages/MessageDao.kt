@@ -174,9 +174,31 @@ interface MessageDao {
     )
 
     /**
+     * 强时效金色卡片到期自动退火降级：
+     * 将已到达 [nowMillis] 截止时间的未归档强时效消息标记为 `isExpiredDemoted = 1`，并将综合分下调至噪音区间 [demotedScore]，
+     * 使其平滑退下置顶位并自动收折进底部杂音收纳舱。
+     */
+    @Query(
+        """
+        UPDATE messages 
+        SET isExpiredDemoted = 1,
+            urgencyScore = :demotedScore
+        WHERE isTimeSensitive = 1 
+          AND isExpiredDemoted = 0 
+          AND expireAt IS NOT NULL 
+          AND expireAt <= :nowMillis
+          AND isArchived = 0
+        """
+    )
+    suspend fun demoteExpiredTimeSensitiveMessages(
+        nowMillis: Long = System.currentTimeMillis(),
+        demotedScore: Int = 15
+    ): Int
+
+    /**
      * 会话级当前批次评分结果回填：
-     * 仅更新当前未读或仍在等待分析 (aiProcessStatus = 0 OR isRead = 0) 的消息，绝不篡改该会话更早期已读历史消息的原始得分；
-     * 若用户此前已手动提权 (isUserPromoted = 1)，防止异步晚到的低分结果将其重新拉回杂音舱。
+     * 仅更新当前未读或仍在等待分析 (aiProcessStatus = 0 OR isRead = 0) 的消息；
+     * 同时支持由大模型语义补抓识别到的无数字码登录确认请求，升格为强时效金色卡片。
      */
     @Query(
         """
@@ -187,7 +209,10 @@ interface MessageDao {
             ruleScore = COALESCE(:ruleScore, ruleScore),
             poissonScore = COALESCE(:poissonScore, poissonScore),
             urgencyScore = CASE WHEN isUserPromoted = 1 THEN MAX(COALESCE(urgencyScore, 0), :finalScore) ELSE :finalScore END,
-            smartRepliesRaw = :smartRepliesRaw
+            smartRepliesRaw = :smartRepliesRaw,
+            isTimeSensitive = CASE WHEN :isTimeSensitive = 1 THEN 1 ELSE isTimeSensitive END,
+            expireAt = COALESCE(expireAt, :expireAt),
+            extractedCode = COALESCE(extractedCode, :extractedCode)
         WHERE sessionId = :sessionId 
           AND isArchived = 0 
           AND (aiProcessStatus = 0 OR isRead = 0)
@@ -201,6 +226,9 @@ interface MessageDao {
         aiScore: Int? = finalScore,
         ruleScore: Int? = null,
         poissonScore: Int? = null,
-        smartRepliesRaw: String? = null
+        smartRepliesRaw: String? = null,
+        isTimeSensitive: Boolean = false,
+        expireAt: Long? = null,
+        extractedCode: String? = null
     )
 }

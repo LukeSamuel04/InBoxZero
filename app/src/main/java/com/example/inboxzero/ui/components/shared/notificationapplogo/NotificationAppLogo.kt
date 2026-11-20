@@ -25,11 +25,12 @@ import java.util.Locale
  * 2. AnalyticsScreen: 统计页平台排行与图例展示。
  */
 enum class AppLogoType {
-    CHAT_BUBBLE,   // 微信 / QQ / WhatsApp：双气泡剪影
-    WORK_WING,     // 钉钉 / 飞书 / Slack：闪电飞翼剪影
-    ACADEMIC_CAP,  // Canvas / 教务邮件：书院学士帽剪影
-    SOCIAL_SPARK,  // 小红书 / Instagram / TikTok：四角星芒剪影
-    SERVICE_BAG    // 京东 / 淘宝 / Steam / 系统服务：手提购物袋剪影
+    CHAT_BUBBLE,     // 微信 / QQ / WhatsApp：双气泡剪影
+    WORK_WING,       // 钉钉 / 飞书 / Slack：闪电飞翼剪影
+    ACADEMIC_CAP,    // Canvas / 教务邮件：书院学士帽剪影
+    SOCIAL_SPARK,    // 小红书 / Instagram / TikTok：四角星芒剪影
+    SECURITY_SHIELD, // 验证码 / Authenticator / 银行安全：极简盾牌剪影
+    SERVICE_BAG      // 京东 / 淘宝 / 系统服务：手提购物袋剪影
 }
 
 @Composable
@@ -37,9 +38,12 @@ fun NotificationAppLogo(
     packageName: String,
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
-    size: Dp = 22.dp
+    size: Dp = 22.dp,
+    forceSecurityShield: Boolean = false
 ) {
-    val logoType = remember(packageName) { resolveAppLogoType(packageName) }
+    val logoType = remember(packageName, forceSecurityShield) {
+        if (forceSecurityShield) AppLogoType.SECURITY_SHIELD else resolveAppLogoType(packageName)
+    }
 
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
@@ -117,7 +121,21 @@ fun NotificationAppLogo(
                 drawPath(path = sparkPath, color = tint)
             }
 
-            // 5. 生活服务与电商类 (圆角购物袋剪影)
+            // 5. 安全验证与银行类 (极简圣盾剪影)
+            AppLogoType.SECURITY_SHIELD -> {
+                val shieldPath = Path().apply {
+                    moveTo(w * 0.50f, h * 0.10f)
+                    lineTo(w * 0.84f, h * 0.24f)
+                    lineTo(w * 0.84f, h * 0.50f)
+                    quadraticTo(w * 0.84f, h * 0.78f, w * 0.50f, h * 0.92f)
+                    quadraticTo(w * 0.16f, h * 0.78f, w * 0.16f, h * 0.50f)
+                    lineTo(w * 0.16f, h * 0.24f)
+                    close()
+                }
+                drawPath(path = shieldPath, color = tint.copy(alpha = 0.94f))
+            }
+
+            // 6. 生活服务与电商类 (圆角购物袋剪影)
             AppLogoType.SERVICE_BAG -> {
                 // 袋身
                 drawRoundRect(
@@ -144,7 +162,10 @@ fun NotificationAppLogo(
 private fun resolveAppLogoType(packageName: String): AppLogoType {
     val pkg = packageName.lowercase(Locale.ROOT)
     return when {
-        pkg.contains("mm") || pkg.contains("wechat") || pkg.contains("qq") ||
+        pkg.contains("authenticator") || pkg.contains("cmbchina") || pkg.contains("bank") ||
+                pkg.contains("alipay") -> AppLogoType.SECURITY_SHIELD
+
+        pkg.contains("tencent.mm") || pkg.contains("wechat") || pkg.contains("qq") ||
                 pkg.contains("whatsapp") || pkg.contains("telegram") -> AppLogoType.CHAT_BUBBLE
 
         pkg.contains("canvas") || pkg.contains("outlook") || pkg.contains("mail") ||

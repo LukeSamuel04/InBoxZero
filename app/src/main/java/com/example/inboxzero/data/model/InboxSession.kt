@@ -2,10 +2,6 @@ package com.example.inboxzero.data.model
 
 /**
  * 看板聚合会话标准实体 (Inbox Session Entity)
- *
- * 严格遵循单一职责原则 (SRP)：
- * 1. 仅作为承载客观会话数据的纯容器 (Pure Data Carrier)，不包含任何 UI 渲染颜色依赖。
- * 2. 所有字段均对应底层数据库 [InboxMessage] 聚合结果与多引擎评分结果，不随前端 UI 样式重构而变动。
  */
 data class InboxSession(
     // 1. 基础客观来源信息
@@ -15,21 +11,28 @@ data class InboxSession(
     val appCategory: AppCategory = AppCategory.fromPackageName(packageName),
     val latestPostTime: Long,
 
-    // 2. 发送者与群组信息 (对齐 InboxMessage)
+    // 2. 发送者与群组信息
     val messageType: Int = 1,         // 1 = 单聊, 2 = 群聊, 3 = 系统/服务通知
-    val isMentioned: Boolean = false, // 未读消息中是否有 @我
+    val isMentioned: Boolean = false,
     val groupName: String? = null,
     val senderName: String = "",
     val senderId: String? = null,
 
     // 3. AI 与混合引擎计算结果 (对应数据库 AiMetadata)
     val isAnalyzing: Boolean = false,
-    val isDegradedFallback: Boolean = false, // true 表示因断网/模型不可达走了本地启发式兜底 (status == 3)
-    val urgencyScore: Int = 0,        // 最终综合生效总分 (UI 唯一读取口径)
-    val aiScore: Int? = null,         // 纯 LLM 原始语义评分
+    val isDegradedFallback: Boolean = false,
+    val urgencyScore: Int = 0,
+    val aiScore: Int? = null,
     val aiSummary: String? = null,
 
-    // 4. 聚合消息列表与基础交互状态 (对应数据库 InteractionState)
+    // 4. 强时效金色即时卡片专属属性 (验证码 / 登录确认 / 动态口令)
+    val isTimeSensitive: Boolean = false,
+    val isInstantActive: Boolean = false,  // true = 处于 30s 倒计时置顶期 (莫兰迪金色卡片)
+    val isInstantExpired: Boolean = false, // true = 倒计时已归零并自动退火降级进杂音折叠栏
+    val expireAtMillis: Long? = null,
+    val extractedCode: String? = null,
+
+    // 5. 聚合消息列表与基础交互状态
     val unreadCount: Int = 1,
     val isRead: Boolean = false,
     val isUserPromoted: Boolean = false,

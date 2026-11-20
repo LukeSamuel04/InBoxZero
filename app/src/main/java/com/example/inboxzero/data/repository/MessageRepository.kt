@@ -1,6 +1,7 @@
 package com.example.inboxzero.data.repository
 
 import android.content.Context
+import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -113,7 +114,10 @@ class MessageRepository(
         aiScore: Int? = score,
         ruleScore: Int? = null,
         poissonScore: Int? = null,
-        smartReplies: List<String> = emptyList()
+        smartReplies: List<String> = emptyList(),
+        isTimeSensitive: Boolean = false,
+        expireAt: Long? = null,
+        extractedCode: String? = null
     ) {
         val serializedReplies = smartReplies
             .map { it.trim() }
@@ -129,7 +133,19 @@ class MessageRepository(
             aiScore = aiScore,
             ruleScore = ruleScore,
             poissonScore = poissonScore,
-            smartRepliesRaw = serializedReplies
+            smartRepliesRaw = serializedReplies,
+            isTimeSensitive = isTimeSensitive,
+            expireAt = expireAt,
+            extractedCode = extractedCode
+        )
+    }
+
+    suspend fun demoteExpiredTimeSensitiveMessages(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        return messageDao.demoteExpiredTimeSensitiveMessages(
+            nowMillis = nowMillis,
+            demotedScore = InstantCardConstants.EXPIRED_DEMOTED_SCORE
         )
     }
 
@@ -189,6 +205,7 @@ class MessageRepository(
         entities: List<MessageEntity>,
         isPendingGroup: Boolean
     ): List<InboxSession> {
+        val nowMillis = System.currentTimeMillis()
         return entities
             .groupBy { it.sessionId }
             .map { (sessionId, sessionEntitiesDesc) ->
@@ -197,10 +214,27 @@ class MessageRepository(
                 val unreadEntities = chronologicalEntities.filter { !it.interactionState.isRead }
                 val isSessionRead = unreadEntities.isEmpty()
 
-                val effectiveScore = chronologicalEntities
-                    .lastOrNull { it.aiMetadata.urgencyScore != null }
-                    ?.aiMetadata
-                    ?.urgencyScore ?: 50
+                val activeInstantEntity = if (isPendingGroup) {
+                    null
+                } else {
+                    chronologicalEntities.lastOrNull { entity ->
+                        entity.aiMetadata.isTimeSensitive &&
+                            !entity.aiMetadata.isExpiredDemoted &&
+                            (entity.aiMetadata.expireAt != null && entity.aiMetadata.expireAt > nowMillis)
+                    }
+                }
+                val isInstantActive = (activeInstantEntity != null)
+                val latestIsTimeSensitive = latestEntity.aiMetadata.isTimeSensitive
+                val isInstantExpired = !isInstantActive && latestIsTimeSensitive
+
+                val effectiveScore = if (isInstantActive) {
+                    100
+                } else {
+                    chronologicalEntities
+                        .lastOrNull { it.aiMetadata.urgencyScore != null }
+                        ?.aiMetadata
+                        ?.urgencyScore ?: 50
+                }
 
                 val effectiveAiScore = chronologicalEntities
                     .lastOrNull { it.aiMetadata.aiScore != null }
@@ -225,9 +259,15 @@ class MessageRepository(
                         ?: emptyList()
                 }
 
+                val effectiveExtractedCode = activeInstantEntity?.aiMetadata?.extractedCode
+                    ?: chronologicalEntities.lastOrNull { !it.aiMetadata.extractedCode.isNullOrBlank() }
+                        ?.aiMetadata
+                        ?.extractedCode
+
                 val hasUnreadMention = unreadEntities.any { it.senderInfo.isMentioned }
                 val isUserPromoted = chronologicalEntities.any { it.interactionState.isUserPromoted }
                 val isDegradedFallback = !isPendingGroup &&
+                    !isInstantActive &&
                     (latestEntity.aiMetadata.aiProcessStatus == 3) &&
                     !isUserPromoted
 
@@ -236,7 +276,7 @@ class MessageRepository(
                     packageName = latestEntity.packageName,
                     appDisplayName = resolveAppDisplayName(latestEntity.packageName),
                     appCategory = AppCategory.fromCode(latestEntity.appCategory),
-                    latestPostTime = latestEntity.postTime,
+                    latestPostTime = activeInstantEntity?.postTime ?: latestEntity.postTime,
                     messageType = latestEntity.senderInfo.messageType,
                     isMentioned = hasUnreadMention,
                     groupName = latestEntity.senderInfo.groupName,
@@ -247,11 +287,16 @@ class MessageRepository(
                     urgencyScore = effectiveScore,
                     aiScore = effectiveAiScore,
                     aiSummary = effectiveSummary,
+                    isTimeSensitive = latestIsTimeSensitive,
+                    isInstantActive = isInstantActive,
+                    isInstantExpired = isInstantExpired,
+                    expireAtMillis = activeInstantEntity?.aiMetadata?.expireAt,
+                    extractedCode = effectiveExtractedCode,
                     unreadCount = unreadEntities.size,
                     isRead = isSessionRead,
                     isUserPromoted = isUserPromoted,
                     messages = chronologicalEntities.map { mapToModel(it) },
-                    canInlineReply = (latestEntity.senderInfo.messageType != 3),
+                    canInlineReply = (latestEntity.senderInfo.messageType != 3) && !isInstantActive,
                     smartReplies = effectiveSmartReplies
                 )
             }
@@ -422,6 +467,9 @@ class MessageRepository(
             pkg.contains("jingdong") || pkg.contains(".jd.") -> "京东"
             pkg.contains("taobao") -> "淘宝"
             pkg.contains("sf.activity") -> "顺丰速运"
+            pkg.contains("cmbchina") -> "招商银行"
+            pkg.contains("authenticator") -> "Authenticator"
+            pkg.contains("github") -> "GitHub"
             pkg.contains("android") -> "系统"
             else -> packageName.substringAfterLast('.').replaceFirstChar { it.uppercase() }
         }
@@ -439,7 +487,12 @@ class MessageRepository(
         val isAiEnabled = userPreferenceSettings?.isAiEngineEnabled?.value ?: true
         val isBaselineSnapshot = !isAiEnabled
         val thresholdSnapshot = userPreferenceSettings?.getCurrentThresholdScore() ?: 40
-        val initialAiStatus = if (isBaselineSnapshot) 2 else 0
+
+        // 实验组模式下 100% 通知统一置为待分析 (status = 0)，交由 AI 大模型做最终语义与时效性裁决；
+        // 系统/服务推送 (messageType == 3) 与携带疑似强时效信号的消息将在 AiAnalysisCoordinator 中享受 0ms 免防抖快车道。
+        val aiMetadata = AiMetadata(
+            aiProcessStatus = if (isBaselineSnapshot) 2 else 0
+        )
 
         return MessageEntity(
             dedupKey = dedupKey,
@@ -458,9 +511,7 @@ class MessageRepository(
                 senderName = model.senderName,
                 senderId = model.senderId
             ),
-            aiMetadata = AiMetadata(
-                aiProcessStatus = initialAiStatus
-            ),
+            aiMetadata = aiMetadata,
             interactionState = InteractionState(
                 isBaselineSnapshot = isBaselineSnapshot,
                 thresholdSnapshot = thresholdSnapshot
