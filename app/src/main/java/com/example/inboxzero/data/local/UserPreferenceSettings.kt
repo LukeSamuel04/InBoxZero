@@ -79,6 +79,7 @@ class UserPreferenceSettings(context: Context) {
             add(BuildConfig.AI_DEFAULT_MODEL.trim())
         }
         addAll(fromCandidates)
+        add("qwen3.6:35b-a3b")
         add("llama3.1:latest")
         add("qwen3.5:2b")
     }.distinct()

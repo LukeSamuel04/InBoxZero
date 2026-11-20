@@ -27,15 +27,15 @@ object InstantCardConstants {
 
 /**
  * 大模型网络端点快照配置
- * - [connectTimeoutMs]: 缩短至 2500ms，本机或正常网络握手毫秒级完成；一旦服务未启动可快速感知，不再白等 20 秒；
- * - [readTimeoutMs]: 保持 60000ms，宽裕兼容本地显卡首次将 4.9GB 模型加载进显存的冷启动耗时。
+ * - [connectTimeoutMs]: 2500ms，快速感知端口未开或断网；
+ * - [readTimeoutMs]: 提升至 120000ms (120秒)，宽裕兼容 22GB 级 35B MoE 模型首次从磁盘冷启动装载进显存+内存的耗时 (实测约 55~60s)。
  */
 data class AiEndpointConfig(
     val baseUrl: String,
     val apiKey: String,
     val modelName: String,
     val connectTimeoutMs: Int = 2_500,
-    val readTimeoutMs: Int = 60_000
+    val readTimeoutMs: Int = 120_000
 ) {
     val isLocalOrLanEndpoint: Boolean
         get() {

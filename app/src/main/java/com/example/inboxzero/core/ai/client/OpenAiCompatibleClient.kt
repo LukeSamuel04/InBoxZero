@@ -68,21 +68,21 @@ class OpenAiCompatibleClient {
             modelName = endpoint.modelName
         )
 
-        // 优先启用 json_object 强制语法树锁（确保 Ollama 8B/2B 小模型 100% 输出合法 JSON）；
-        // 若遇到极少数不支持 response_format 字段的旧服务端返回 400，则自动无缝降级重试一次。
+        // 优先启用 json_object 语法锁与混合推理模型 (Qwen3/3.5/3.6) 的 reasoning_effort="none" 直出模式；
+        // 若遇到不支持扩展字段的旧服务端返回 400，则自动剥离扩展字段无缝重试一次。
         val rawResponseText = executeChatCompletionHttp(
             endpoint = endpoint,
             systemPrompt = systemPrompt,
             userPrompt = userPrompt,
-            enforceJsonObjectMode = true
+            enforceExtendedParams = true
         ).recoverCatching { firstError ->
             if (firstError is HttpStatusException && firstError.statusCode == 400) {
-                Log.w(TAG, "端点返回 HTTP 400，自动移除 response_format 重试: ${firstError.message}")
+                Log.w(TAG, "端点返回 HTTP 400，自动移除扩展字段重试: ${firstError.message}")
                 executeChatCompletionHttp(
                     endpoint = endpoint,
                     systemPrompt = systemPrompt,
                     userPrompt = userPrompt,
-                    enforceJsonObjectMode = false
+                    enforceExtendedParams = false
                 ).getOrThrow()
             } else {
                 throw firstError
@@ -116,7 +116,7 @@ class OpenAiCompatibleClient {
         endpoint: AiEndpointConfig,
         systemPrompt: String,
         userPrompt: String,
-        enforceJsonObjectMode: Boolean
+        enforceExtendedParams: Boolean
     ): Result<String> = runCatching {
         val fullUrl = "${endpoint.baseUrl.trimEnd('/')}/chat/completions"
         val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
@@ -136,10 +136,14 @@ class OpenAiCompatibleClient {
             val payload = JSONObject().apply {
                 put("model", endpoint.modelName)
                 put("temperature", 0.15)
-                put("max_tokens", 1024)
+                put("max_tokens", 512)
                 put("stream", false)
-                if (enforceJsonObjectMode) {
+                if (enforceExtendedParams) {
                     put("response_format", JSONObject().put("type", "json_object"))
+                    if (isHybridThinkingModel(endpoint.modelName)) {
+                        // 关闭 Qwen 3.5 / 3.6 MoE 默认开启的深度长思考链，使耗时从 15s+ 降至 ~1.2s 直吐纯净 JSON
+                        put("reasoning_effort", "none")
+                    }
                 }
                 val messagesArray = JSONArray()
                     .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -378,7 +382,13 @@ class OpenAiCompatibleClient {
 
     private fun isQwen3Family(modelName: String): Boolean {
         val lower = modelName.lowercase(Locale.ROOT)
-        return lower.contains("qwen3")
+        // 仅初代 qwen3 使用文本后缀 /no_think；qwen3.5 / qwen3.6 已升级为协议层 reasoning_effort="none"
+        return lower.contains("qwen3") && !lower.contains("qwen3.5") && !lower.contains("qwen3.6")
+    }
+
+    private fun isHybridThinkingModel(modelName: String): Boolean {
+        val lower = modelName.lowercase(Locale.ROOT)
+        return lower.contains("qwen3") || lower.contains("qwq")
     }
 
     private class HttpStatusException(
