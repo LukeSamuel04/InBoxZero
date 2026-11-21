@@ -81,7 +81,6 @@ class UserPreferenceSettings(context: Context) {
         addAll(fromCandidates)
         add("qwen3.6:35b-a3b")
         add("llama3.1:latest")
-        add("qwen3.5:2b")
     }.distinct()
 
     private val _selectedAiModel = MutableStateFlow(loadSelectedAiModel())
