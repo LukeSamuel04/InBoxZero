@@ -18,8 +18,8 @@ fun String.escapeForBuildConfig(): String =
 
 val aiBaseUrl = localProps.getProperty("AI_BASE_URL", "http://127.0.0.1:11434/v1").trim()
 val aiApiKey = localProps.getProperty("AI_API_KEY", "ollama").trim()
-val aiDefaultModel = localProps.getProperty("AI_DEFAULT_MODEL", "llama3.1:latest").trim()
-val aiModelCandidates = localProps.getProperty("AI_MODEL_CANDIDATES", "llama3.1:latest,qwen3.5:2b").trim()
+val aiDefaultModel = localProps.getProperty("AI_DEFAULT_MODEL", "qwen3.6:35b-a3b").trim()
+val aiModelCandidates = localProps.getProperty("AI_MODEL_CANDIDATES", "qwen3.6:35b-a3b,llama3.1:latest").trim()
 
 android {
     namespace = "com.example.inboxzero"

@@ -1,0 +1,531 @@
+package com.example.inboxzero.ui.components.settings
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.inboxzero.core.ai.config.OfflineFallbackMode
+import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
+import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
+import com.example.inboxzero.ui.screens.settings.LocalTunnelScanState
+import com.example.inboxzero.ui.theme.LocalAppStrings
+import com.example.inboxzero.ui.theme.MorandiAmber
+import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiTeal
+
+private data class CloudProviderPreset(
+    val defaultUrl: String,
+    val candidateModels: List<String>
+)
+
+private val CLOUD_PROVIDER_PRESETS = listOf(
+    CloudProviderPreset(
+        defaultUrl = "https://api.deepseek.com/v1",
+        candidateModels = listOf("deepseek-chat", "deepseek-reasoner")
+    ),
+    CloudProviderPreset(
+        defaultUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        candidateModels = listOf("qwen-plus", "qwen-max", "qwen-turbo")
+    ),
+    CloudProviderPreset(
+        defaultUrl = "https://api.siliconflow.cn/v1",
+        candidateModels = listOf("Qwen/Qwen3-30B-A3B", "deepseek-ai/DeepSeek-V3")
+    ),
+    CloudProviderPreset(
+        defaultUrl = "https://api.openai.com/v1",
+        candidateModels = listOf("gpt-4o-mini", "gpt-4o")
+    ),
+    CloudProviderPreset(
+        defaultUrl = "",
+        candidateModels = emptyList()
+    )
+)
+
+/**
+ * AI 推理引擎与连接端点配置工作台组件 (AI Model & Endpoint Panel)
+ *
+ * 本机隧道模式防 OOM 设计：
+ * - 本机模式完全移除可能触发大模型权重预加载的“测试连接”按钮，仅通过零显存开销的 `[↻ 刷新检测]` 读取可用模型目录并验证隧道状态；
+ * - 切换模型时自动通过 ViewModel 触发前序模型 `keep_alive = 0` 显存释放。
+ */
+@Composable
+fun AiModelEndpointPanel(
+    isAiEngineEnabled: Boolean,
+    onAiEngineEnabledChange: (Boolean) -> Unit,
+    selectedEndpointMode: Int,
+    onEndpointModeChange: (Int) -> Unit,
+    localScanState: LocalTunnelScanState,
+    isEmulatorEnvironment: Boolean,
+    activeLocalBaseUrl: String,
+    localAvailableModels: List<String>,
+    selectedLocalModel: String,
+    onRefreshLocalModels: () -> Unit,
+    onLocalModelSelected: (String) -> Unit,
+    offlineFallbackMode: OfflineFallbackMode,
+    onOfflineFallbackModeChange: (OfflineFallbackMode) -> Unit,
+    onActivePreviewModelChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+
+    // 局域网与线上云端 UI 预览状态（留待下一阶段专门分支接入对应网络逻辑）
+    var lanUrlDraft by rememberSaveable { mutableStateOf("http://192.168.1.100:11434/v1") }
+    var selectedLanModel by rememberSaveable { mutableStateOf(selectedLocalModel) }
+
+    var cloudProviderIndex by rememberSaveable { mutableIntStateOf(0) }
+    var cloudUrlDraft by rememberSaveable { mutableStateOf(CLOUD_PROVIDER_PRESETS[0].defaultUrl) }
+    var cloudApiKeyDraft by rememberSaveable { mutableStateOf("") }
+    var cloudModelDraft by rememberSaveable {
+        mutableStateOf(CLOUD_PROVIDER_PRESETS[0].candidateModels.first())
+    }
+
+    var hasClickedRemoteTestPreview by rememberSaveable { mutableStateOf(false) }
+
+    val currentPreviewModel = when (selectedEndpointMode) {
+        0 -> selectedLocalModel
+        1 -> selectedLanModel
+        else -> cloudModelDraft.ifBlank { "cloud-model" }
+    }
+    LaunchedEffect(currentPreviewModel) {
+        onActivePreviewModelChange(currentPreviewModel)
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // 1. AI 引擎总闸开关
+        SettingSwitchItem(
+            title = strings.itemAiEngine,
+            subtitle = if (isAiEngineEnabled) strings.itemAiEngineSubOn else strings.itemAiEngineSubOff,
+            isChecked = isAiEngineEnabled,
+            onCheckedChange = onAiEngineEnabledChange,
+            usePrimarySwitch = true,
+            thumbIcon = Icons.Filled.AutoAwesome
+        )
+
+        // 2. 开启状态下平滑展开连接端点工作台
+        AnimatedVisibility(
+            visible = isAiEngineEnabled,
+            enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+            exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingItemDivider()
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 2A. 端点模式切换胶囊 (本机隧道 / 局域网 / 线上 API)
+                SettingFieldHeader(label = strings.aiEndpointModeLabel)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                SegmentedPillRow(
+                    options = strings.aiEndpointModeTabs,
+                    selectedIndex = selectedEndpointMode,
+                    onOptionSelected = { newMode ->
+                        onEndpointModeChange(newMode)
+                        hasClickedRemoteTestPreview = false
+                        if (newMode == 0) {
+                            onRefreshLocalModels()
+                        }
+                    },
+                    optionColors = listOf(MorandiGreen, MorandiTeal, MorandiBlue)
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 2B. 内嵌式端点参数子卡片
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
+                        .border(
+                            width = 0.8.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.13f),
+                            shape = RoundedCornerShape(11.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = selectedEndpointMode,
+                        transitionSpec = {
+                            fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
+                        },
+                        label = "EndpointModeFields"
+                    ) { mode ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            when (mode) {
+                                // --- 模式 0：严格一机一通道（模拟器只走 10.0.2.2 直连，真机只走 127.0.0.1 USB 映射）---
+                                0 -> {
+                                    val isScanning = (localScanState == LocalTunnelScanState.SCANNING)
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(
+                                            label = strings.aiLocalTunnelLabel,
+                                            trailingAction = {
+                                                EndpointTagBadge(
+                                                    text = if (isEmulatorEnvironment) {
+                                                        strings.aiLocalEmulatorBadge
+                                                    } else {
+                                                        strings.aiLocalTunnelBadge
+                                                    },
+                                                    accentColor = MorandiGreen
+                                                )
+                                            }
+                                        )
+                                        SettingInputField(
+                                            value = activeLocalBaseUrl,
+                                            onValueChange = {},
+                                            readOnly = true
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(
+                                            label = strings.itemAiModel,
+                                            trailingAction = {
+                                                MiniActionChip(
+                                                    text = if (isScanning) {
+                                                        strings.aiBtnRefreshingModels
+                                                    } else {
+                                                        strings.aiBtnRefreshModels
+                                                    },
+                                                    accentColor = MorandiBlue,
+                                                    enabled = !isScanning,
+                                                    onClick = onRefreshLocalModels
+                                                )
+                                            }
+                                        )
+                                        SettingSelectBox(
+                                            options = localAvailableModels,
+                                            selectedOption = if (localAvailableModels.isEmpty()) {
+                                                strings.aiLocalEmptyDropdownHint
+                                            } else {
+                                                selectedLocalModel
+                                            },
+                                            onOptionSelected = onLocalModelSelected
+                                        )
+                                    }
+
+                                    // 零显存开销的本机隧道实时状态提示行
+                                    val (statusText, statusColor) = when {
+                                        localScanState == LocalTunnelScanState.SCANNING -> {
+                                            strings.aiLocalStatusScanning to MaterialTheme.colorScheme.primary
+                                        }
+                                        localScanState == LocalTunnelScanState.CONNECTED && localAvailableModels.isNotEmpty() -> {
+                                            strings.aiLocalStatusConnected.replace(
+                                                "%d",
+                                                localAvailableModels.size.toString()
+                                            ) to MorandiGreen
+                                        }
+                                        localScanState == LocalTunnelScanState.CONNECTED -> {
+                                            strings.aiLocalStatusEmpty to MorandiAmber
+                                        }
+                                        localScanState == LocalTunnelScanState.DISCONNECTED -> {
+                                            val disconnectedMsg = if (isEmulatorEnvironment) {
+                                                strings.aiLocalStatusDisconnectedEmulator
+                                            } else {
+                                                strings.aiLocalStatusDisconnectedUsb
+                                            }
+                                            disconnectedMsg to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                        }
+                                        else -> {
+                                            strings.aiLocalStatusScanning to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                        }
+                                    }
+
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                                        fontWeight = FontWeight.Medium,
+                                        color = statusColor,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+
+                                // --- 模式 1：局域网算力主机（保留测试连接按钮供局域网分支接入）---
+                                1 -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(label = strings.aiLanUrlLabel)
+                                        SettingInputField(
+                                            value = lanUrlDraft,
+                                            onValueChange = { lanUrlDraft = it },
+                                            placeholder = strings.aiLanUrlPlaceholder
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(
+                                            label = strings.itemAiModel,
+                                            trailingAction = {
+                                                MiniActionChip(
+                                                    text = strings.aiBtnRefreshModels,
+                                                    accentColor = MorandiTeal,
+                                                    onClick = {
+                                                        Toast.makeText(
+                                                            context,
+                                                            strings.aiConnectionStatusUiPreview,
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                )
+                                            }
+                                        )
+                                        SettingSelectBox(
+                                            options = localAvailableModels,
+                                            selectedOption = selectedLanModel,
+                                            onOptionSelected = { selectedLanModel = it }
+                                        )
+                                    }
+
+                                    RemoteTestConnectionRow(
+                                        hasClickedPreview = hasClickedRemoteTestPreview,
+                                        onTestClick = { hasClickedRemoteTestPreview = true }
+                                    )
+                                }
+
+                                // --- 模式 2：线上云端兼容 API（保留测试连接按钮验证密钥与配额）---
+                                else -> {
+                                    val providerNames = strings.aiCloudProviders
+                                    val safeProviderIdx = cloudProviderIndex.coerceIn(0, providerNames.lastIndex)
+                                    val preset = CLOUD_PROVIDER_PRESETS.getOrElse(safeProviderIdx) {
+                                        CLOUD_PROVIDER_PRESETS.last()
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(label = strings.aiCloudProviderLabel)
+                                        SettingSelectBox(
+                                            options = providerNames,
+                                            selectedOption = providerNames[safeProviderIdx],
+                                            onOptionSelected = { chosenName ->
+                                                val idx = providerNames.indexOf(chosenName)
+                                                if (idx != -1) {
+                                                    cloudProviderIndex = idx
+                                                    val nextPreset = CLOUD_PROVIDER_PRESETS[idx]
+                                                    if (nextPreset.defaultUrl.isNotEmpty()) {
+                                                        cloudUrlDraft = nextPreset.defaultUrl
+                                                    }
+                                                    nextPreset.candidateModels.firstOrNull()?.let {
+                                                        cloudModelDraft = it
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(label = strings.aiCloudUrlLabel)
+                                        SettingInputField(
+                                            value = cloudUrlDraft,
+                                            onValueChange = { cloudUrlDraft = it },
+                                            placeholder = "https://api.example.com/v1"
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(label = strings.aiCloudApiKeyLabel)
+                                        SettingInputField(
+                                            value = cloudApiKeyDraft,
+                                            onValueChange = { cloudApiKeyDraft = it },
+                                            placeholder = strings.aiCloudApiKeyPlaceholder,
+                                            isSecret = true
+                                        )
+                                    }
+
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SettingFieldHeader(label = strings.itemAiModel)
+                                        if (preset.candidateModels.isNotEmpty()) {
+                                            SettingSelectBox(
+                                                options = preset.candidateModels,
+                                                selectedOption = cloudModelDraft,
+                                                onOptionSelected = { cloudModelDraft = it }
+                                            )
+                                        } else {
+                                            SettingInputField(
+                                                value = cloudModelDraft,
+                                                onValueChange = { cloudModelDraft = it },
+                                                placeholder = strings.aiCustomModelPlaceholder
+                                            )
+                                        }
+                                    }
+
+                                    RemoteTestConnectionRow(
+                                        hasClickedPreview = hasClickedRemoteTestPreview,
+                                        onTestClick = { hasClickedRemoteTestPreview = true }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingItemDivider()
+
+                // 2C. 断网离线兜底策略（已绑定真实持久化策略开关）
+                val strategyIdx = if (offlineFallbackMode == OfflineFallbackMode.KEEP_PENDING) 1 else 0
+                val currentStrategyText = strings.aiOfflineStrategyOptions.getOrElse(strategyIdx) {
+                    strings.aiOfflineStrategyOptions.first()
+                }
+
+                SettingItemBase(
+                    title = strings.aiOfflineStrategyLabel,
+                    subtitle = strings.aiOfflineStrategySub,
+                    trailingContent = {
+                        SecondaryDropdown(
+                            options = strings.aiOfflineStrategyOptions,
+                            selectedOption = currentStrategyText,
+                            onOptionSelected = { chosen ->
+                                val idx = strings.aiOfflineStrategyOptions.indexOf(chosen)
+                                val nextMode = if (idx == 1) {
+                                    OfflineFallbackMode.KEEP_PENDING
+                                } else {
+                                    OfflineFallbackMode.LOCAL_HEURISTIC
+                                }
+                                onOfflineFallbackModeChange(nextMode)
+                            }
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteTestConnectionRow(
+    hasClickedPreview: Boolean,
+    onTestClick: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (hasClickedPreview) {
+                strings.aiConnectionStatusUiPreview
+            } else {
+                strings.aiConnectionStatusIdle
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+            color = if (hasClickedPreview) {
+                MorandiGreen
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+
+        MiniActionChip(
+            text = strings.aiBtnTestConnection,
+            accentColor = MorandiBlue,
+            filled = true,
+            onClick = onTestClick
+        )
+    }
+}
+
+@Composable
+private fun EndpointTagBadge(
+    text: String,
+    accentColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(accentColor.copy(alpha = 0.14f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontWeight = FontWeight.Bold,
+            color = accentColor
+        )
+    }
+}
+
+@Composable
+private fun MiniActionChip(
+    text: String,
+    accentColor: Color,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val bg = if (filled) {
+        accentColor.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val border = accentColor.copy(alpha = if (filled) 0.55f else 0.38f)
+
+    Box(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.50f)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .border(width = 0.8.dp, color = border, shape = RoundedCornerShape(6.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}

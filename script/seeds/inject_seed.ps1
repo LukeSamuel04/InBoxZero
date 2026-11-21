@@ -60,7 +60,7 @@ $localApk = Join-Path $repoRoot "app\build\outputs\apk\debug\app-debug.apk"
 if ($InstallApk) {
     if (Test-Path $localApk) {
         Write-Host ">>> Reinstalling latest local app-debug.apk onto emulator..." -ForegroundColor Magenta
-        & $adb @deviceArgs install -r -t $localApk | Out-Null
+        & $adb @deviceArgs install -r -t -g $localApk | Out-Null
         & $adb @deviceArgs shell am start -n "com.example.inboxzero/.MainActivity" | Out-Null
         Start-Sleep -Milliseconds 1200
     } else {

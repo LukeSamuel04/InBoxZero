@@ -68,21 +68,21 @@ class OpenAiCompatibleClient {
             modelName = endpoint.modelName
         )
 
-        // 优先启用 json_object 强制语法树锁（确保 Ollama 8B/2B 小模型 100% 输出合法 JSON）；
-        // 若遇到极少数不支持 response_format 字段的旧服务端返回 400，则自动无缝降级重试一次。
+        // 优先启用 json_object 语法锁与混合推理模型 (Qwen3/3.5/3.6) 的 reasoning_effort="none" 直出模式；
+        // 若遇到不支持扩展字段的旧服务端返回 400，则自动剥离扩展字段无缝重试一次。
         val rawResponseText = executeChatCompletionHttp(
             endpoint = endpoint,
             systemPrompt = systemPrompt,
             userPrompt = userPrompt,
-            enforceJsonObjectMode = true
+            enforceExtendedParams = true
         ).recoverCatching { firstError ->
             if (firstError is HttpStatusException && firstError.statusCode == 400) {
-                Log.w(TAG, "端点返回 HTTP 400，自动移除 response_format 重试: ${firstError.message}")
+                Log.w(TAG, "端点返回 HTTP 400，自动移除扩展字段重试: ${firstError.message}")
                 executeChatCompletionHttp(
                     endpoint = endpoint,
                     systemPrompt = systemPrompt,
                     userPrompt = userPrompt,
-                    enforceJsonObjectMode = false
+                    enforceExtendedParams = false
                 ).getOrThrow()
             } else {
                 throw firstError
@@ -112,11 +112,254 @@ class OpenAiCompatibleClient {
         }
     }
 
+    /**
+     * 轻量扫描指定端点的可用对话模型列表 (`GET /v1/models`)：
+     * - 零显存开销（仅读取服务端模型清单，绝不触发模型权重加载）；
+     * - 自动过滤剔除 `embed` / `bge` / `rerank` 等纯向量或重排工具模型，仅保留可对话生成模型。
+     */
+    fun fetchAvailableChatModels(
+        baseUrl: String,
+        apiKey: String = "",
+        connectTimeoutMs: Int = 2_000
+    ): Result<List<String>> = runCatching {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val fullUrl = "$cleanBase/models"
+        val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMs
+            readTimeout = 3_500
+            setRequestProperty("Accept", "application/json")
+            if (apiKey.isNotBlank()) {
+                setRequestProperty("Authorization", "Bearer $apiKey")
+            }
+        }
+
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+            } else {
+                ""
+            }
+
+            if (code !in 200..299) {
+                throw HttpStatusException(
+                    statusCode = code,
+                    message = "HTTP $code from $fullUrl"
+                )
+            }
+
+            parseModelListJson(responseText)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * 任务启动前显存清场哨兵（需在本地单卡串行锁 `localGpuSemaphore` 内调用）：
+     * 1. 查询本机 Ollama `/api/ps` 当前实际驻留在显存/内存中的所有模型；
+     * 2. 若仅驻留即将使用的目标模型（或显存为空），0 开销直接放行，完整保留热缓存；
+     * 3. 若发现任何异构旧模型（包括切换前的模型或终端外部残留模型），先同步发送 `keep_alive = 0` 并等待释放完成，再放行新模型加载，彻底杜绝双模型重叠 OOM。
+     */
+    fun prepareCleanLocalVramForTask(
+        endpoint: AiEndpointConfig,
+        lastTaskModel: String? = null,
+        fetchRunning: (String) -> Result<List<String>> = ::fetchLoadedOllamaModels,
+        unloader: (String, String) -> Boolean = ::unloadLocalOllamaModel
+    ): List<String> {
+        val targetModel = endpoint.modelName.trim()
+        if (targetModel.isEmpty()) return emptyList()
+
+        val evicted = mutableListOf<String>()
+        val runningResult = fetchRunning(endpoint.baseUrl)
+
+        runningResult.fold(
+            onSuccess = { loadedModels ->
+                val foreignModels = loadedModels.filter { loaded ->
+                    !isSameOllamaModelTag(loaded, targetModel)
+                }
+                for (foreign in foreignModels) {
+                    val startNs = System.nanoTime()
+                    val ok = unloader(endpoint.baseUrl, foreign)
+                    val costMs = (System.nanoTime() - startNs) / 1_000_000L
+                    if (ok) {
+                        evicted.add(foreign)
+                        runCatching {
+                            Log.i(
+                                TAG_BENCHMARK,
+                                "🧹 [任务前显存清场] 已清空旧驻留模型 [$foreign] (耗时 ${costMs}ms) -> 即将装载 [$targetModel]"
+                            )
+                        }
+                    }
+                }
+            },
+            onFailure = {
+                // 若目标服务端不支持 /api/ps，回退依据上一次本地实际推理模型判断是否发生切换
+                val prev = lastTaskModel?.trim().orEmpty()
+                if (prev.isNotEmpty() && !isSameOllamaModelTag(prev, targetModel)) {
+                    if (unloader(endpoint.baseUrl, prev)) {
+                        evicted.add(prev)
+                    }
+                }
+            }
+        )
+
+        return evicted
+    }
+
+    /**
+     * 查询本机 Ollama 当前实际驻留在显存/内存中的模型列表 (`GET /api/ps`)
+     */
+    fun fetchLoadedOllamaModels(baseUrl: String): Result<List<String>> = runCatching {
+        val ollamaRoot = baseUrl.trim()
+            .trimEnd('/')
+            .removeSuffix("/v1")
+            .trimEnd('/')
+        val psUrl = "$ollamaRoot/api/ps"
+
+        val connection = (URL(psUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 1_500
+            readTimeout = 2_500
+            setRequestProperty("Accept", "application/json")
+        }
+
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+            } else {
+                ""
+            }
+
+            if (code !in 200..299) {
+                throw HttpStatusException(statusCode = code, message = "HTTP $code from $psUrl")
+            }
+
+            parseRunningOllamaModelsJson(responseText)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * 同步通知本机 Ollama 卸载指定模型权重 (`keep_alive = 0`) 并等待服务端完成内存解绑返回：
+     * @return 是否成功收到服务端 2xx 卸载确认
+     */
+    fun unloadLocalOllamaModel(
+        baseUrl: String,
+        modelName: String
+    ): Boolean {
+        val trimmedModel = modelName.trim()
+        if (trimmedModel.isEmpty()) return false
+
+        return runCatching {
+            val ollamaRoot = baseUrl.trim()
+                .trimEnd('/')
+                .removeSuffix("/v1")
+                .trimEnd('/')
+            val unloadUrl = "$ollamaRoot/api/generate"
+
+            val connection = (URL(unloadUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 2_000
+                // 22GB 大模型从显存+内存解绑页表可能耗时 1~5s，预留 15s 确保同步等其彻底退场后再返回
+                readTimeout = 15_000
+                doInput = true
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+
+            try {
+                val escapedModel = trimmedModel.replace("\\", "\\\\").replace("\"", "\\\"")
+                val payload = """{"model":"$escapedModel","keep_alive":0}"""
+
+                OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
+                    writer.write(payload)
+                    writer.flush()
+                }
+                val code = connection.responseCode
+                val respStream = if (code in 200..299) connection.inputStream else connection.errorStream
+                if (respStream != null) {
+                    BufferedReader(InputStreamReader(respStream, StandardCharsets.UTF_8)).use { it.readText() }
+                }
+                Log.i(TAG, "🧹 [防 OOM 显存保护] Ollama 已完成旧模型 [$trimmedModel] 显存释放 (HTTP $code)")
+                code in 200..299
+            } finally {
+                connection.disconnect()
+            }
+        }.onFailure { err ->
+            Log.d(TAG, "卸载旧模型 [$trimmedModel] 跳过: ${err.message}")
+        }.getOrDefault(false)
+    }
+
+    internal fun parseRunningOllamaModelsJson(rawJson: String): List<String> {
+        val trimmed = rawJson.trim()
+        require(trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            "Invalid /api/ps JSON payload"
+        }
+        if (!MODELS_ARRAY_REGEX.containsMatchIn(trimmed)) return emptyList()
+
+        return MODEL_NAME_FIELD_REGEX.findAll(trimmed)
+            .map { it.groupValues[1].trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+    }
+
+    internal fun isSameOllamaModelTag(modelA: String, modelB: String): Boolean {
+        fun normalize(raw: String): String {
+            val lower = raw.trim().lowercase(Locale.ROOT)
+            return if (':' in lower) lower else "$lower:latest"
+        }
+        return normalize(modelA) == normalize(modelB)
+    }
+
+    internal fun parseModelListJson(rawJson: String): List<String> {
+        val trimmed = rawJson.trim()
+        require(trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            "Invalid model list JSON payload"
+        }
+
+        val result = mutableListOf<String>()
+        if (DATA_ARRAY_REGEX.containsMatchIn(trimmed)) {
+            MODEL_ID_FIELD_REGEX.findAll(trimmed).forEach { match ->
+                val id = match.groupValues[1].trim()
+                if (id.isNotEmpty() && !isNonChatUtilityModel(id)) {
+                    result.add(id)
+                }
+            }
+        }
+        if (MODELS_ARRAY_REGEX.containsMatchIn(trimmed)) {
+            MODEL_NAME_FIELD_REGEX.findAll(trimmed).forEach { match ->
+                val name = match.groupValues[1].trim()
+                if (name.isNotEmpty() && !isNonChatUtilityModel(name)) {
+                    result.add(name)
+                }
+            }
+        }
+
+        return result.distinct()
+    }
+
+    internal fun isNonChatUtilityModel(modelId: String): Boolean {
+        val lower = modelId.lowercase(Locale.ROOT)
+        return lower.contains("embed") ||
+            lower.contains("bge-") ||
+            lower.contains("rerank") ||
+            lower.contains("whisper") ||
+            lower.contains("tts-") ||
+            lower.contains("all-minilm") ||
+            lower.contains("paraphrase-")
+    }
+
     private fun executeChatCompletionHttp(
         endpoint: AiEndpointConfig,
         systemPrompt: String,
         userPrompt: String,
-        enforceJsonObjectMode: Boolean
+        enforceExtendedParams: Boolean
     ): Result<String> = runCatching {
         val fullUrl = "${endpoint.baseUrl.trimEnd('/')}/chat/completions"
         val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
@@ -136,10 +379,14 @@ class OpenAiCompatibleClient {
             val payload = JSONObject().apply {
                 put("model", endpoint.modelName)
                 put("temperature", 0.15)
-                put("max_tokens", 1024)
+                put("max_tokens", 512)
                 put("stream", false)
-                if (enforceJsonObjectMode) {
+                if (enforceExtendedParams) {
                     put("response_format", JSONObject().put("type", "json_object"))
+                    if (isHybridThinkingModel(endpoint.modelName)) {
+                        // 关闭 Qwen 3.5 / 3.6 MoE 默认开启的深度长思考链，使耗时从 15s+ 降至 ~1.2s 直吐纯净 JSON
+                        put("reasoning_effort", "none")
+                    }
                 }
                 val messagesArray = JSONArray()
                     .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -378,7 +625,13 @@ class OpenAiCompatibleClient {
 
     private fun isQwen3Family(modelName: String): Boolean {
         val lower = modelName.lowercase(Locale.ROOT)
-        return lower.contains("qwen3")
+        // 仅初代 qwen3 使用文本后缀 /no_think；qwen3.5 / qwen3.6 已升级为协议层 reasoning_effort="none"
+        return lower.contains("qwen3") && !lower.contains("qwen3.5") && !lower.contains("qwen3.6")
+    }
+
+    private fun isHybridThinkingModel(modelName: String): Boolean {
+        val lower = modelName.lowercase(Locale.ROOT)
+        return lower.contains("qwen3") || lower.contains("qwq")
     }
 
     private class HttpStatusException(
@@ -390,5 +643,9 @@ class OpenAiCompatibleClient {
         private const val TAG = "InboxZero_AiClient"
         private const val TAG_BENCHMARK = "InboxZero_AI_Benchmark"
         private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
+        private val DATA_ARRAY_REGEX = Regex(""""data"\s*:\s*\[""")
+        private val MODELS_ARRAY_REGEX = Regex(""""models"\s*:\s*\[""")
+        private val MODEL_ID_FIELD_REGEX = Regex(""""id"\s*:\s*"([^"]+)"""")
+        private val MODEL_NAME_FIELD_REGEX = Regex(""""name"\s*:\s*"([^"]+)"""")
     }
 }

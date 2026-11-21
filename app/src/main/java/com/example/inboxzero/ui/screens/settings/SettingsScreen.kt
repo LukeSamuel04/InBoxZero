@@ -4,19 +4,30 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,30 +36,54 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.data.local.UserPreferenceSettings
-import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
+import com.example.inboxzero.ui.components.settings.AiModelEndpointPanel
 import com.example.inboxzero.ui.components.settings.SettingActionItem
+import com.example.inboxzero.ui.components.settings.SettingCollapsibleCard
 import com.example.inboxzero.ui.components.settings.SettingItemBase
-import com.example.inboxzero.ui.components.settings.SettingSectionCard
+import com.example.inboxzero.ui.components.settings.SettingItemDivider
 import com.example.inboxzero.ui.components.settings.SettingSwitchItem
+import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.theme.AppLanguage
 import com.example.inboxzero.ui.theme.LocalAppStrings
+import com.example.inboxzero.ui.theme.MorandiAmber
+import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiPurple
+import com.example.inboxzero.ui.theme.MorandiRed
+import com.example.inboxzero.ui.theme.MorandiTeal
 import kotlinx.coroutines.launch
 
+/**
+ * InboxZero 实验控制与系统设置页 (Tab 2: Settings Screen)
+ *
+ * 四级黄金字阶与视觉架构：
+ * - 页面主标题 (24sp Bold) + 副标题说明 + 版本胶囊；
+ * - 五大内聚双行大折叠卡片 (16sp Bold 模块标题 + 左侧 40dp 莫兰迪图标锚点 + 右侧状态简述胶囊)；
+ * - 内部子设置项 (14.5sp SemiBold 标题 + 12sp 柔和说明)。
+ */
 @Composable
 fun SettingsScreen(
+    viewModel: SettingsViewModel,
     userPreferenceSettings: UserPreferenceSettings,
     isDarkModeEffective: Boolean,
     modifier: Modifier = Modifier
@@ -57,11 +92,11 @@ fun SettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    // 1. 从 UserPreferenceSettings 收集所有持久化状态 (杀后台重进依然保留！)
+    // 1. 持久化偏好与本机隧道动态模型状态订阅
+    val aiUiState by viewModel.aiUiState.collectAsState()
     val currentLanguage by userPreferenceSettings.language.collectAsState()
     val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
     val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
-    val selectedAiModel by userPreferenceSettings.selectedAiModel.collectAsState()
     val isAutoFoldNoise by userPreferenceSettings.isAutoFoldNoise.collectAsState()
     val selectedThresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
     val isHapticEnabled by userPreferenceSettings.isHapticEnabled.collectAsState()
@@ -81,21 +116,102 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 3. 防呆确认弹窗状态 (弹窗本身不需要持久化到磁盘)
+    // 3. 五大分区折叠展开状态（全部默认收起，保持页面清爽整洁）
+    var isServiceExpanded by rememberSaveable { mutableStateOf(false) }
+    var isAiSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var isFilteringExpanded by rememberSaveable { mutableStateOf(false) }
+    var isAppearanceExpanded by rememberSaveable { mutableStateOf(false) }
+    var isDataExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // 4. AI 端点模式与当前展示模型简述同步
+    var selectedEndpointMode by rememberSaveable { mutableIntStateOf(0) }
+    var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.refreshLocalTunnelModels()
+    }
+
+    val handleRefreshLocalModels = {
+        if (aiUiState.isEmulatorEnvironment &&
+            AiEndpointConfig.needsLocalNetworkRuntimePermission(context)
+        ) {
+            localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)
+        } else {
+            viewModel.refreshLocalTunnelModels()
+        }
+    }
+
     val languageOptions = remember { AppLanguage.entries.map { it.displayName } }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // ==========================================
-        // 分区一：服务与权限状态
-        // ==========================================
-        SettingSectionCard(title = strings.sectionService) {
+        // =====================================================================
+        // 顶部页头区 (Page Hero Header)
+        // =====================================================================
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.settingsPageTitle,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = strings.settingsPageSubtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
+                )
+            }
+        }
+
+        // =====================================================================
+        // 模块一：服务与权限（方案 A：上层客观状态 ● 未授权/运行中，下层操作按钮 去开启 ▸）
+        // =====================================================================
+        val serviceAccent = if (isNotificationListenerEnabled) MorandiGreen else MorandiRed
+
+        SettingCollapsibleCard(
+            icon = Icons.Outlined.NotificationsActive,
+            iconTint = serviceAccent,
+            title = strings.sectionService,
+            subtitle = strings.summaryServiceLeft,
+            statusBadgeText = if (isNotificationListenerEnabled) {
+                strings.statusRunning
+            } else {
+                strings.statusUnauthorized
+            },
+            statusBadgeColor = serviceAccent,
+            isExpanded = isServiceExpanded,
+            onExpandChange = { isServiceExpanded = it }
+        ) {
             SettingItemBase(
                 title = strings.itemNotificationService,
                 subtitle = strings.itemNotificationServiceSub,
@@ -103,141 +219,252 @@ fun SettingsScreen(
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 },
                 trailingContent = {
-                    Text(
-                        text = if (isNotificationListenerEnabled) strings.statusRunning else strings.statusUnauthorized,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isNotificationListenerEnabled) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.tertiary
-                        }
-                    )
+                    val btnBorder = if (isNotificationListenerEnabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                    } else {
+                        MorandiRed.copy(alpha = 0.55f)
+                    }
+                    val btnBg = if (isNotificationListenerEnabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+                    } else {
+                        MorandiRed.copy(alpha = 0.14f)
+                    }
+                    val btnText = if (isNotificationListenerEnabled) {
+                        strings.btnSystemSettings
+                    } else {
+                        strings.btnGrantPermission
+                    }
+                    val btnTextColor = if (isNotificationListenerEnabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MorandiRed
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(btnBg)
+                            .border(0.8.dp, btnBorder, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = btnText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = btnTextColor
+                        )
+                    }
                 }
             )
         }
 
-        // ==========================================
-        // 分区二：AI 引擎与过滤策略
-        // ==========================================
-        SettingSectionCard(title = strings.sectionAiEngine) {
-            SettingSwitchItem(
-                title = strings.itemAiEngine,
-                subtitle = if (isAiEngineEnabled) strings.itemAiEngineSubOn else strings.itemAiEngineSubOff,
-                isChecked = isAiEngineEnabled,
-                onCheckedChange = { userPreferenceSettings.setAiEngineEnabled(it) },
-                usePrimarySwitch = true,
-                thumbIcon = Icons.Filled.AutoAwesome
-            )
+        // =====================================================================
+        // 模块二：AI 推理与模型连接工作台
+        // =====================================================================
+        val aiSubtitle = if (isAiEngineEnabled) {
+            "${strings.summaryAiLeftOn} · ${shortenModelDisplayName(activePreviewModel)}"
+        } else {
+            strings.summaryAiLeftOff
+        }
+        val aiBadge = if (isAiEngineEnabled) {
+            strings.aiEndpointModeTabs.getOrElse(selectedEndpointMode) { "" }
+        } else {
+            strings.summaryAiRightBaseline
+        }
 
-            SettingItemBase(
-                title = strings.itemAiModel,
-                subtitle = strings.itemAiModelSub,
-                trailingContent = {
-                    SecondaryDropdown(
-                        options = userPreferenceSettings.availableAiModels,
-                        selectedOption = selectedAiModel,
-                        onOptionSelected = { chosenModel ->
-                            userPreferenceSettings.setSelectedAiModel(chosenModel)
-                        }
-                    )
-                }
-            )
-
-            SettingSwitchItem(
-                title = strings.itemAutoFold,
-                subtitle = strings.itemAutoFoldSub,
-                isChecked = isAutoFoldNoise,
-                onCheckedChange = { userPreferenceSettings.setAutoFoldNoise(it) },
-                enabled = isAiEngineEnabled
-            )
-
-            SettingItemBase(
-                title = strings.itemThreshold,
-                subtitle = strings.itemThresholdSub,
-                trailingContent = {
-                    val currentThresholdText = strings.thresholdOptions.getOrElse(selectedThresholdIndex) { strings.thresholdOptions[0] }
-                    SecondaryDropdown(
-                        options = strings.thresholdOptions,
-                        selectedOption = currentThresholdText,
-                        onOptionSelected = { selectedText ->
-                            val newIndex = strings.thresholdOptions.indexOf(selectedText)
-                            if (newIndex != -1) userPreferenceSettings.setThresholdIndex(newIndex)
-                        }
-                    )
-                }
+        SettingCollapsibleCard(
+            icon = Icons.Outlined.AutoAwesome,
+            iconTint = if (isAiEngineEnabled) MorandiBlue else MorandiTeal,
+            title = strings.sectionAiEngine,
+            subtitle = aiSubtitle,
+            statusBadgeText = aiBadge,
+            statusBadgeColor = if (isAiEngineEnabled) MorandiBlue else MorandiTeal,
+            isExpanded = isAiSectionExpanded,
+            onExpandChange = { isAiSectionExpanded = it }
+        ) {
+            AiModelEndpointPanel(
+                isAiEngineEnabled = isAiEngineEnabled,
+                onAiEngineEnabledChange = { userPreferenceSettings.setAiEngineEnabled(it) },
+                selectedEndpointMode = selectedEndpointMode,
+                onEndpointModeChange = { selectedEndpointMode = it },
+                localScanState = aiUiState.localScanState,
+                isEmulatorEnvironment = aiUiState.isEmulatorEnvironment,
+                activeLocalBaseUrl = aiUiState.activeLocalBaseUrl,
+                localAvailableModels = aiUiState.localAvailableModels,
+                selectedLocalModel = aiUiState.selectedLocalModel,
+                onRefreshLocalModels = handleRefreshLocalModels,
+                onLocalModelSelected = { chosenModel ->
+                    viewModel.selectLocalModel(chosenModel)
+                },
+                offlineFallbackMode = aiUiState.offlineFallbackMode,
+                onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },
+                onActivePreviewModelChange = { activePreviewModel = it }
             )
         }
 
-        // ==========================================
-        // 分区三：外观与无障碍交互
-        // ==========================================
-        SettingSectionCard(title = strings.sectionAppearance) {
-            SettingItemBase(
-                title = strings.itemLanguage,
-                subtitle = strings.itemLanguageSub,
-                trailingContent = {
-                    SecondaryDropdown(
-                        options = languageOptions,
-                        selectedOption = currentLanguage.displayName,
-                        onOptionSelected = { selectedName ->
-                            userPreferenceSettings.setLanguage(AppLanguage.fromDisplayName(selectedName))
-                        }
-                    )
-                }
-            )
-
-            SettingSwitchItem(
-                title = strings.itemDarkMode,
-                subtitle = strings.itemDarkModeSub,
-                isChecked = isDarkModeEffective,
-                onCheckedChange = { userPreferenceSettings.setDarkMode(it) },
-                usePrimarySwitch = true,
-                thumbIcon = if (isDarkModeEffective) Icons.Filled.DarkMode else Icons.Filled.LightMode
-            )
-
-            SettingItemBase(
-                title = strings.itemFontScale,
-                subtitle = strings.itemFontScaleSub,
-                trailingContent = {
-                    val currentFontText = strings.fontScaleOptions.getOrElse(fontScaleIndex) { strings.fontScaleOptions[0] }
-                    SecondaryDropdown(
-                        options = strings.fontScaleOptions,
-                        selectedOption = currentFontText,
-                        onOptionSelected = { selectedText ->
-                            val newIndex = strings.fontScaleOptions.indexOf(selectedText)
-                            if (newIndex != -1) userPreferenceSettings.setFontScaleIndex(newIndex)
-                        }
-                    )
-                }
-            )
-
-            SettingSwitchItem(
-                title = strings.itemHaptic,
-                subtitle = strings.itemHapticSub,
-                isChecked = isHapticEnabled,
-                onCheckedChange = { userPreferenceSettings.setHapticEnabled(it) }
-            )
+        // =====================================================================
+        // 模块三：降噪过滤策略
+        // =====================================================================
+        val currentThresholdText = strings.thresholdOptions.getOrElse(selectedThresholdIndex) {
+            strings.thresholdOptions.first()
+        }
+        val filteringBadge = if (isAutoFoldNoise) {
+            currentThresholdText
+        } else {
+            strings.summaryFilteringOff
         }
 
-        // ==========================================
-        // 分区四：实验数据与系统操作
-        // ==========================================
-        SettingSectionCard(title = strings.sectionData) {
-            SettingActionItem(
-                title = strings.itemExportCsv,
-                subtitle = strings.itemExportCsvSub,
-                onClick = {
-                    Toast.makeText(context, strings.toastExportPending, Toast.LENGTH_SHORT).show()
-                }
-            )
+        SettingCollapsibleCard(
+            icon = Icons.Outlined.Tune,
+            iconTint = MorandiGreen,
+            title = strings.sectionFiltering,
+            subtitle = strings.summaryFilteringLeft,
+            statusBadgeText = filteringBadge,
+            statusBadgeColor = if (isAutoFoldNoise) {
+                MorandiGreen
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            isExpanded = isFilteringExpanded,
+            onExpandChange = { isFilteringExpanded = it }
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingSwitchItem(
+                    title = strings.itemAutoFold,
+                    subtitle = strings.itemAutoFoldSub,
+                    isChecked = isAutoFoldNoise,
+                    onCheckedChange = { userPreferenceSettings.setAutoFoldNoise(it) },
+                    enabled = isAiEngineEnabled
+                )
 
-            SettingActionItem(
-                title = strings.itemClearDb,
-                subtitle = strings.itemClearDbSub,
-                titleColor = MaterialTheme.colorScheme.error,
-                onClick = { showClearConfirmDialog = true }
-            )
+                SettingItemDivider()
+
+                SettingItemBase(
+                    title = strings.itemThreshold,
+                    subtitle = strings.itemThresholdSub,
+                    enabled = isAiEngineEnabled && isAutoFoldNoise,
+                    trailingContent = {
+                        SecondaryDropdown(
+                            options = strings.thresholdOptions,
+                            selectedOption = currentThresholdText,
+                            onOptionSelected = { selectedText ->
+                                val newIndex = strings.thresholdOptions.indexOf(selectedText)
+                                if (newIndex != -1) {
+                                    userPreferenceSettings.setThresholdIndex(newIndex)
+                                }
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        // =====================================================================
+        // 模块四：外观与无障碍
+        // =====================================================================
+        val themeShortLabel = if (isDarkModeEffective) strings.summaryThemeDark else strings.summaryThemeLight
+        val scaleShortLabel = strings.fontScaleShortLabels.getOrElse(fontScaleIndex) { "1.0x" }
+
+        SettingCollapsibleCard(
+            icon = Icons.Outlined.Palette,
+            iconTint = MorandiPurple,
+            title = strings.sectionAppearance,
+            subtitle = "${currentLanguage.displayName} · $themeShortLabel · $scaleShortLabel",
+            statusBadgeText = "$themeShortLabel · $scaleShortLabel",
+            statusBadgeColor = MorandiPurple,
+            isExpanded = isAppearanceExpanded,
+            onExpandChange = { isAppearanceExpanded = it }
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingItemBase(
+                    title = strings.itemLanguage,
+                    subtitle = strings.itemLanguageSub,
+                    trailingContent = {
+                        SecondaryDropdown(
+                            options = languageOptions,
+                            selectedOption = currentLanguage.displayName,
+                            onOptionSelected = { selectedName ->
+                                userPreferenceSettings.setLanguage(AppLanguage.fromDisplayName(selectedName))
+                            }
+                        )
+                    }
+                )
+
+                SettingItemDivider()
+
+                SettingSwitchItem(
+                    title = strings.itemDarkMode,
+                    subtitle = strings.itemDarkModeSub,
+                    isChecked = isDarkModeEffective,
+                    onCheckedChange = { userPreferenceSettings.setDarkMode(it) },
+                    usePrimarySwitch = true,
+                    thumbIcon = if (isDarkModeEffective) Icons.Filled.DarkMode else Icons.Filled.LightMode
+                )
+
+                SettingItemDivider()
+
+                SettingItemBase(
+                    title = strings.itemFontScale,
+                    subtitle = strings.itemFontScaleSub,
+                    trailingContent = {
+                        val currentFontText = strings.fontScaleOptions.getOrElse(fontScaleIndex) {
+                            strings.fontScaleOptions.first()
+                        }
+                        SecondaryDropdown(
+                            options = strings.fontScaleOptions,
+                            selectedOption = currentFontText,
+                            onOptionSelected = { selectedText ->
+                                val newIndex = strings.fontScaleOptions.indexOf(selectedText)
+                                if (newIndex != -1) {
+                                    userPreferenceSettings.setFontScaleIndex(newIndex)
+                                }
+                            }
+                        )
+                    }
+                )
+
+                SettingItemDivider()
+
+                SettingSwitchItem(
+                    title = strings.itemHaptic,
+                    subtitle = strings.itemHapticSub,
+                    isChecked = isHapticEnabled,
+                    onCheckedChange = { userPreferenceSettings.setHapticEnabled(it) }
+                )
+            }
+        }
+
+        // =====================================================================
+        // 模块五：实验数据与存储
+        // =====================================================================
+        SettingCollapsibleCard(
+            icon = Icons.Outlined.Storage,
+            iconTint = MorandiAmber,
+            title = strings.sectionData,
+            subtitle = strings.summaryDataLeft,
+            statusBadgeText = strings.summaryDataRight,
+            statusBadgeColor = MorandiAmber,
+            isExpanded = isDataExpanded,
+            onExpandChange = { isDataExpanded = it }
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingActionItem(
+                    title = strings.itemExportCsv,
+                    subtitle = strings.itemExportCsvSub,
+                    onClick = {
+                        Toast.makeText(context, strings.toastExportPending, Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                SettingItemDivider()
+
+                SettingActionItem(
+                    title = strings.itemClearDb,
+                    subtitle = strings.itemClearDbSub,
+                    titleColor = MaterialTheme.colorScheme.error,
+                    onClick = { showClearConfirmDialog = true }
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(96.dp))
@@ -251,14 +478,15 @@ fun SettingsScreen(
             title = {
                 Text(
                     text = strings.dialogClearTitle,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },
             text = {
                 Text(
                     text = strings.dialogClearMessage,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -290,6 +518,11 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+private fun shortenModelDisplayName(rawModel: String): String {
+    val clean = rawModel.substringAfterLast('/').trim()
+    return if (clean.length > 20) clean.take(18) + "…" else clean
 }
 
 private fun checkNotificationListenerPermission(context: Context): Boolean {

@@ -99,20 +99,27 @@ fun CollapsibleContainer(
                         Text(
                             text = summaryLeftText,
                             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
-                            fontWeight = if (summarySubtitle != null) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (summarySubtitle != null) FontWeight.Bold else FontWeight.Medium,
                             color = if (summarySubtitle != null) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+
+                        Spacer(modifier = Modifier.width(10.dp))
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = summaryRightHighlight,
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = highlightColor
+                                color = highlightColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
