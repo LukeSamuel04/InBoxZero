@@ -1,5 +1,9 @@
 package com.example.inboxzero.core.ai.config
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
@@ -47,6 +51,72 @@ data class AiEndpointConfig(
                 lower.contains("10.0.") ||
                 lower.contains(":11434")
         }
+    companion object {
+        const val USB_ADB_BASE_URL: String = "http://127.0.0.1:11434/v1"
+        const val EMULATOR_DIRECT_BASE_URL: String = "http://10.0.2.2:11434/v1"
+        const val LOCAL_OLLAMA_API_KEY: String = "ollama"
+        const val PERMISSION_ACCESS_LOCAL_NETWORK: String = "android.permission.ACCESS_LOCAL_NETWORK"
+
+        /**
+         * 检测当前运行环境是否为 Android 虚拟机/模拟器
+         */
+        fun isRunningOnEmulator(): Boolean {
+            val fingerprint = Build.FINGERPRINT.orEmpty().lowercase(Locale.ROOT)
+            val model = Build.MODEL.orEmpty().lowercase(Locale.ROOT)
+            val hardware = Build.HARDWARE.orEmpty().lowercase(Locale.ROOT)
+            val product = Build.PRODUCT.orEmpty().lowercase(Locale.ROOT)
+            val manufacturer = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
+            val brand = Build.BRAND.orEmpty().lowercase(Locale.ROOT)
+            val device = Build.DEVICE.orEmpty().lowercase(Locale.ROOT)
+
+            return fingerprint.startsWith("generic") ||
+                fingerprint.contains("emu") ||
+                fingerprint.contains("sdk_gphone") ||
+                model.contains("sdk_gphone") ||
+                model.contains("emulator") ||
+                model.contains("android sdk built for") ||
+                hardware.contains("goldfish") ||
+                hardware.contains("ranchu") ||
+                product.contains("sdk") ||
+                product.contains("emulator") ||
+                product.contains("vbox86") ||
+                manufacturer.contains("genymotion") ||
+                (brand.startsWith("generic") && device.startsWith("generic"))
+        }
+
+        /**
+         * 严格一机一通道确定性地址：
+         * - 虚拟机环境：只走内建宿主机直连通道 (`10.0.2.2`)，绝不暗中混跳 USB；
+         * - 物理真机环境：只走 USB/ADB 映射通道 (`127.0.0.1`)。
+         */
+        fun strictLocalBaseUrl(isEmulator: Boolean = isRunningOnEmulator()): String {
+            return if (isEmulator) EMULATOR_DIRECT_BASE_URL else USB_ADB_BASE_URL
+        }
+
+        /**
+         * 检测当前系统（Android 17 / API 37+）是否定义了 `ACCESS_LOCAL_NETWORK` 运行时危险权限且尚未授权
+         */
+        fun needsLocalNetworkRuntimePermission(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 36) return false
+            val permissionExistsOnOs = runCatching {
+                context.packageManager.getPermissionInfo(PERMISSION_ACCESS_LOCAL_NETWORK, 0)
+            }.isSuccess
+            if (!permissionExistsOnOs) return false
+
+            return ContextCompat.checkSelfPermission(
+                context,
+                PERMISSION_ACCESS_LOCAL_NETWORK
+            ) != PackageManager.PERMISSION_GRANTED
+        }
+
+        fun isLoopbackLocalHostUrl(url: String): Boolean {
+            val clean = url.trim().lowercase(Locale.ROOT)
+            return clean.isEmpty() ||
+                clean.contains("127.0.0.1:11434") ||
+                clean.contains("10.0.2.2:11434") ||
+                clean.contains("localhost:11434")
+        }
+    }
 }
 
 /**
@@ -86,16 +156,22 @@ data class DebouncePolicy(
  */
 class AiConfigProvider(
     private val userPreferenceSettings: UserPreferenceSettings,
-    val debouncePolicy: DebouncePolicy = DebouncePolicy(),
-    val offlineFallbackMode: OfflineFallbackMode = OfflineFallbackMode.LOCAL_HEURISTIC
+    val debouncePolicy: DebouncePolicy = DebouncePolicy()
 ) {
+    val offlineFallbackMode: OfflineFallbackMode
+        get() = userPreferenceSettings.offlineFallbackMode.value
+
     fun currentEndpointConfig(): AiEndpointConfig {
         val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
-        val effectiveBaseUrl = rawBaseUrl.ifEmpty { "http://127.0.0.1:11434/v1" }
-        val effectiveApiKey = BuildConfig.AI_API_KEY.trim().ifEmpty { "ollama" }
+        val effectiveBaseUrl = if (AiEndpointConfig.isLoopbackLocalHostUrl(rawBaseUrl)) {
+            AiEndpointConfig.strictLocalBaseUrl()
+        } else {
+            rawBaseUrl
+        }
+        val effectiveApiKey = BuildConfig.AI_API_KEY.trim().ifEmpty { AiEndpointConfig.LOCAL_OLLAMA_API_KEY }
         val activeModel = userPreferenceSettings.selectedAiModel.value
             .trim()
-            .ifEmpty { BuildConfig.AI_DEFAULT_MODEL.ifBlank { "llama3.1:latest" } }
+            .ifEmpty { BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" } }
 
         return AiEndpointConfig(
             baseUrl = effectiveBaseUrl,

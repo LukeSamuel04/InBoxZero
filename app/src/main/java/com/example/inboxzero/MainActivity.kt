@@ -2,21 +2,26 @@ package com.example.inboxzero
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
 import com.example.inboxzero.ui.screens.inbox.InboxScreen
 import com.example.inboxzero.ui.screens.inbox.InboxViewModel
 import com.example.inboxzero.ui.screens.settings.SettingsScreen
+import com.example.inboxzero.ui.screens.settings.SettingsViewModel
 import com.example.inboxzero.ui.theme.InboxZeroTheme
 
 class MainActivity : ComponentActivity() {
@@ -26,6 +31,14 @@ class MainActivity : ComponentActivity() {
         InboxViewModel.provideFactory(
             repository = app.repository,
             userPreferenceSettings = app.userPreferenceSettings
+        )
+    }
+
+    private val settingsViewModel: SettingsViewModel by viewModels {
+        val app = application as InboxZeroApplication
+        SettingsViewModel.provideFactory(
+            userPreferenceSettings = app.userPreferenceSettings,
+            aiAnalysisCoordinator = app.aiAnalysisCoordinator
         )
     }
 
@@ -41,6 +54,25 @@ class MainActivity : ComponentActivity() {
             val savedDarkMode by userPreferenceSettings.isDarkMode.collectAsState()
             val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
             val currentLanguage by userPreferenceSettings.language.collectAsState()
+            val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
+
+            // Android 17 (API 37+) 模拟器直连 10.0.2.2 需要申请一次本地网络运行时权限
+            val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    settingsViewModel.refreshLocalTunnelModels()
+                }
+            }
+
+            LaunchedEffect(isAiEngineEnabled) {
+                if (isAiEngineEnabled &&
+                    AiEndpointConfig.isRunningOnEmulator() &&
+                    AiEndpointConfig.needsLocalNetworkRuntimePermission(this@MainActivity)
+                ) {
+                    localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)
+                }
+            }
 
             val isDarkModeEffective = savedDarkMode ?: systemDark
 
@@ -69,6 +101,7 @@ class MainActivity : ComponentActivity() {
                         },
                         settingsPageContent = {
                             SettingsScreen(
+                                viewModel = settingsViewModel,
                                 userPreferenceSettings = userPreferenceSettings,
                                 isDarkModeEffective = isDarkModeEffective
                             )

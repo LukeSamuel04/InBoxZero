@@ -24,6 +24,8 @@ class UrgencyScoringPipeline(
     private val userPreferenceSettings: UserPreferenceSettings,
     private val llmClient: OpenAiCompatibleClient = OpenAiCompatibleClient()
 ) {
+    @Volatile
+    private var lastConfirmedLocalModel: String? = null
 
     suspend fun evaluateAndPersistSession(sessionId: String) {
         val recentDesc = repository.getRecentSessionMessages(sessionId = sessionId, limit = 8)
@@ -37,6 +39,14 @@ class UrgencyScoringPipeline(
         val endpoint = configProvider.currentEndpointConfig()
         val currentLanguage = userPreferenceSettings.language.value
         val appName = resolveSimpleAppName(latestEntity.packageName)
+
+        // 本地/局域网单卡串行锁内：任务启动前若检测到显存驻留异构旧模型，先同步清空释放，再装载目标模型防 OOM
+        if (endpoint.isLocalOrLanEndpoint) {
+            llmClient.prepareCleanLocalVramForTask(
+                endpoint = endpoint,
+                lastTaskModel = lastConfirmedLocalModel
+            )
+        }
 
         // 发起大模型评估（瞬时错误最多快速重试 1 次）
         var analysisResult = llmClient.analyzeSession(
@@ -64,6 +74,9 @@ class UrgencyScoringPipeline(
 
         analysisResult.fold(
             onSuccess = { llmOutput ->
+                if (endpoint.isLocalOrLanEndpoint) {
+                    lastConfirmedLocalModel = endpoint.modelName
+                }
                 val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
                     packageName = latestEntity.packageName,
                     title = latestEntity.title,

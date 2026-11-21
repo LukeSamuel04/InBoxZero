@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.ui.components.settings.AiModelEndpointPanel
 import com.example.inboxzero.ui.components.settings.SettingActionItem
@@ -80,6 +83,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SettingsScreen(
+    viewModel: SettingsViewModel,
     userPreferenceSettings: UserPreferenceSettings,
     isDarkModeEffective: Boolean,
     modifier: Modifier = Modifier
@@ -88,11 +92,11 @@ fun SettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
 
-    // 1. 持久化偏好订阅
+    // 1. 持久化偏好与本机隧道动态模型状态订阅
+    val aiUiState by viewModel.aiUiState.collectAsState()
     val currentLanguage by userPreferenceSettings.language.collectAsState()
     val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
     val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
-    val selectedAiModel by userPreferenceSettings.selectedAiModel.collectAsState()
     val isAutoFoldNoise by userPreferenceSettings.isAutoFoldNoise.collectAsState()
     val selectedThresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
     val isHapticEnabled by userPreferenceSettings.isHapticEnabled.collectAsState()
@@ -112,17 +116,33 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 3. 五大分区折叠展开状态
-    var isServiceExpanded by rememberSaveable { mutableStateOf(!isNotificationListenerEnabled) }
-    var isAiSectionExpanded by rememberSaveable { mutableStateOf(true) }
+    // 3. 五大分区折叠展开状态（全部默认收起，保持页面清爽整洁）
+    var isServiceExpanded by rememberSaveable { mutableStateOf(false) }
+    var isAiSectionExpanded by rememberSaveable { mutableStateOf(false) }
     var isFilteringExpanded by rememberSaveable { mutableStateOf(false) }
     var isAppearanceExpanded by rememberSaveable { mutableStateOf(false) }
     var isDataExpanded by rememberSaveable { mutableStateOf(false) }
 
     // 4. AI 端点模式与当前展示模型简述同步
     var selectedEndpointMode by rememberSaveable { mutableIntStateOf(0) }
-    var activePreviewModel by rememberSaveable { mutableStateOf(selectedAiModel) }
+    var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.refreshLocalTunnelModels()
+    }
+
+    val handleRefreshLocalModels = {
+        if (aiUiState.isEmulatorEnvironment &&
+            AiEndpointConfig.needsLocalNetworkRuntimePermission(context)
+        ) {
+            localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)
+        } else {
+            viewModel.refreshLocalTunnelModels()
+        }
+    }
 
     val languageOptions = remember { AppLanguage.entries.map { it.displayName } }
 
@@ -267,11 +287,17 @@ fun SettingsScreen(
                 onAiEngineEnabledChange = { userPreferenceSettings.setAiEngineEnabled(it) },
                 selectedEndpointMode = selectedEndpointMode,
                 onEndpointModeChange = { selectedEndpointMode = it },
-                localAvailableModels = userPreferenceSettings.availableAiModels,
-                selectedLocalModel = selectedAiModel,
+                localScanState = aiUiState.localScanState,
+                isEmulatorEnvironment = aiUiState.isEmulatorEnvironment,
+                activeLocalBaseUrl = aiUiState.activeLocalBaseUrl,
+                localAvailableModels = aiUiState.localAvailableModels,
+                selectedLocalModel = aiUiState.selectedLocalModel,
+                onRefreshLocalModels = handleRefreshLocalModels,
                 onLocalModelSelected = { chosenModel ->
-                    userPreferenceSettings.setSelectedAiModel(chosenModel)
+                    viewModel.selectLocalModel(chosenModel)
                 },
+                offlineFallbackMode = aiUiState.offlineFallbackMode,
+                onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },
                 onActivePreviewModelChange = { activePreviewModel = it }
             )
         }

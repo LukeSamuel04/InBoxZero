@@ -27,14 +27,15 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -42,9 +43,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
+import com.example.inboxzero.ui.screens.settings.LocalTunnelScanState
 import com.example.inboxzero.ui.theme.LocalAppStrings
+import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiTeal
@@ -80,8 +84,9 @@ private val CLOUD_PROVIDER_PRESETS = listOf(
 /**
  * AI 推理引擎与连接端点配置工作台组件 (AI Model & Endpoint Panel)
  *
- * 职责：承载总开关、三段式连接模式切换（本机隧道 / 局域网 / 线上 API）、
- * 模型列表刷新选择器、密钥录入、连接测速状态条与离线兜底策略。
+ * 本机隧道模式防 OOM 设计：
+ * - 本机模式完全移除可能触发大模型权重预加载的“测试连接”按钮，仅通过零显存开销的 `[↻ 刷新检测]` 读取可用模型目录并验证隧道状态；
+ * - 切换模型时自动通过 ViewModel 触发前序模型 `keep_alive = 0` 显存释放。
  */
 @Composable
 fun AiModelEndpointPanel(
@@ -89,16 +94,22 @@ fun AiModelEndpointPanel(
     onAiEngineEnabledChange: (Boolean) -> Unit,
     selectedEndpointMode: Int,
     onEndpointModeChange: (Int) -> Unit,
+    localScanState: LocalTunnelScanState,
+    isEmulatorEnvironment: Boolean,
+    activeLocalBaseUrl: String,
     localAvailableModels: List<String>,
     selectedLocalModel: String,
+    onRefreshLocalModels: () -> Unit,
     onLocalModelSelected: (String) -> Unit,
+    offlineFallbackMode: OfflineFallbackMode,
+    onOfflineFallbackModeChange: (OfflineFallbackMode) -> Unit,
     onActivePreviewModelChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
 
-    // 局域网与云端模式 UI 状态（当前阶段用于完整视觉与交互走查，下一步无缝绑定底层持久化与网络探测）
+    // 局域网与线上云端 UI 预览状态（留待下一阶段专门分支接入对应网络逻辑）
     var lanUrlDraft by rememberSaveable { mutableStateOf("http://192.168.1.100:11434/v1") }
     var selectedLanModel by rememberSaveable { mutableStateOf(selectedLocalModel) }
 
@@ -109,15 +120,16 @@ fun AiModelEndpointPanel(
         mutableStateOf(CLOUD_PROVIDER_PRESETS[0].candidateModels.first())
     }
 
-    var offlineStrategyIndex by rememberSaveable { mutableIntStateOf(0) }
-    var hasClickedTestPreview by rememberSaveable { mutableStateOf(false) }
+    var hasClickedRemoteTestPreview by rememberSaveable { mutableStateOf(false) }
 
     val currentPreviewModel = when (selectedEndpointMode) {
         0 -> selectedLocalModel
         1 -> selectedLanModel
         else -> cloudModelDraft.ifBlank { "cloud-model" }
     }
-    onActivePreviewModelChange(currentPreviewModel)
+    LaunchedEffect(currentPreviewModel) {
+        onActivePreviewModelChange(currentPreviewModel)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 1. AI 引擎总闸开关
@@ -149,7 +161,10 @@ fun AiModelEndpointPanel(
                     selectedIndex = selectedEndpointMode,
                     onOptionSelected = { newMode ->
                         onEndpointModeChange(newMode)
-                        hasClickedTestPreview = false
+                        hasClickedRemoteTestPreview = false
+                        if (newMode == 0) {
+                            onRefreshLocalModels()
+                        }
                     },
                     optionColors = listOf(MorandiGreen, MorandiTeal, MorandiBlue)
                 )
@@ -182,20 +197,26 @@ fun AiModelEndpointPanel(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             when (mode) {
-                                // --- 模式 0：本机 ADB 隧道 ---
+                                // --- 模式 0：严格一机一通道（模拟器只走 10.0.2.2 直连，真机只走 127.0.0.1 USB 映射）---
                                 0 -> {
+                                    val isScanning = (localScanState == LocalTunnelScanState.SCANNING)
+
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         SettingFieldHeader(
                                             label = strings.aiLocalTunnelLabel,
                                             trailingAction = {
                                                 EndpointTagBadge(
-                                                    text = strings.aiLocalTunnelBadge,
+                                                    text = if (isEmulatorEnvironment) {
+                                                        strings.aiLocalEmulatorBadge
+                                                    } else {
+                                                        strings.aiLocalTunnelBadge
+                                                    },
                                                     accentColor = MorandiGreen
                                                 )
                                             }
                                         )
                                         SettingInputField(
-                                            value = "http://127.0.0.1:11434/v1",
+                                            value = activeLocalBaseUrl,
                                             onValueChange = {},
                                             readOnly = true
                                         )
@@ -206,27 +227,67 @@ fun AiModelEndpointPanel(
                                             label = strings.itemAiModel,
                                             trailingAction = {
                                                 MiniActionChip(
-                                                    text = strings.aiBtnRefreshModels,
+                                                    text = if (isScanning) {
+                                                        strings.aiBtnRefreshingModels
+                                                    } else {
+                                                        strings.aiBtnRefreshModels
+                                                    },
                                                     accentColor = MorandiBlue,
-                                                    onClick = {
-                                                        Toast.makeText(
-                                                            context,
-                                                            strings.aiConnectionStatusUiPreview,
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
+                                                    enabled = !isScanning,
+                                                    onClick = onRefreshLocalModels
                                                 )
                                             }
                                         )
                                         SettingSelectBox(
                                             options = localAvailableModels,
-                                            selectedOption = selectedLocalModel,
+                                            selectedOption = if (localAvailableModels.isEmpty()) {
+                                                strings.aiLocalEmptyDropdownHint
+                                            } else {
+                                                selectedLocalModel
+                                            },
                                             onOptionSelected = onLocalModelSelected
                                         )
                                     }
+
+                                    // 零显存开销的本机隧道实时状态提示行
+                                    val (statusText, statusColor) = when {
+                                        localScanState == LocalTunnelScanState.SCANNING -> {
+                                            strings.aiLocalStatusScanning to MaterialTheme.colorScheme.primary
+                                        }
+                                        localScanState == LocalTunnelScanState.CONNECTED && localAvailableModels.isNotEmpty() -> {
+                                            strings.aiLocalStatusConnected.replace(
+                                                "%d",
+                                                localAvailableModels.size.toString()
+                                            ) to MorandiGreen
+                                        }
+                                        localScanState == LocalTunnelScanState.CONNECTED -> {
+                                            strings.aiLocalStatusEmpty to MorandiAmber
+                                        }
+                                        localScanState == LocalTunnelScanState.DISCONNECTED -> {
+                                            val disconnectedMsg = if (isEmulatorEnvironment) {
+                                                strings.aiLocalStatusDisconnectedEmulator
+                                            } else {
+                                                strings.aiLocalStatusDisconnectedUsb
+                                            }
+                                            disconnectedMsg to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                        }
+                                        else -> {
+                                            strings.aiLocalStatusScanning to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                        }
+                                    }
+
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                                        fontWeight = FontWeight.Medium,
+                                        color = statusColor,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
                                 }
 
-                                // --- 模式 1：局域网算力主机 ---
+                                // --- 模式 1：局域网算力主机（保留测试连接按钮供局域网分支接入）---
                                 1 -> {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         SettingFieldHeader(label = strings.aiLanUrlLabel)
@@ -260,9 +321,14 @@ fun AiModelEndpointPanel(
                                             onOptionSelected = { selectedLanModel = it }
                                         )
                                     }
+
+                                    RemoteTestConnectionRow(
+                                        hasClickedPreview = hasClickedRemoteTestPreview,
+                                        onTestClick = { hasClickedRemoteTestPreview = true }
+                                    )
                                 }
 
-                                // --- 模式 2：线上云端兼容 API ---
+                                // --- 模式 2：线上云端兼容 API（保留测试连接按钮验证密钥与配额）---
                                 else -> {
                                     val providerNames = strings.aiCloudProviders
                                     val safeProviderIdx = cloudProviderIndex.coerceIn(0, providerNames.lastIndex)
@@ -326,42 +392,12 @@ fun AiModelEndpointPanel(
                                             )
                                         }
                                     }
+
+                                    RemoteTestConnectionRow(
+                                        hasClickedPreview = hasClickedRemoteTestPreview,
+                                        onTestClick = { hasClickedRemoteTestPreview = true }
+                                    )
                                 }
-                            }
-
-                            // 2C. 底部连通状态提示 + [⚡ 测试连接] 按钮行
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (hasClickedTestPreview) {
-                                        strings.aiConnectionStatusUiPreview
-                                    } else {
-                                        strings.aiConnectionStatusIdle
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
-                                    color = if (hasClickedTestPreview) {
-                                        MorandiGreen
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-
-                                MiniActionChip(
-                                    text = strings.aiBtnTestConnection,
-                                    accentColor = MorandiBlue,
-                                    filled = true,
-                                    onClick = { hasClickedTestPreview = true }
-                                )
                             }
                         }
                     }
@@ -370,26 +406,74 @@ fun AiModelEndpointPanel(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingItemDivider()
 
-                // 2D. 断网离线兜底策略
+                // 2C. 断网离线兜底策略（已绑定真实持久化策略开关）
+                val strategyIdx = if (offlineFallbackMode == OfflineFallbackMode.KEEP_PENDING) 1 else 0
+                val currentStrategyText = strings.aiOfflineStrategyOptions.getOrElse(strategyIdx) {
+                    strings.aiOfflineStrategyOptions.first()
+                }
+
                 SettingItemBase(
                     title = strings.aiOfflineStrategyLabel,
                     subtitle = strings.aiOfflineStrategySub,
                     trailingContent = {
-                        val currentStrategy = strings.aiOfflineStrategyOptions.getOrElse(offlineStrategyIndex) {
-                            strings.aiOfflineStrategyOptions.first()
-                        }
                         SecondaryDropdown(
                             options = strings.aiOfflineStrategyOptions,
-                            selectedOption = currentStrategy,
+                            selectedOption = currentStrategyText,
                             onOptionSelected = { chosen ->
                                 val idx = strings.aiOfflineStrategyOptions.indexOf(chosen)
-                                if (idx != -1) offlineStrategyIndex = idx
+                                val nextMode = if (idx == 1) {
+                                    OfflineFallbackMode.KEEP_PENDING
+                                } else {
+                                    OfflineFallbackMode.LOCAL_HEURISTIC
+                                }
+                                onOfflineFallbackModeChange(nextMode)
                             }
                         )
                     }
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RemoteTestConnectionRow(
+    hasClickedPreview: Boolean,
+    onTestClick: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (hasClickedPreview) {
+                strings.aiConnectionStatusUiPreview
+            } else {
+                strings.aiConnectionStatusIdle
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+            color = if (hasClickedPreview) {
+                MorandiGreen
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
+
+        MiniActionChip(
+            text = strings.aiBtnTestConnection,
+            accentColor = MorandiBlue,
+            filled = true,
+            onClick = onTestClick
+        )
     }
 }
 
@@ -418,6 +502,7 @@ private fun MiniActionChip(
     text: String,
     accentColor: Color,
     filled: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val bg = if (filled) {
@@ -429,10 +514,11 @@ private fun MiniActionChip(
 
     Box(
         modifier = Modifier
+            .alpha(if (enabled) 1f else 0.50f)
             .clip(RoundedCornerShape(6.dp))
             .background(bg)
             .border(width = 0.8.dp, color = border, shape = RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(

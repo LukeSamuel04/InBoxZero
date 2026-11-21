@@ -3,6 +3,7 @@ package com.example.inboxzero.data.local
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.inboxzero.BuildConfig
+import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,8 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * InboxZero 全局用户偏好与实验参数磁盘持久化管家
  *
  * 核心职责：
- * 1. 使用 Android 原生 SharedPreferences 将设置项物理写入手机闪存，杀后台/重启手机绝不丢失。
- * 2. 对外暴露响应式 StateFlow，让 Compose UI 保持毫秒级无闪烁热更新，同时供后台通知监听与 AI 引擎实时读取实验参数。
+ * 1. 使用 Android 原生 SharedPreferences 将设置项物理写入手机闪存，杀后台/重启手机绝不丢失；
+ * 2. 缓存最近一次从本机 Ollama 动态扫描到的真实可用对话模型列表，当旧模型在电脑端被删除时自动回退自愈。
  */
 class UserPreferenceSettings(context: Context) {
 
@@ -36,7 +37,7 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putString(KEY_LANGUAGE, newLanguage.name).apply()
     }
 
-    // --- 2. 深色模式 (如果用户从未手动设置过，则默认返回 null 以跟随系统) ---
+    // --- 2. 深色模式 ---
     private val _isDarkMode = MutableStateFlow(loadDarkMode())
     val isDarkMode: StateFlow<Boolean?> = _isDarkMode.asStateFlow()
 
@@ -60,7 +61,7 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putInt(KEY_FONT_SCALE_INDEX, index).apply()
     }
 
-    // --- 4. AI 混合紧急度引擎总开关 (实验组 vs 对照组) ---
+    // --- 4. AI 混合紧急度引擎总开关 ---
     private val _isAiEngineEnabled = MutableStateFlow(prefs.getBoolean(KEY_AI_ENGINE, true))
     val isAiEngineEnabled: StateFlow<Boolean> = _isAiEngineEnabled.asStateFlow()
 
@@ -69,8 +70,8 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putBoolean(KEY_AI_ENGINE, enabled).apply()
     }
 
-    // --- 5. 当前激活的大模型标识 (支持在 llama3.1:latest / qwen3.5:2b 及云端兼容模型间秒级热切换) ---
-    val availableAiModels: List<String> = buildList {
+    // --- 5. 本机动态可用模型缓存列表与当前激活模型 ---
+    private val initialFallbackModels: List<String> = buildList {
         val fromCandidates = BuildConfig.AI_MODEL_CANDIDATES
             .split(",")
             .map { it.trim() }
@@ -79,17 +80,45 @@ class UserPreferenceSettings(context: Context) {
             add(BuildConfig.AI_DEFAULT_MODEL.trim())
         }
         addAll(fromCandidates)
-        add("qwen3.6:35b-a3b")
-        add("llama3.1:latest")
-    }.distinct()
+    }.distinct().ifEmpty { listOf("qwen3.6:35b-a3b") }
+
+    private val _cachedLocalModels = MutableStateFlow(loadCachedLocalModels())
+    val cachedLocalModels: StateFlow<List<String>> = _cachedLocalModels.asStateFlow()
+
+    val availableAiModels: List<String>
+        get() = _cachedLocalModels.value
 
     private val _selectedAiModel = MutableStateFlow(loadSelectedAiModel())
     val selectedAiModel: StateFlow<String> = _selectedAiModel.asStateFlow()
 
+    private fun loadCachedLocalModels(): List<String> {
+        val raw = prefs.getString(KEY_CACHED_LOCAL_MODELS, null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return initialFallbackModels
+    }
+
     private fun loadSelectedAiModel(): String {
-        val defaultModel = BuildConfig.AI_DEFAULT_MODEL.ifBlank { "llama3.1:latest" }
-        val saved = prefs.getString(KEY_SELECTED_AI_MODEL, defaultModel)?.trim()
-        return if (!saved.isNullOrBlank()) saved else defaultModel
+        val fallback = _cachedLocalModels.value.firstOrNull()
+            ?: BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" }
+        val saved = prefs.getString(KEY_SELECTED_AI_MODEL, fallback)?.trim()
+        return if (!saved.isNullOrBlank()) saved else fallback
+    }
+
+    /**
+     * 更新本机 Ollama 实时扫描到的对话模型清单：
+     * 若此前选中的模型已在电脑端被删除，自动平滑切换至新列表第 1 个可用模型。
+     */
+    fun updateCachedLocalModels(models: List<String>) {
+        val cleanList = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        _cachedLocalModels.value = cleanList
+        prefs.edit().putString(KEY_CACHED_LOCAL_MODELS, cleanList.joinToString("\n")).apply()
+
+        if (cleanList.isNotEmpty() && _selectedAiModel.value !in cleanList) {
+            setSelectedAiModel(cleanList.first())
+        }
     }
 
     fun setSelectedAiModel(modelName: String) {
@@ -99,7 +128,23 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putString(KEY_SELECTED_AI_MODEL, trimmed).apply()
     }
 
-    // --- 6. 自动折叠低优杂音开关 ---
+    // --- 6. 断网或模型不可达时的离线兜底策略 ---
+    private val _offlineFallbackMode = MutableStateFlow(loadOfflineFallbackMode())
+    val offlineFallbackMode: StateFlow<OfflineFallbackMode> = _offlineFallbackMode.asStateFlow()
+
+    private fun loadOfflineFallbackMode(): OfflineFallbackMode {
+        val saved = prefs.getString(KEY_OFFLINE_FALLBACK_MODE, OfflineFallbackMode.LOCAL_HEURISTIC.name)
+            ?: OfflineFallbackMode.LOCAL_HEURISTIC.name
+        return runCatching { OfflineFallbackMode.valueOf(saved) }
+            .getOrDefault(OfflineFallbackMode.LOCAL_HEURISTIC)
+    }
+
+    fun setOfflineFallbackMode(mode: OfflineFallbackMode) {
+        _offlineFallbackMode.value = mode
+        prefs.edit().putString(KEY_OFFLINE_FALLBACK_MODE, mode.name).apply()
+    }
+
+    // --- 7. 自动折叠低优杂音开关 ---
     private val _isAutoFoldNoise = MutableStateFlow(prefs.getBoolean(KEY_AUTO_FOLD, true))
     val isAutoFoldNoise: StateFlow<Boolean> = _isAutoFoldNoise.asStateFlow()
 
@@ -108,7 +153,7 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_FOLD, enabled).apply()
     }
 
-    // --- 7. 免打扰过滤阈值档位索引 (0: 20分, 1: 40分, 2: 60分) ---
+    // --- 8. 免打扰过滤阈值档位索引 (0: 20分, 1: 40分, 2: 60分) ---
     private val _thresholdIndex = MutableStateFlow(prefs.getInt(KEY_THRESHOLD_INDEX, 1))
     val thresholdIndex: StateFlow<Int> = _thresholdIndex.asStateFlow()
 
@@ -126,7 +171,7 @@ class UserPreferenceSettings(context: Context) {
         }
     }
 
-    // --- 8. 全局触觉反馈开关 ---
+    // --- 9. 全局触觉反馈开关 ---
     private val _isHapticEnabled = MutableStateFlow(prefs.getBoolean(KEY_HAPTIC, true))
     val isHapticEnabled: StateFlow<Boolean> = _isHapticEnabled.asStateFlow()
 
@@ -140,7 +185,9 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_DARK_MODE = "pref_dark_mode"
         private const val KEY_FONT_SCALE_INDEX = "pref_font_scale_index"
         private const val KEY_AI_ENGINE = "pref_ai_engine_enabled"
+        private const val KEY_CACHED_LOCAL_MODELS = "pref_cached_local_models"
         private const val KEY_SELECTED_AI_MODEL = "pref_selected_ai_model"
+        private const val KEY_OFFLINE_FALLBACK_MODE = "pref_offline_fallback_mode"
         private const val KEY_AUTO_FOLD = "pref_auto_fold_noise"
         private const val KEY_THRESHOLD_INDEX = "pref_threshold_index"
         private const val KEY_HAPTIC = "pref_haptic_enabled"

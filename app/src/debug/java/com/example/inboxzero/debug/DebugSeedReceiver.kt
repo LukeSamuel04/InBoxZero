@@ -61,11 +61,11 @@ class DebugSeedReceiver : BroadcastReceiver() {
                             app.userPreferenceSettings.setAiEngineEnabled(true)
                             app.userPreferenceSettings.setAutoFoldNoise(true)
                             app.userPreferenceSettings.setThresholdIndex(1)
-                            app.userPreferenceSettings.setSelectedAiModel(
-                                BuildConfig.AI_DEFAULT_MODEL.ifBlank { "llama3.1:latest" }
-                            )
+                            val targetDefault = app.userPreferenceSettings.availableAiModels.firstOrNull()
+                                ?: BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" }
+                            switchLocalModelSafely(app, targetDefault)
                         } else if (!switchModel.isNullOrEmpty()) {
-                            app.userPreferenceSettings.setSelectedAiModel(switchModel)
+                            switchLocalModelSafely(app, switchModel)
                         }
 
                         val suffix = when {
@@ -107,7 +107,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         payloadFile.delete()
 
                         if (!switchModel.isNullOrEmpty()) {
-                            app.userPreferenceSettings.setSelectedAiModel(switchModel)
+                            switchLocalModelSafely(app, switchModel)
                         }
 
                         // 将可能包含多秒延迟模拟 (delayMs) 的剧本交由常驻协程域回放，立即释放 BroadcastReceiver 防止 10s ANR
@@ -138,6 +138,10 @@ class DebugSeedReceiver : BroadcastReceiver() {
 
         private const val DEFAULT_PAYLOAD_FILE = "debug_seed_payload.json"
         private const val TAG = "InboxZero_DebugSeed"
+
+        private fun switchLocalModelSafely(app: InboxZeroApplication, nextModel: String) {
+            app.userPreferenceSettings.setSelectedAiModel(nextModel)
+        }
 
         internal fun showToastOnMain(context: Context, text: String) {
             Handler(Looper.getMainLooper()).post {
