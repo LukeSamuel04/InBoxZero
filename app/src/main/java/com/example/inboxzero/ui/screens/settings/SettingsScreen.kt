@@ -88,6 +88,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     userPreferenceSettings: UserPreferenceSettings,
     isDarkModeEffective: Boolean,
+    onOpenCloudConsole: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -329,6 +330,11 @@ fun SettingsScreen(
                 },
                 onSelectDiscoveredLanHost = { viewModel.selectDiscoveredLanHost(it) },
                 onLanModelSelected = { viewModel.selectLanModel(it) },
+                cloudProfiles = aiUiState.cloudProfiles,
+                activeCloudProfile = aiUiState.activeCloudProfile,
+                onCloudProfileSelected = { viewModel.selectActiveCloudProfile(it) },
+                onCheckCloudHealth = { viewModel.checkActiveCloudHealthUiPreview() },
+                onOpenCloudConsole = onOpenCloudConsole,
                 offlineFallbackMode = aiUiState.offlineFallbackMode,
                 onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },
                 onActivePreviewModelChange = { activePreviewModel = it },

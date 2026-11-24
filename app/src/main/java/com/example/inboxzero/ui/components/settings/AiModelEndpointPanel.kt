@@ -20,26 +20,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
+import com.example.inboxzero.data.model.CloudApiProfile
 import com.example.inboxzero.ui.components.shared.carousels.CenterSnapWheelPicker
 import com.example.inboxzero.ui.components.shared.carousels.WheelPickerOption
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
@@ -63,40 +65,12 @@ import com.example.inboxzero.ui.theme.MorandiPurple
 import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiTeal
 
-private data class CloudProviderPreset(
-    val defaultUrl: String,
-    val candidateModels: List<String>
-)
-
-private val CLOUD_PROVIDER_PRESETS = listOf(
-    CloudProviderPreset(
-        defaultUrl = "https://api.deepseek.com/v1",
-        candidateModels = listOf("deepseek-chat", "deepseek-reasoner")
-    ),
-    CloudProviderPreset(
-        defaultUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        candidateModels = listOf("qwen-plus", "qwen-max", "qwen-turbo")
-    ),
-    CloudProviderPreset(
-        defaultUrl = "https://api.siliconflow.cn/v1",
-        candidateModels = listOf("Qwen/Qwen3-30B-A3B", "deepseek-ai/DeepSeek-V3")
-    ),
-    CloudProviderPreset(
-        defaultUrl = "https://api.openai.com/v1",
-        candidateModels = listOf("gpt-4o-mini", "gpt-4o")
-    ),
-    CloudProviderPreset(
-        defaultUrl = "",
-        candidateModels = emptyList()
-    )
-)
-
 /**
- * AI 推理引擎与连接端点配置工作台组件 (AI Model & Endpoint Panel)
+ * AI 推理引擎与算力连接工作台组件 (AI Model & Endpoint Panel)
  *
- * 本机隧道模式防 OOM 设计：
- * - 本机模式完全移除可能触发大模型权重预加载的“测试连接”按钮，仅通过零显存开销的 `[↻ 刷新检测]` 读取可用模型目录并验证隧道状态；
- * - 切换模型时自动通过 ViewModel 触发前序模型 `keep_alive = 0` 显存释放。
+ * 全通道极简同构设计：
+ * - 模拟器直连 / USB 隧道 / 局域网 / 线上 API 在日常主页均保持统一的「模型选择 + 活性状态灯」两行结构；
+ * - 繁琐的线上 API 密钥填写与握手验证下沉至独立的二级 [CloudApiConsoleScreen] 管理控制台。
  */
 @Composable
 fun AiModelEndpointPanel(
@@ -121,6 +95,11 @@ fun AiModelEndpointPanel(
     onConnectManualLanHost: (String, () -> Unit) -> Unit,
     onSelectDiscoveredLanHost: (String) -> Unit,
     onLanModelSelected: (String) -> Unit,
+    cloudProfiles: List<CloudApiProfile>,
+    activeCloudProfile: CloudApiProfile?,
+    onCloudProfileSelected: (String) -> Unit,
+    onCheckCloudHealth: () -> Unit,
+    onOpenCloudConsole: () -> Unit,
     offlineFallbackMode: OfflineFallbackMode,
     onOfflineFallbackModeChange: (OfflineFallbackMode) -> Unit,
     onActivePreviewModelChange: (String) -> Unit,
@@ -134,27 +113,17 @@ fun AiModelEndpointPanel(
     }
     var isManualLanIpExpanded by rememberSaveable { mutableStateOf(false) }
 
-    // 若自动雷达扫描未发现同网段主机，自动平滑展开纯数字 IP 兜底输入栏
     LaunchedEffect(lanScanState) {
         if (lanScanState == LanScanState.NOT_FOUND) {
             isManualLanIpExpanded = true
         }
     }
 
-    var cloudProviderIndex by rememberSaveable { mutableIntStateOf(0) }
-    var cloudUrlDraft by rememberSaveable { mutableStateOf(CLOUD_PROVIDER_PRESETS[0].defaultUrl) }
-    var cloudApiKeyDraft by rememberSaveable { mutableStateOf("") }
-    var cloudModelDraft by rememberSaveable {
-        mutableStateOf(CLOUD_PROVIDER_PRESETS[0].candidateModels.first())
-    }
-
-    var hasClickedRemoteTestPreview by rememberSaveable { mutableStateOf(false) }
-
     val currentPreviewModel = when (selectedChannel) {
         AiEndpointChannel.EMULATOR_DIRECT,
         AiEndpointChannel.USB_TUNNEL -> selectedLocalModel
         AiEndpointChannel.LAN_WIFI -> selectedLanModel.ifBlank { selectedLocalModel }
-        AiEndpointChannel.CLOUD_API -> cloudModelDraft.ifBlank { "cloud-model" }
+        AiEndpointChannel.CLOUD_API -> activeCloudProfile?.modelName ?: strings.aiChannelTabCloud
     }
     LaunchedEffect(currentPreviewModel) {
         onActivePreviewModelChange(currentPreviewModel)
@@ -197,7 +166,6 @@ fun AiModelEndpointPanel(
                 SettingItemDivider()
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 2A + 2B 合舱：上半区为无框轻盈胶囊拨盘，细分割线下方无缝衔接当前通道的模型选择与状态灯
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -220,7 +188,6 @@ fun AiModelEndpointPanel(
                         isHapticEnabled = isHapticEnabled,
                         onOptionSelected = { idx ->
                             val chosenChannel = visibleChannels.getOrNull(idx) ?: return@CenterSnapWheelPicker
-                            hasClickedRemoteTestPreview = false
                             onChannelSelected(chosenChannel)
                         }
                     )
@@ -247,7 +214,7 @@ fun AiModelEndpointPanel(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             when (channel) {
-                                // --- 通道 A / B：模拟器直连 或 真机 USB 隧道（地址系统固定自动路由，仅展示模型选择与状态灯）---
+                                // --- 通道 A / B：模拟器直连 或 真机 USB 隧道 ---
                                 AiEndpointChannel.EMULATOR_DIRECT,
                                 AiEndpointChannel.USB_TUNNEL -> {
                                     val isScanning = (localScanState == LocalTunnelScanState.SCANNING)
@@ -257,7 +224,7 @@ fun AiModelEndpointPanel(
                                         SettingFieldHeader(
                                             label = strings.itemAiModel,
                                             trailingAction = {
-                                                MiniActionChip(
+                                                SettingMiniChip(
                                                     text = if (isScanning) {
                                                         strings.aiBtnRefreshingModels
                                                     } else {
@@ -280,7 +247,6 @@ fun AiModelEndpointPanel(
                                         )
                                     }
 
-                                    // 零显存开销的本机通道实时状态提示行
                                     val (statusText, statusColor) = when {
                                         localScanState == LocalTunnelScanState.SCANNING -> {
                                             strings.aiLocalStatusScanning to MaterialTheme.colorScheme.primary
@@ -318,11 +284,10 @@ fun AiModelEndpointPanel(
                                     )
                                 }
 
-                                // --- 通道 C：局域网自动寻机与模型扫描（记忆秒连 -> 同网段雷达 -> 折叠纯数字 IP 兜底）---
+                                // --- 通道 C：局域网自动寻机与模型扫描 ---
                                 AiEndpointChannel.LAN_WIFI -> {
                                     val isLanScanning = (lanScanState == LanScanState.SCANNING)
 
-                                    // 仅当同一 Wi-Fi 下发现 2 台以上 Ollama 主机时，才按需展示主机选择框
                                     if (lanDiscoveredDisplayHosts.size > 1) {
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             SettingFieldHeader(label = strings.aiLanHostSelectLabel)
@@ -340,7 +305,7 @@ fun AiModelEndpointPanel(
                                         SettingFieldHeader(
                                             label = strings.itemAiModel,
                                             trailingAction = {
-                                                MiniActionChip(
+                                                SettingMiniChip(
                                                     text = if (isLanScanning) {
                                                         strings.aiBtnRefreshingModels
                                                     } else {
@@ -420,7 +385,7 @@ fun AiModelEndpointPanel(
 
                                         Spacer(modifier = Modifier.width(8.dp))
 
-                                        MiniActionChip(
+                                        SettingMiniChip(
                                             text = if (isManualLanIpExpanded) {
                                                 strings.aiLanBtnCollapseIp
                                             } else {
@@ -452,7 +417,7 @@ fun AiModelEndpointPanel(
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
-                                                MiniActionChip(
+                                                SettingMiniChip(
                                                     text = strings.aiLanBtnConnect,
                                                     accentColor = MorandiTeal,
                                                     filled = true,
@@ -468,75 +433,81 @@ fun AiModelEndpointPanel(
                                     }
                                 }
 
-                                // --- 通道 D：线上云端兼容 API（后续分支升级为已验证配置选择器 + 弹窗）---
+                                // --- 通道 D：线上云端 API 极简选择与活性显示（配置与密钥下沉至独立管理控制台）---
                                 AiEndpointChannel.CLOUD_API -> {
-                                    val providerNames = strings.aiCloudProviders
-                                    val safeProviderIdx = cloudProviderIndex.coerceIn(0, providerNames.lastIndex)
-                                    val preset = CLOUD_PROVIDER_PRESETS.getOrElse(safeProviderIdx) {
-                                        CLOUD_PROVIDER_PRESETS.last()
-                                    }
+                                    if (cloudProfiles.isEmpty() || activeCloudProfile == null) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = strings.aiCloudEmptyHint,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.2.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                            )
 
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SettingFieldHeader(label = strings.aiCloudProviderLabel)
-                                        SettingSelectBox(
-                                            options = providerNames,
-                                            selectedOption = providerNames[safeProviderIdx],
-                                            onOptionSelected = { chosenName ->
-                                                val idx = providerNames.indexOf(chosenName)
-                                                if (idx != -1) {
-                                                    cloudProviderIndex = idx
-                                                    val nextPreset = CLOUD_PROVIDER_PRESETS[idx]
-                                                    if (nextPreset.defaultUrl.isNotEmpty()) {
-                                                        cloudUrlDraft = nextPreset.defaultUrl
-                                                    }
-                                                    nextPreset.candidateModels.firstOrNull()?.let {
-                                                        cloudModelDraft = it
+                                            val addBtnColor = lerp(MorandiBlue, Color.Black, 0.12f)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(addBtnColor)
+                                                    .clickable(onClick = onOpenCloudConsole)
+                                                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Add,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = strings.aiCloudBtnAddFirst.removePrefix("+ ").trim(),
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.2.sp),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        val displayOptions = cloudProfiles.map { it.displayTitle }
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            SettingFieldHeader(
+                                                label = strings.aiCloudActiveProfileLabel,
+                                                trailingAction = {
+                                                    SettingMiniChip(
+                                                        text = strings.aiCloudBtnOpenConsole,
+                                                        accentColor = MorandiBlue,
+                                                        filled = true,
+                                                        onClick = onOpenCloudConsole
+                                                    )
+                                                }
+                                            )
+
+                                            SettingSelectBox(
+                                                options = displayOptions,
+                                                selectedOption = activeCloudProfile.displayTitle,
+                                                onOptionSelected = { chosenTitle ->
+                                                    val idx = displayOptions.indexOf(chosenTitle)
+                                                    val target = cloudProfiles.getOrNull(idx)
+                                                    if (target != null) {
+                                                        onCloudProfileSelected(target.id)
                                                     }
                                                 }
-                                            }
-                                        )
-                                    }
-
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SettingFieldHeader(label = strings.aiCloudUrlLabel)
-                                        SettingInputField(
-                                            value = cloudUrlDraft,
-                                            onValueChange = { cloudUrlDraft = it },
-                                            placeholder = "https://api.example.com/v1"
-                                        )
-                                    }
-
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SettingFieldHeader(label = strings.aiCloudApiKeyLabel)
-                                        SettingInputField(
-                                            value = cloudApiKeyDraft,
-                                            onValueChange = { cloudApiKeyDraft = it },
-                                            placeholder = strings.aiCloudApiKeyPlaceholder,
-                                            isSecret = true
-                                        )
-                                    }
-
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SettingFieldHeader(label = strings.itemAiModel)
-                                        if (preset.candidateModels.isNotEmpty()) {
-                                            SettingSelectBox(
-                                                options = preset.candidateModels,
-                                                selectedOption = cloudModelDraft,
-                                                onOptionSelected = { cloudModelDraft = it }
-                                            )
-                                        } else {
-                                            SettingInputField(
-                                                value = cloudModelDraft,
-                                                onValueChange = { cloudModelDraft = it },
-                                                placeholder = strings.aiCustomModelPlaceholder
                                             )
                                         }
-                                    }
 
-                                    RemoteTestConnectionRow(
-                                        hasClickedPreview = hasClickedRemoteTestPreview,
-                                        onTestClick = { hasClickedRemoteTestPreview = true }
-                                    )
+                                        EndpointHealthStatusBar(
+                                            status = activeCloudProfile.healthStatus,
+                                            latencyMs = activeCloudProfile.lastLatencyMs,
+                                            onRecheckClick = onCheckCloudHealth
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -546,7 +517,7 @@ fun AiModelEndpointPanel(
                 Spacer(modifier = Modifier.height(6.dp))
                 SettingItemDivider()
 
-                // 2C. 断网离线兜底策略（已绑定真实持久化策略开关）
+                // 2C. 断网离线兜底策略
                 val strategyIdx = if (offlineFallbackMode == OfflineFallbackMode.KEEP_PENDING) 1 else 0
                 val currentStrategyText = strings.aiOfflineStrategyOptions.getOrElse(strategyIdx) {
                     strings.aiOfflineStrategyOptions.first()
@@ -573,80 +544,6 @@ fun AiModelEndpointPanel(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun RemoteTestConnectionRow(
-    hasClickedPreview: Boolean,
-    onTestClick: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = if (hasClickedPreview) {
-                strings.aiConnectionStatusUiPreview
-            } else {
-                strings.aiConnectionStatusIdle
-            },
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
-            color = if (hasClickedPreview) {
-                MorandiGreen
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-
-        Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-
-        MiniActionChip(
-            text = strings.aiBtnTestConnection,
-            accentColor = MorandiBlue,
-            filled = true,
-            onClick = onTestClick
-        )
-    }
-}
-
-@Composable
-private fun MiniActionChip(
-    text: String,
-    accentColor: Color,
-    filled: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    val bg = if (filled) {
-        accentColor.copy(alpha = 0.16f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val border = accentColor.copy(alpha = if (filled) 0.55f else 0.38f)
-
-    Box(
-        modifier = Modifier
-            .alpha(if (enabled) 1f else 0.50f)
-            .clip(RoundedCornerShape(6.dp))
-            .background(bg)
-            .border(width = 0.8.dp, color = border, shape = RoundedCornerShape(6.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 

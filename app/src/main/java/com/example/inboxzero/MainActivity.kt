@@ -7,13 +7,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
@@ -21,6 +31,7 @@ import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
 import com.example.inboxzero.ui.screens.inbox.InboxScreen
 import com.example.inboxzero.ui.screens.inbox.InboxViewModel
+import com.example.inboxzero.ui.screens.settings.CloudApiConsoleScreen
 import com.example.inboxzero.ui.screens.settings.SettingsScreen
 import com.example.inboxzero.ui.screens.settings.SettingsViewModel
 import com.example.inboxzero.ui.theme.InboxZeroTheme
@@ -57,6 +68,9 @@ class MainActivity : ComponentActivity() {
             val currentLanguage by userPreferenceSettings.language.collectAsState()
             val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
             val selectedChannel by userPreferenceSettings.selectedEndpointChannel.collectAsState()
+            val settingsAiUiState by settingsViewModel.aiUiState.collectAsState()
+
+            var isCloudConsoleOpen by rememberSaveable { mutableStateOf(false) }
 
             // Android 17 (API 37+) 模拟器直连 10.0.2.2 与局域网 Wi-Fi 扫描需要申请本地网络运行时权限
             val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
@@ -100,21 +114,54 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainScaffold(
-                        inboxPageContent = {
-                            InboxScreen(viewModel = inboxViewModel)
-                        },
-                        analyticsPageContent = {
-                            AnalyticsScreen()
-                        },
-                        settingsPageContent = {
-                            SettingsScreen(
-                                viewModel = settingsViewModel,
-                                userPreferenceSettings = userPreferenceSettings,
-                                isDarkModeEffective = isDarkModeEffective
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        MainScaffold(
+                            inboxPageContent = {
+                                InboxScreen(viewModel = inboxViewModel)
+                            },
+                            analyticsPageContent = {
+                                AnalyticsScreen()
+                            },
+                            settingsPageContent = {
+                                SettingsScreen(
+                                    viewModel = settingsViewModel,
+                                    userPreferenceSettings = userPreferenceSettings,
+                                    isDarkModeEffective = isDarkModeEffective,
+                                    onOpenCloudConsole = { isCloudConsoleOpen = true }
+                                )
+                            }
+                        )
+
+                        // 独立二级全屏页面：线上云端 API 管理控制台
+                        AnimatedVisibility(
+                            visible = isCloudConsoleOpen,
+                            enter = slideInHorizontally(
+                                initialOffsetX = { fullWidth -> fullWidth / 4 },
+                                animationSpec = tween(durationMillis = 220)
+                            ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                            exit = slideOutHorizontally(
+                                targetOffsetX = { fullWidth -> fullWidth / 4 },
+                                animationSpec = tween(durationMillis = 200)
+                            ) + fadeOut(animationSpec = tween(durationMillis = 160))
+                        ) {
+                            CloudApiConsoleScreen(
+                                savedProfiles = settingsAiUiState.cloudProfiles,
+                                activeProfileId = settingsAiUiState.activeCloudProfile?.id,
+                                onSelectActiveProfile = { settingsViewModel.selectActiveCloudProfile(it) },
+                                onSaveProfile = { existingId, provider, baseUrl, apiKey, modelName ->
+                                    settingsViewModel.saveCloudProfileUiPreview(
+                                        existingId = existingId,
+                                        provider = provider,
+                                        baseUrl = baseUrl,
+                                        apiKey = apiKey,
+                                        modelName = modelName
+                                    )
+                                },
+                                onDeleteProfile = { settingsViewModel.deleteCloudProfileUiPreview(it) },
+                                onNavigateBack = { isCloudConsoleOpen = false }
                             )
                         }
-                    )
+                    }
                 }
             }
         }

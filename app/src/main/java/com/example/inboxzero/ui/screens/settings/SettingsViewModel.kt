@@ -11,8 +11,12 @@ import com.example.inboxzero.core.ai.discovery.LanHostCandidate
 import com.example.inboxzero.core.ai.discovery.LanOllamaScanner
 import com.example.inboxzero.core.ai.scheduler.AiAnalysisCoordinator
 import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.data.model.CloudApiProfile
+import com.example.inboxzero.data.model.CloudProviderType
+import com.example.inboxzero.data.model.EndpointHealthStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,9 +68,16 @@ data class SettingsAiUiState(
     val lanManualConnectFailed: Boolean = false,
     val lanAvailableModels: List<String> = emptyList(),
     val selectedLanModel: String = "",
+    // 线上云端 API 配置列表与当前激活项
+    val cloudProfiles: List<CloudApiProfile> = emptyList(),
+    val activeCloudProfileId: String? = null,
     // 离线降级策略
     val offlineFallbackMode: OfflineFallbackMode = OfflineFallbackMode.LOCAL_HEURISTIC
-)
+) {
+    val activeCloudProfile: CloudApiProfile?
+        get() = cloudProfiles.firstOrNull { it.id == activeCloudProfileId }
+            ?: cloudProfiles.firstOrNull()
+}
 
 /**
  * 设置页状态中枢 (Settings ViewModel)
@@ -86,6 +97,8 @@ class SettingsViewModel(
     private val isEmulator = AiEndpointConfig.isRunningOnEmulator()
     private val _localScanState = MutableStateFlow(LocalTunnelScanState.IDLE)
     private val _lanRuntime = MutableStateFlow(LanRuntimeState())
+    private val _cloudProfiles = MutableStateFlow<List<CloudApiProfile>>(emptyList())
+    private val _activeCloudProfileId = MutableStateFlow<String?>(null)
 
     private var activeLocalScanJob: Job? = null
     private var activeLanScanJob: Job? = null
@@ -137,12 +150,20 @@ class SettingsViewModel(
         val selectedModel: String
     )
 
+    private val cloudStateFlow = combine(
+        _cloudProfiles,
+        _activeCloudProfileId
+    ) { profiles, activeId ->
+        profiles to activeId
+    }
+
     val aiUiState: StateFlow<SettingsAiUiState> = combine(
         channelSelectionFlow,
         localModelFlow,
         lanModelFlow,
+        cloudStateFlow,
         userPreferenceSettings.offlineFallbackMode
-    ) { (showAllDebug, visible, channel), (localScan, localModels, selectedLocal), lanSnap, fallbackMode ->
+    ) { (showAllDebug, visible, channel), (localScan, localModels, selectedLocal), lanSnap, (cloudList, activeCloudId), fallbackMode ->
         SettingsAiUiState(
             localScanState = localScan,
             isEmulatorEnvironment = isEmulator,
@@ -158,6 +179,8 @@ class SettingsViewModel(
             lanManualConnectFailed = lanSnap.runtime.manualConnectFailed,
             lanAvailableModels = lanSnap.models,
             selectedLanModel = lanSnap.selectedModel,
+            cloudProfiles = cloudList,
+            activeCloudProfileId = activeCloudId,
             offlineFallbackMode = fallbackMode
         )
     }.stateIn(
@@ -371,6 +394,66 @@ class SettingsViewModel(
 
     fun setOfflineFallbackMode(mode: OfflineFallbackMode) {
         userPreferenceSettings.setOfflineFallbackMode(mode)
+    }
+
+    // --- 线上云端 API 配置管理与活性检测（当前阶段提供 UI 状态闭环，下一步接入持久化与真实网络握手）---
+
+    fun selectActiveCloudProfile(profileId: String) {
+        if (_cloudProfiles.value.any { it.id == profileId }) {
+            _activeCloudProfileId.value = profileId
+        }
+    }
+
+    fun saveCloudProfileUiPreview(
+        existingId: String?,
+        provider: CloudProviderType,
+        baseUrl: String,
+        apiKey: String,
+        modelName: String
+    ) {
+        val targetId = existingId ?: "cloud_${System.currentTimeMillis()}"
+        val updatedProfile = CloudApiProfile(
+            id = targetId,
+            provider = provider,
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            modelName = modelName,
+            healthStatus = EndpointHealthStatus.ONLINE,
+            lastLatencyMs = 238L
+        )
+        val currentList = _cloudProfiles.value
+        val nextList = if (existingId != null && currentList.any { it.id == existingId }) {
+            currentList.map { if (it.id == existingId) updatedProfile else it }
+        } else {
+            currentList + updatedProfile
+        }
+        _cloudProfiles.value = nextList
+        if (_activeCloudProfileId.value == null || existingId == null) {
+            _activeCloudProfileId.value = targetId
+        }
+    }
+
+    fun deleteCloudProfileUiPreview(profileId: String) {
+        val remaining = _cloudProfiles.value.filterNot { it.id == profileId }
+        _cloudProfiles.value = remaining
+        if (_activeCloudProfileId.value == profileId) {
+            _activeCloudProfileId.value = remaining.firstOrNull()?.id
+        }
+    }
+
+    fun checkActiveCloudHealthUiPreview() {
+        val activeId = _activeCloudProfileId.value ?: _cloudProfiles.value.firstOrNull()?.id ?: return
+        viewModelScope.launch {
+            _cloudProfiles.value = _cloudProfiles.value.map {
+                if (it.id == activeId) it.copy(healthStatus = EndpointHealthStatus.CHECKING) else it
+            }
+            delay(420L)
+            _cloudProfiles.value = _cloudProfiles.value.map {
+                if (it.id == activeId) {
+                    it.copy(healthStatus = EndpointHealthStatus.ONLINE, lastLatencyMs = 225L)
+                } else it
+            }
+        }
     }
 
     companion object {
