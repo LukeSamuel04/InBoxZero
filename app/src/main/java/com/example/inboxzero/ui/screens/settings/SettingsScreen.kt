@@ -62,6 +62,7 @@ import com.example.inboxzero.ui.components.settings.SettingCollapsibleCard
 import com.example.inboxzero.ui.components.settings.SettingItemBase
 import com.example.inboxzero.ui.components.settings.SettingItemDivider
 import com.example.inboxzero.ui.components.settings.SettingSwitchItem
+import com.example.inboxzero.ui.components.settings.colorForChannel
 import com.example.inboxzero.ui.components.settings.formatChannelTabLabel
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.theme.AppLanguage
@@ -287,13 +288,18 @@ fun SettingsScreen(
             strings.summaryAiRightBaseline
         }
 
+        val activeChannelColor = colorForChannel(
+            channel = aiUiState.selectedChannel,
+            isFourTabMode = aiUiState.visibleChannels.size >= 4
+        )
+
         SettingCollapsibleCard(
             icon = Icons.Outlined.AutoAwesome,
-            iconTint = if (isAiEngineEnabled) MorandiBlue else MorandiTeal,
+            iconTint = if (isAiEngineEnabled) activeChannelColor else MorandiTeal,
             title = strings.sectionAiEngine,
             subtitle = aiSubtitle,
             statusBadgeText = aiBadge,
-            statusBadgeColor = if (isAiEngineEnabled) MorandiBlue else MorandiTeal,
+            statusBadgeColor = if (isAiEngineEnabled) activeChannelColor else MorandiTeal,
             isExpanded = isAiSectionExpanded,
             onExpandChange = { isAiSectionExpanded = it }
         ) {
@@ -325,7 +331,8 @@ fun SettingsScreen(
                 onLanModelSelected = { viewModel.selectLanModel(it) },
                 offlineFallbackMode = aiUiState.offlineFallbackMode,
                 onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },
-                onActivePreviewModelChange = { activePreviewModel = it }
+                onActivePreviewModelChange = { activePreviewModel = it },
+                isHapticEnabled = isHapticEnabled
             )
         }
 

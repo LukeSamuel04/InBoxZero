@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,14 +42,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
+import com.example.inboxzero.ui.components.shared.carousels.CenterSnapWheelPicker
+import com.example.inboxzero.ui.components.shared.carousels.WheelPickerOption
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
-import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.screens.settings.LanScanState
 import com.example.inboxzero.ui.screens.settings.LocalTunnelScanState
 import com.example.inboxzero.ui.theme.AppStrings
@@ -118,6 +124,7 @@ fun AiModelEndpointPanel(
     offlineFallbackMode: OfflineFallbackMode,
     onOfflineFallbackModeChange: (OfflineFallbackMode) -> Unit,
     onActivePreviewModelChange: (String) -> Unit,
+    isHapticEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -153,14 +160,21 @@ fun AiModelEndpointPanel(
         onActivePreviewModelChange(currentPreviewModel)
     }
 
-    val useCompactTabLabels = visibleChannels.size >= 4
-    val pillLabels = visibleChannels.map { ch ->
-        formatChannelTabLabel(channel = ch, strings = strings, compact = useCompactTabLabels)
+    val isFourChannelMode = visibleChannels.size >= 4
+    val wheelOptions = visibleChannels.map { ch ->
+        WheelPickerOption(
+            id = ch.name,
+            title = formatChannelTabLabel(channel = ch, strings = strings, compact = false),
+            icon = iconForChannel(ch),
+            accentColor = colorForChannel(channel = ch, isFourTabMode = isFourChannelMode)
+        )
     }
-    val pillColors = visibleChannels.map { ch ->
-        colorForChannel(channel = ch, isFourTabMode = useCompactTabLabels)
-    }
-    val selectedPillIndex = visibleChannels.indexOf(selectedChannel).coerceAtLeast(0)
+    val selectedWheelIndex = visibleChannels.indexOf(selectedChannel).coerceAtLeast(0)
+    val unifiedPodBgColor = lerp(
+        MaterialTheme.colorScheme.surface,
+        MaterialTheme.colorScheme.background,
+        0.65f
+    )
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 1. AI 引擎总闸开关
@@ -173,7 +187,7 @@ fun AiModelEndpointPanel(
             thumbIcon = Icons.Filled.AutoAwesome
         )
 
-        // 2. 开启状态下平滑展开连接端点工作台
+        // 2. 开启状态下平滑展开一体化算力与模型内聚子舱
         AnimatedVisibility(
             visible = isAiEngineEnabled,
             enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
@@ -183,36 +197,43 @@ fun AiModelEndpointPanel(
                 SettingItemDivider()
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 2A. 环境自适应端点通道胶囊（默认裁剪无关项，调试模式展开全通道）
-                SettingFieldHeader(label = strings.aiEndpointModeLabel)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SegmentedPillRow(
-                    options = pillLabels,
-                    selectedIndex = selectedPillIndex,
-                    onOptionSelected = { idx ->
-                        val chosenChannel = visibleChannels.getOrNull(idx) ?: return@SegmentedPillRow
-                        hasClickedRemoteTestPreview = false
-                        onChannelSelected(chosenChannel)
-                    },
-                    optionColors = pillColors
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 2B. 内嵌式端点参数子卡片
-                Box(
+                // 2A + 2B 合舱：上半区为无框轻盈胶囊拨盘，细分割线下方无缝衔接当前通道的模型选择与状态灯
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(unifiedPodBgColor)
                         .border(
                             width = 0.8.dp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.13f),
-                            shape = RoundedCornerShape(11.dp)
+                            shape = RoundedCornerShape(12.dp)
                         )
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
+                    SettingFieldHeader(label = strings.aiEndpointModeLabel)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    CenterSnapWheelPicker(
+                        options = wheelOptions,
+                        selectedIndex = selectedWheelIndex,
+                        edgeFadeColor = unifiedPodBgColor,
+                        isHapticEnabled = isHapticEnabled,
+                        onOptionSelected = { idx ->
+                            val chosenChannel = visibleChannels.getOrNull(idx) ?: return@CenterSnapWheelPicker
+                            hasClickedRemoteTestPreview = false
+                            onChannelSelected(chosenChannel)
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(9.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(0.6.dp)
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f))
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     AnimatedContent(
                         targetState = selectedChannel,
                         transitionSpec = {
@@ -646,9 +667,9 @@ internal fun formatChannelTabLabel(
     }
 }
 
-private fun colorForChannel(
+internal fun colorForChannel(
     channel: AiEndpointChannel,
-    isFourTabMode: Boolean
+    isFourTabMode: Boolean = false
 ): Color {
     return when (channel) {
         AiEndpointChannel.EMULATOR_DIRECT -> MorandiGreen
@@ -656,4 +677,11 @@ private fun colorForChannel(
         AiEndpointChannel.LAN_WIFI -> MorandiTeal
         AiEndpointChannel.CLOUD_API -> MorandiBlue
     }
+}
+
+private fun iconForChannel(channel: AiEndpointChannel) = when (channel) {
+    AiEndpointChannel.EMULATOR_DIRECT -> Icons.Outlined.Devices
+    AiEndpointChannel.USB_TUNNEL -> Icons.Outlined.Usb
+    AiEndpointChannel.LAN_WIFI -> Icons.Outlined.Wifi
+    AiEndpointChannel.CLOUD_API -> Icons.Outlined.CloudQueue
 }
