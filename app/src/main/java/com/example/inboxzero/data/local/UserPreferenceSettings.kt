@@ -3,6 +3,8 @@ package com.example.inboxzero.data.local
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.inboxzero.BuildConfig
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
+import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,7 +72,53 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putBoolean(KEY_AI_ENGINE, enabled).apply()
     }
 
-    // --- 5. 本机动态可用模型缓存列表与当前激活模型 ---
+    // --- 5. 连接通道裁剪调试开关与当前激活通道 ---
+    private val _isShowAllChannelsDebug = MutableStateFlow(
+        prefs.getBoolean(KEY_SHOW_ALL_CHANNELS_DEBUG, false)
+    )
+    val isShowAllChannelsDebug: StateFlow<Boolean> = _isShowAllChannelsDebug.asStateFlow()
+
+    private val _selectedEndpointChannel = MutableStateFlow(loadSelectedEndpointChannel())
+    val selectedEndpointChannel: StateFlow<AiEndpointChannel> = _selectedEndpointChannel.asStateFlow()
+
+    private fun loadSelectedEndpointChannel(): AiEndpointChannel {
+        val defaultChannel = AiEndpointConfig.defaultEndpointChannel()
+        val savedName = prefs.getString(KEY_SELECTED_ENDPOINT_CHANNEL, defaultChannel.name)
+            ?: defaultChannel.name
+        val parsed = runCatching { AiEndpointChannel.valueOf(savedName) }
+            .getOrDefault(defaultChannel)
+        return AiEndpointConfig.resolveVisibleChannel(
+            selected = parsed,
+            showAllDebug = _isShowAllChannelsDebug.value
+        )
+    }
+
+    fun setSelectedEndpointChannel(channel: AiEndpointChannel) {
+        val resolved = AiEndpointConfig.resolveVisibleChannel(
+            selected = channel,
+            showAllDebug = _isShowAllChannelsDebug.value
+        )
+        _selectedEndpointChannel.value = resolved
+        prefs.edit().putString(KEY_SELECTED_ENDPOINT_CHANNEL, resolved.name).apply()
+    }
+
+    fun setShowAllChannelsDebug(enabled: Boolean) {
+        _isShowAllChannelsDebug.value = enabled
+        prefs.edit().putBoolean(KEY_SHOW_ALL_CHANNELS_DEBUG, enabled).apply()
+
+        if (!enabled) {
+            val coerced = AiEndpointConfig.resolveVisibleChannel(
+                selected = _selectedEndpointChannel.value,
+                showAllDebug = false
+            )
+            if (coerced != _selectedEndpointChannel.value) {
+                _selectedEndpointChannel.value = coerced
+                prefs.edit().putString(KEY_SELECTED_ENDPOINT_CHANNEL, coerced.name).apply()
+            }
+        }
+    }
+
+    // --- 6. 本机动态可用模型缓存列表与当前激活模型 ---
     private val initialFallbackModels: List<String> = buildList {
         val fromCandidates = BuildConfig.AI_MODEL_CANDIDATES
             .split(",")
@@ -185,6 +233,8 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_DARK_MODE = "pref_dark_mode"
         private const val KEY_FONT_SCALE_INDEX = "pref_font_scale_index"
         private const val KEY_AI_ENGINE = "pref_ai_engine_enabled"
+        private const val KEY_SHOW_ALL_CHANNELS_DEBUG = "pref_show_all_channels_debug"
+        private const val KEY_SELECTED_ENDPOINT_CHANNEL = "pref_selected_endpoint_channel"
         private const val KEY_CACHED_LOCAL_MODELS = "pref_cached_local_models"
         private const val KEY_SELECTED_AI_MODEL = "pref_selected_ai_model"
         private const val KEY_OFFLINE_FALLBACK_MODE = "pref_offline_fallback_mode"

@@ -36,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +53,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.ui.components.settings.AiModelEndpointPanel
@@ -62,6 +62,7 @@ import com.example.inboxzero.ui.components.settings.SettingCollapsibleCard
 import com.example.inboxzero.ui.components.settings.SettingItemBase
 import com.example.inboxzero.ui.components.settings.SettingItemDivider
 import com.example.inboxzero.ui.components.settings.SettingSwitchItem
+import com.example.inboxzero.ui.components.settings.formatChannelTabLabel
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.theme.AppLanguage
 import com.example.inboxzero.ui.theme.LocalAppStrings
@@ -123,8 +124,7 @@ fun SettingsScreen(
     var isAppearanceExpanded by rememberSaveable { mutableStateOf(false) }
     var isDataExpanded by rememberSaveable { mutableStateOf(false) }
 
-    // 4. AI 端点模式与当前展示模型简述同步
-    var selectedEndpointMode by rememberSaveable { mutableIntStateOf(0) }
+    // 4. AI 当前展示模型简述同步
     var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
 
@@ -135,7 +135,7 @@ fun SettingsScreen(
     }
 
     val handleRefreshLocalModels = {
-        if (aiUiState.isEmulatorEnvironment &&
+        if (aiUiState.selectedChannel == AiEndpointChannel.EMULATOR_DIRECT &&
             AiEndpointConfig.needsLocalNetworkRuntimePermission(context)
         ) {
             localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)
@@ -267,7 +267,11 @@ fun SettingsScreen(
             strings.summaryAiLeftOff
         }
         val aiBadge = if (isAiEngineEnabled) {
-            strings.aiEndpointModeTabs.getOrElse(selectedEndpointMode) { "" }
+            formatChannelTabLabel(
+                channel = aiUiState.selectedChannel,
+                strings = strings,
+                compact = false
+            )
         } else {
             strings.summaryAiRightBaseline
         }
@@ -285,11 +289,10 @@ fun SettingsScreen(
             AiModelEndpointPanel(
                 isAiEngineEnabled = isAiEngineEnabled,
                 onAiEngineEnabledChange = { userPreferenceSettings.setAiEngineEnabled(it) },
-                selectedEndpointMode = selectedEndpointMode,
-                onEndpointModeChange = { selectedEndpointMode = it },
+                visibleChannels = aiUiState.visibleChannels,
+                selectedChannel = aiUiState.selectedChannel,
+                onChannelSelected = { viewModel.selectEndpointChannel(it) },
                 localScanState = aiUiState.localScanState,
-                isEmulatorEnvironment = aiUiState.isEmulatorEnvironment,
-                activeLocalBaseUrl = aiUiState.activeLocalBaseUrl,
                 localAvailableModels = aiUiState.localAvailableModels,
                 selectedLocalModel = aiUiState.selectedLocalModel,
                 onRefreshLocalModels = handleRefreshLocalModels,
@@ -435,19 +438,34 @@ fun SettingsScreen(
         }
 
         // =====================================================================
-        // 模块五：实验数据与存储
+        // 模块五：实验数据与存储（含全通道跨端调试覆盖开关）
         // =====================================================================
+        val isDebugAllChannels = aiUiState.isShowAllChannelsDebug
+
         SettingCollapsibleCard(
             icon = Icons.Outlined.Storage,
             iconTint = MorandiAmber,
             title = strings.sectionData,
             subtitle = strings.summaryDataLeft,
-            statusBadgeText = strings.summaryDataRight,
-            statusBadgeColor = MorandiAmber,
+            statusBadgeText = if (isDebugAllChannels) {
+                strings.summaryDataRightDebug
+            } else {
+                strings.summaryDataRight
+            },
+            statusBadgeColor = if (isDebugAllChannels) MorandiPurple else MorandiAmber,
             isExpanded = isDataExpanded,
             onExpandChange = { isDataExpanded = it }
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                SettingSwitchItem(
+                    title = strings.itemDebugAllChannels,
+                    subtitle = strings.itemDebugAllChannelsSub,
+                    isChecked = isDebugAllChannels,
+                    onCheckedChange = { viewModel.setShowAllChannelsDebug(it) }
+                )
+
+                SettingItemDivider()
+
                 SettingActionItem(
                     title = strings.itemExportCsv,
                     subtitle = strings.itemExportCsvSub,

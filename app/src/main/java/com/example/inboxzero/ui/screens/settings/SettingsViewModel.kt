@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.core.ai.scheduler.AiAnalysisCoordinator
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 本机 USB / ADB 隧道轻量扫描状态（零显存开销，仅读取模型清单验证连通性）
+ * 本机直连 / USB 隧道轻量扫描状态（零显存开销，仅读取模型清单验证连通性）
  */
 enum class LocalTunnelScanState {
     IDLE,
@@ -30,6 +32,9 @@ enum class LocalTunnelScanState {
 data class SettingsAiUiState(
     val localScanState: LocalTunnelScanState = LocalTunnelScanState.IDLE,
     val isEmulatorEnvironment: Boolean = AiEndpointConfig.isRunningOnEmulator(),
+    val isShowAllChannelsDebug: Boolean = false,
+    val visibleChannels: List<AiEndpointChannel> = AiEndpointConfig.visibleEndpointChannels(),
+    val selectedChannel: AiEndpointChannel = AiEndpointConfig.defaultEndpointChannel(),
     val activeLocalBaseUrl: String = AiEndpointConfig.strictLocalBaseUrl(),
     val localAvailableModels: List<String> = emptyList(),
     val selectedLocalModel: String = "",
@@ -40,9 +45,9 @@ data class SettingsAiUiState(
  * 设置页状态中枢 (Settings ViewModel)
  *
  * 核心职责：
- * 1. 严格一机一通道：模拟器只走内建宿主机直连 (`10.0.2.2`)，物理真机只走 USB 隧道 (`127.0.0.1`)，绝不暗箱混跳；
+ * 1. 环境自适应通道裁剪：模拟器默认仅展示 `模拟器直连` + `线上 API`；物理真机默认仅展示 `USB 隧道` + `局域网` + `线上 API`；开启调试开关后暴露全通道；
  * 2. 动态扫描本机 Ollama 对话模型并自动剔除纯向量工具模型，当电脑端删除旧模型时自动回退自愈；
- * 3. 在用户切换本地模型瞬间，后台异步发送 `keep_alive = 0` 通知 Ollama 卸载前序模型释放显存，杜绝多模型切换 OOM。
+ * 3. 模型切换与离线兜底策略持久化同步。
  */
 class SettingsViewModel(
     private val userPreferenceSettings: UserPreferenceSettings,
@@ -51,19 +56,35 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val isEmulator = AiEndpointConfig.isRunningOnEmulator()
-    private val strictLocalUrl = AiEndpointConfig.strictLocalBaseUrl(isEmulator)
     private val _localScanState = MutableStateFlow(LocalTunnelScanState.IDLE)
+    private var activeScanJob: Job? = null
+
+    private val channelSelectionState = combine(
+        userPreferenceSettings.isShowAllChannelsDebug,
+        userPreferenceSettings.selectedEndpointChannel
+    ) { showAllDebug, selectedChannel ->
+        val visible = AiEndpointConfig.visibleEndpointChannels(
+            isEmulator = isEmulator,
+            showAllDebug = showAllDebug
+        )
+        val effectiveChannel = if (selectedChannel in visible) selectedChannel else visible.first()
+        Triple(showAllDebug, visible, effectiveChannel)
+    }
 
     val aiUiState: StateFlow<SettingsAiUiState> = combine(
         _localScanState,
+        channelSelectionState,
         userPreferenceSettings.cachedLocalModels,
         userPreferenceSettings.selectedAiModel,
         userPreferenceSettings.offlineFallbackMode
-    ) { scanState, models, selectedModel, fallbackMode ->
+    ) { scanState, (showAllDebug, visible, channel), models, selectedModel, fallbackMode ->
         SettingsAiUiState(
             localScanState = scanState,
             isEmulatorEnvironment = isEmulator,
-            activeLocalBaseUrl = strictLocalUrl,
+            isShowAllChannelsDebug = showAllDebug,
+            visibleChannels = visible,
+            selectedChannel = channel,
+            activeLocalBaseUrl = AiEndpointConfig.localBaseUrlForChannel(channel, isEmulator),
             localAvailableModels = models,
             selectedLocalModel = selectedModel,
             offlineFallbackMode = fallbackMode
@@ -71,36 +92,60 @@ class SettingsViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SettingsAiUiState(
-            isEmulatorEnvironment = isEmulator,
-            activeLocalBaseUrl = strictLocalUrl,
-            localAvailableModels = userPreferenceSettings.availableAiModels,
-            selectedLocalModel = userPreferenceSettings.selectedAiModel.value,
-            offlineFallbackMode = userPreferenceSettings.offlineFallbackMode.value
-        )
+        initialValue = run {
+            val showAll = userPreferenceSettings.isShowAllChannelsDebug.value
+            val visible = AiEndpointConfig.visibleEndpointChannels(isEmulator, showAll)
+            val channel = userPreferenceSettings.selectedEndpointChannel.value
+                .let { if (it in visible) it else visible.first() }
+            SettingsAiUiState(
+                isEmulatorEnvironment = isEmulator,
+                isShowAllChannelsDebug = showAll,
+                visibleChannels = visible,
+                selectedChannel = channel,
+                activeLocalBaseUrl = AiEndpointConfig.localBaseUrlForChannel(channel, isEmulator),
+                localAvailableModels = userPreferenceSettings.availableAiModels,
+                selectedLocalModel = userPreferenceSettings.selectedAiModel.value,
+                offlineFallbackMode = userPreferenceSettings.offlineFallbackMode.value
+            )
+        }
     )
 
     init {
         viewModelScope.launch {
-            userPreferenceSettings.isAiEngineEnabled.collect { enabled ->
-                if (enabled) {
-                    refreshLocalTunnelModels()
+            combine(
+                userPreferenceSettings.isAiEngineEnabled,
+                userPreferenceSettings.selectedEndpointChannel
+            ) { enabled, channel -> enabled to channel }
+                .collect { (enabled, channel) ->
+                    if (enabled && channel.isLocalHostTunnel) {
+                        refreshLocalTunnelModels(channelOverride = channel)
+                    }
                 }
-            }
         }
     }
 
+    fun selectEndpointChannel(channel: AiEndpointChannel) {
+        userPreferenceSettings.setSelectedEndpointChannel(channel)
+    }
+
+    fun setShowAllChannelsDebug(enabled: Boolean) {
+        userPreferenceSettings.setShowAllChannelsDebug(enabled)
+    }
+
     /**
-     * 轻量扫描本机 Ollama 可用对话模型（严格走当前设备对应单一通道，0MB 显存开销）
+     * 轻量扫描当前选中本机通道的可用对话模型（0MB 显存开销）
      */
-    fun refreshLocalTunnelModels() {
-        if (_localScanState.value == LocalTunnelScanState.SCANNING) return
+    fun refreshLocalTunnelModels(
+        channelOverride: AiEndpointChannel = userPreferenceSettings.selectedEndpointChannel.value
+    ) {
+        activeScanJob?.cancel()
         _localScanState.value = LocalTunnelScanState.SCANNING
 
-        viewModelScope.launch {
+        val targetUrl = AiEndpointConfig.localBaseUrlForChannel(channelOverride, isEmulator)
+        activeScanJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 probeClient.fetchAvailableChatModels(
-                    baseUrl = strictLocalUrl,
+                    baseUrl = targetUrl,
                     connectTimeoutMs = 1_500
                 )
             }

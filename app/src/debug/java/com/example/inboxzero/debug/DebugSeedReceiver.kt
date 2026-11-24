@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.room.withTransaction
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -59,6 +60,10 @@ class DebugSeedReceiver : BroadcastReceiver() {
 
                         if (resetPrefs) {
                             app.userPreferenceSettings.setAiEngineEnabled(true)
+                            app.userPreferenceSettings.setShowAllChannelsDebug(false)
+                            app.userPreferenceSettings.setSelectedEndpointChannel(
+                                AiEndpointConfig.defaultEndpointChannel()
+                            )
                             app.userPreferenceSettings.setAutoFoldNoise(true)
                             app.userPreferenceSettings.setThresholdIndex(1)
                             val targetDefault = app.userPreferenceSettings.availableAiModels.firstOrNull()

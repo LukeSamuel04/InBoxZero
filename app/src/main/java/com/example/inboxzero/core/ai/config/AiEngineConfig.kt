@@ -20,6 +20,21 @@ enum class OfflineFallbackMode {
 }
 
 /**
+ * AI 推理计算端点通道枚举：
+ * - 默认按设备运行环境自动裁剪（模拟器仅展示 [EMULATOR_DIRECT] + [CLOUD_API]；物理真机仅展示 [USB_TUNNEL] + [LAN_WIFI] + [CLOUD_API]）；
+ * - 开启底部「显示全部连接通道（调试模式）」后完整暴露全部 4 个通道。
+ */
+enum class AiEndpointChannel {
+    EMULATOR_DIRECT,
+    USB_TUNNEL,
+    LAN_WIFI,
+    CLOUD_API;
+
+    val isLocalHostTunnel: Boolean
+        get() = this == EMULATOR_DIRECT || this == USB_TUNNEL
+}
+
+/**
  * 强时效即时卡片（验证码 / 登录确认）默认置顶倒计时窗口与过期降级分常量
  * - 当前开发测试阶段设为 30 秒 (30_000L)，后续实机使用仅需修改此常量即可调整为 3~5 分钟；
  * - 倒计时归零后自动降级为 15 分，确保在所有过滤阈值档位 (20/40/60) 下均自动收折进底部杂音舱。
@@ -86,11 +101,70 @@ data class AiEndpointConfig(
 
         /**
          * 严格一机一通道确定性地址：
-         * - 虚拟机环境：只走内建宿主机直连通道 (`10.0.2.2`)，绝不暗中混跳 USB；
-         * - 物理真机环境：只走 USB/ADB 映射通道 (`127.0.0.1`)。
+         * - 虚拟机环境：默认走内建宿主机直连通道 (`10.0.2.2`)；
+         * - 物理真机环境：默认走 USB/ADB 映射通道 (`127.0.0.1`)。
          */
         fun strictLocalBaseUrl(isEmulator: Boolean = isRunningOnEmulator()): String {
             return if (isEmulator) EMULATOR_DIRECT_BASE_URL else USB_ADB_BASE_URL
+        }
+
+        fun defaultEndpointChannel(isEmulator: Boolean = isRunningOnEmulator()): AiEndpointChannel {
+            return if (isEmulator) AiEndpointChannel.EMULATOR_DIRECT else AiEndpointChannel.USB_TUNNEL
+        }
+
+        /**
+         * 计算当前界面应展示的连接通道列表：
+         * - 调试全通道开启：展示全部 4 个通道；
+         * - 模拟器默认：仅展示 `模拟器直连` 与 `线上 API`；
+         * - 物理真机默认：仅展示 `USB 隧道`、`局域网` 与 `线上 API`。
+         */
+        fun visibleEndpointChannels(
+            isEmulator: Boolean = isRunningOnEmulator(),
+            showAllDebug: Boolean = false
+        ): List<AiEndpointChannel> {
+            if (showAllDebug) {
+                return listOf(
+                    AiEndpointChannel.EMULATOR_DIRECT,
+                    AiEndpointChannel.USB_TUNNEL,
+                    AiEndpointChannel.LAN_WIFI,
+                    AiEndpointChannel.CLOUD_API
+                )
+            }
+            return if (isEmulator) {
+                listOf(
+                    AiEndpointChannel.EMULATOR_DIRECT,
+                    AiEndpointChannel.CLOUD_API
+                )
+            } else {
+                listOf(
+                    AiEndpointChannel.USB_TUNNEL,
+                    AiEndpointChannel.LAN_WIFI,
+                    AiEndpointChannel.CLOUD_API
+                )
+            }
+        }
+
+        /**
+         * 若关闭调试模式后原先选中的通道被隐藏，自动平滑收敛回当前环境的首个可见通道
+         */
+        fun resolveVisibleChannel(
+            selected: AiEndpointChannel,
+            isEmulator: Boolean = isRunningOnEmulator(),
+            showAllDebug: Boolean = false
+        ): AiEndpointChannel {
+            val visible = visibleEndpointChannels(isEmulator = isEmulator, showAllDebug = showAllDebug)
+            return if (selected in visible) selected else visible.first()
+        }
+
+        fun localBaseUrlForChannel(
+            channel: AiEndpointChannel,
+            isEmulator: Boolean = isRunningOnEmulator()
+        ): String {
+            return when (channel) {
+                AiEndpointChannel.EMULATOR_DIRECT -> EMULATOR_DIRECT_BASE_URL
+                AiEndpointChannel.USB_TUNNEL -> USB_ADB_BASE_URL
+                else -> strictLocalBaseUrl(isEmulator)
+            }
         }
 
         /**
@@ -163,8 +237,9 @@ class AiConfigProvider(
 
     fun currentEndpointConfig(): AiEndpointConfig {
         val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
+        val activeChannel = userPreferenceSettings.selectedEndpointChannel.value
         val effectiveBaseUrl = if (AiEndpointConfig.isLoopbackLocalHostUrl(rawBaseUrl)) {
-            AiEndpointConfig.strictLocalBaseUrl()
+            AiEndpointConfig.localBaseUrlForChannel(activeChannel)
         } else {
             rawBaseUrl
         }

@@ -43,14 +43,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.screens.settings.LocalTunnelScanState
+import com.example.inboxzero.ui.theme.AppStrings
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
 import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiPurple
 import com.example.inboxzero.ui.theme.MorandiTeal
 
 private data class CloudProviderPreset(
@@ -92,11 +95,10 @@ private val CLOUD_PROVIDER_PRESETS = listOf(
 fun AiModelEndpointPanel(
     isAiEngineEnabled: Boolean,
     onAiEngineEnabledChange: (Boolean) -> Unit,
-    selectedEndpointMode: Int,
-    onEndpointModeChange: (Int) -> Unit,
+    visibleChannels: List<AiEndpointChannel>,
+    selectedChannel: AiEndpointChannel,
+    onChannelSelected: (AiEndpointChannel) -> Unit,
     localScanState: LocalTunnelScanState,
-    isEmulatorEnvironment: Boolean,
-    activeLocalBaseUrl: String,
     localAvailableModels: List<String>,
     selectedLocalModel: String,
     onRefreshLocalModels: () -> Unit,
@@ -122,14 +124,24 @@ fun AiModelEndpointPanel(
 
     var hasClickedRemoteTestPreview by rememberSaveable { mutableStateOf(false) }
 
-    val currentPreviewModel = when (selectedEndpointMode) {
-        0 -> selectedLocalModel
-        1 -> selectedLanModel
-        else -> cloudModelDraft.ifBlank { "cloud-model" }
+    val currentPreviewModel = when (selectedChannel) {
+        AiEndpointChannel.EMULATOR_DIRECT,
+        AiEndpointChannel.USB_TUNNEL -> selectedLocalModel
+        AiEndpointChannel.LAN_WIFI -> selectedLanModel
+        AiEndpointChannel.CLOUD_API -> cloudModelDraft.ifBlank { "cloud-model" }
     }
     LaunchedEffect(currentPreviewModel) {
         onActivePreviewModelChange(currentPreviewModel)
     }
+
+    val useCompactTabLabels = visibleChannels.size >= 4
+    val pillLabels = visibleChannels.map { ch ->
+        formatChannelTabLabel(channel = ch, strings = strings, compact = useCompactTabLabels)
+    }
+    val pillColors = visibleChannels.map { ch ->
+        colorForChannel(channel = ch, isFourTabMode = useCompactTabLabels)
+    }
+    val selectedPillIndex = visibleChannels.indexOf(selectedChannel).coerceAtLeast(0)
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 1. AI 引擎总闸开关
@@ -152,21 +164,19 @@ fun AiModelEndpointPanel(
                 SettingItemDivider()
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 2A. 端点模式切换胶囊 (本机隧道 / 局域网 / 线上 API)
+                // 2A. 环境自适应端点通道胶囊（默认裁剪无关项，调试模式展开全通道）
                 SettingFieldHeader(label = strings.aiEndpointModeLabel)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 SegmentedPillRow(
-                    options = strings.aiEndpointModeTabs,
-                    selectedIndex = selectedEndpointMode,
-                    onOptionSelected = { newMode ->
-                        onEndpointModeChange(newMode)
+                    options = pillLabels,
+                    selectedIndex = selectedPillIndex,
+                    onOptionSelected = { idx ->
+                        val chosenChannel = visibleChannels.getOrNull(idx) ?: return@SegmentedPillRow
                         hasClickedRemoteTestPreview = false
-                        if (newMode == 0) {
-                            onRefreshLocalModels()
-                        }
+                        onChannelSelected(chosenChannel)
                     },
-                    optionColors = listOf(MorandiGreen, MorandiTeal, MorandiBlue)
+                    optionColors = pillColors
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -185,42 +195,23 @@ fun AiModelEndpointPanel(
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     AnimatedContent(
-                        targetState = selectedEndpointMode,
+                        targetState = selectedChannel,
                         transitionSpec = {
                             fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
                                 fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
                         },
                         label = "EndpointModeFields"
-                    ) { mode ->
+                    ) { channel ->
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            when (mode) {
-                                // --- 模式 0：严格一机一通道（模拟器只走 10.0.2.2 直连，真机只走 127.0.0.1 USB 映射）---
-                                0 -> {
+                            when (channel) {
+                                // --- 通道 A / B：模拟器直连 或 真机 USB 隧道（地址系统固定自动路由，仅展示模型选择与状态灯）---
+                                AiEndpointChannel.EMULATOR_DIRECT,
+                                AiEndpointChannel.USB_TUNNEL -> {
                                     val isScanning = (localScanState == LocalTunnelScanState.SCANNING)
-
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SettingFieldHeader(
-                                            label = strings.aiLocalTunnelLabel,
-                                            trailingAction = {
-                                                EndpointTagBadge(
-                                                    text = if (isEmulatorEnvironment) {
-                                                        strings.aiLocalEmulatorBadge
-                                                    } else {
-                                                        strings.aiLocalTunnelBadge
-                                                    },
-                                                    accentColor = MorandiGreen
-                                                )
-                                            }
-                                        )
-                                        SettingInputField(
-                                            value = activeLocalBaseUrl,
-                                            onValueChange = {},
-                                            readOnly = true
-                                        )
-                                    }
+                                    val isEmulatorChannel = (channel == AiEndpointChannel.EMULATOR_DIRECT)
 
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         SettingFieldHeader(
@@ -249,7 +240,7 @@ fun AiModelEndpointPanel(
                                         )
                                     }
 
-                                    // 零显存开销的本机隧道实时状态提示行
+                                    // 零显存开销的本机通道实时状态提示行
                                     val (statusText, statusColor) = when {
                                         localScanState == LocalTunnelScanState.SCANNING -> {
                                             strings.aiLocalStatusScanning to MaterialTheme.colorScheme.primary
@@ -264,7 +255,7 @@ fun AiModelEndpointPanel(
                                             strings.aiLocalStatusEmpty to MorandiAmber
                                         }
                                         localScanState == LocalTunnelScanState.DISCONNECTED -> {
-                                            val disconnectedMsg = if (isEmulatorEnvironment) {
+                                            val disconnectedMsg = if (isEmulatorChannel) {
                                                 strings.aiLocalStatusDisconnectedEmulator
                                             } else {
                                                 strings.aiLocalStatusDisconnectedUsb
@@ -287,8 +278,8 @@ fun AiModelEndpointPanel(
                                     )
                                 }
 
-                                // --- 模式 1：局域网算力主机（保留测试连接按钮供局域网分支接入）---
-                                1 -> {
+                                // --- 通道 C：局域网算力主机（下一步接入自动扫描与免填地址）---
+                                AiEndpointChannel.LAN_WIFI -> {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         SettingFieldHeader(label = strings.aiLanUrlLabel)
                                         SettingInputField(
@@ -328,8 +319,8 @@ fun AiModelEndpointPanel(
                                     )
                                 }
 
-                                // --- 模式 2：线上云端兼容 API（保留测试连接按钮验证密钥与配额）---
-                                else -> {
+                                // --- 通道 D：线上云端兼容 API（后续分支升级为已验证配置选择器 + 弹窗）---
+                                AiEndpointChannel.CLOUD_API -> {
                                     val providerNames = strings.aiCloudProviders
                                     val safeProviderIdx = cloudProviderIndex.coerceIn(0, providerNames.lastIndex)
                                     val preset = CLOUD_PROVIDER_PRESETS.getOrElse(safeProviderIdx) {
@@ -478,26 +469,6 @@ private fun RemoteTestConnectionRow(
 }
 
 @Composable
-private fun EndpointTagBadge(
-    text: String,
-    accentColor: Color
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(accentColor.copy(alpha = 0.14f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            fontWeight = FontWeight.Bold,
-            color = accentColor
-        )
-    }
-}
-
-@Composable
 private fun MiniActionChip(
     text: String,
     accentColor: Color,
@@ -527,5 +498,34 @@ private fun MiniActionChip(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+internal fun formatChannelTabLabel(
+    channel: AiEndpointChannel,
+    strings: AppStrings,
+    compact: Boolean = false
+): String {
+    return when (channel) {
+        AiEndpointChannel.EMULATOR_DIRECT -> {
+            if (compact) strings.aiChannelTabEmulatorShort else strings.aiChannelTabEmulator
+        }
+        AiEndpointChannel.USB_TUNNEL -> {
+            if (compact) strings.aiChannelTabUsbShort else strings.aiChannelTabUsb
+        }
+        AiEndpointChannel.LAN_WIFI -> strings.aiChannelTabLan
+        AiEndpointChannel.CLOUD_API -> strings.aiChannelTabCloud
+    }
+}
+
+private fun colorForChannel(
+    channel: AiEndpointChannel,
+    isFourTabMode: Boolean
+): Color {
+    return when (channel) {
+        AiEndpointChannel.EMULATOR_DIRECT -> MorandiGreen
+        AiEndpointChannel.USB_TUNNEL -> if (isFourTabMode) MorandiPurple else MorandiGreen
+        AiEndpointChannel.LAN_WIFI -> MorandiTeal
+        AiEndpointChannel.CLOUD_API -> MorandiBlue
     }
 }
