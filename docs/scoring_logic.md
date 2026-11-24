@@ -1,12 +1,18 @@
-# InBoxZero 消息拓扑分类、动态防抖、验证码金卡、评分反馈与降级逻辑规范（v1.5）
+# InBoxZero 消息拓扑分类、动态防抖、验证码金卡、评分反馈与降级逻辑规范（v1.6）
 
 > **文档目的**：完整记录从 Android 系统通知拦截入库、`messageType` 拓扑分类、分层动态防抖（含 **0ms 疑似验证码快车道**）、**短效验证码 AI 判别与专属过期折叠栏**、**五档磁吸评分反馈飞轮（模式 A）**到断网离线确定性兜底的全部规则与代码契约。
+>
+> **相关架构文档索引**：
+> - 四通道算力架构与本地显存驻留控制：[compute_channels_and_local_vram.md](./compute_channels_and_local_vram.md)
+> - 云端商业 API 双适配器、三类探针分级与限流护栏：[cloud_api_adapters_and_rate_limiting.md](./cloud_api_adapters_and_rate_limiting.md)
+> - 真实停留遥测与反事实节省时间统计算法：[analytics_telemetry_and_time_models.md](./analytics_telemetry_and_time_models.md)
+> - 论文可复现基准种子集与三组评估模式：[testing_and_seeds.md](./testing_and_seeds.md)
 
 ---
 
 ## 1. 全局处理状态机定义 (`aiProcessStatus`)
 
-每条消息在 `messages` 热宽表（Database v4，见 `MessageEntity.kt`）中的生命周期由 `aiProcessStatus` 与强时效元数据协同驱动：
+每条消息在 `messages` 热宽表（Database v6，见 `MessageEntity.kt`）中的生命周期由 `aiProcessStatus` 与强时效元数据协同驱动：
 
 | 状态值 | 状态名称 | UI 呈现位置与角标样式 | 触发条件与代码落点 |
 | :---: | :--- | :--- | :--- |
@@ -45,9 +51,9 @@
 | **5** | 其他普通群聊（社交/生活/闲置拼单群） | **`9,000 ms`** | 充分吸收拼单接龙、闲聊表情包刷屏，大幅降低无效算力消耗 |
 | **封顶保护** | **单会话累计最大等待上限 (`maxWaitCapMs`)** | **`18,000 ms`** | 记录会话首条待处理消息进入时刻 `firstQueuedElapsedMs`，累计等待满 18s 强制发车结算，彻底杜绝百人大群持续刷屏导致无限重置饿死 |
 
-### 并发信号量保护
-- **本地/局域网端点（Ollama `127.0.0.1` / `10.0.2.2` / `192.168.x.x`）**：自动启用 `Semaphore(permits = 1)` 单路串行推理，防止多会话并发请求挤爆本地显卡显存（VRAM Thrashing）。
-- **云端商业 API 端点**：自动切换为 `Semaphore(permits = 3)` 并发通道，缩短多路消息同时到达时的排队尾延迟。
+### 并发信号量与账号分级流控保护
+- **本地/局域网端点（端侧本地 / 模拟器直连 / 局域网主机 Ollama）**：自动启用 `DynamicConcurrencyGate(permits = 1)` 单路串行推理 + `keep_alive` 显存常驻保护（详见 [compute_channels_and_local_vram.md](./compute_channels_and_local_vram.md)），防止多会话并发挤爆显存。
+- **云端商业 API 端点**：根据三类确定性账号探针（余额接口 / 标准响应头 / Gemini 付费专属模型门禁）自动分配并发车道与发车节流器——**商业满速 (`PAID_COMMERCIAL`)** 开放 **`6` 并发 + `0ms` 延迟**；**未核验网关 (`STANDARD_UNVERIFIED`)** 开放 **`3` 并发**；**免费节流 (`FREE_RESTRICTED`)** 收敛为 **`2` 并发 + 令牌桶发车器（前 3 桶 `0ms` 突发，后续 `5.5s` 错峰）**（详见 [cloud_api_adapters_and_rate_limiting.md](./cloud_api_adapters_and_rate_limiting.md)）。
 
 ---
 

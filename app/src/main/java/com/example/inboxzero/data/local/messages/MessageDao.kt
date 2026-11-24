@@ -198,6 +198,26 @@ interface MessageDao {
         newExpireAt: Long
     )
 
+    /**
+     * 将看板实测查看/操作毫秒数累加至该会话最新一条代表消息上（防止多消息会话在聚合求和时重复乘算）
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET viewDurationMs = viewDurationMs + :deltaMs
+        WHERE id = (
+            SELECT id FROM messages
+            WHERE sessionId = :sessionId
+            ORDER BY postTime DESC, id DESC
+            LIMIT 1
+        )
+        """
+    )
+    suspend fun addSessionViewDurationMs(
+        sessionId: String,
+        deltaMs: Long
+    )
+
     @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE packageName = :packageName AND senderName = :senderName AND messageType = :messageType AND isRead = 0")
     suspend fun markThreadAsRead(
         packageName: String,

@@ -56,7 +56,9 @@ data class InteractionState(
     val repliedAt: Long? = null,
     val archivedAt: Long? = null,
     val isBaselineSnapshot: Boolean = false,
-    val thresholdSnapshot: Int = 40
+    val thresholdSnapshot: Int = 40,
+    /** 用户在 InboxZero 看板内对该会话真实产生的有效阅读与交互累计毫秒数（含防发呆截断） */
+    val viewDurationMs: Long = 0L
 )
 
 /**

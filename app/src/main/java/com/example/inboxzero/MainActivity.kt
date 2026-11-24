@@ -29,6 +29,7 @@ import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
+import com.example.inboxzero.ui.screens.analytics.AnalyticsViewModel
 import com.example.inboxzero.ui.screens.inbox.InboxScreen
 import com.example.inboxzero.ui.screens.inbox.InboxViewModel
 import com.example.inboxzero.ui.screens.settings.CloudApiConsoleScreen
@@ -41,6 +42,14 @@ class MainActivity : ComponentActivity() {
     private val inboxViewModel: InboxViewModel by viewModels {
         val app = application as InboxZeroApplication
         InboxViewModel.provideFactory(
+            repository = app.repository,
+            userPreferenceSettings = app.userPreferenceSettings
+        )
+    }
+
+    private val analyticsViewModel: AnalyticsViewModel by viewModels {
+        val app = application as InboxZeroApplication
+        AnalyticsViewModel.provideFactory(
             repository = app.repository,
             userPreferenceSettings = app.userPreferenceSettings
         )
@@ -117,11 +126,14 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         MainScaffold(
-                            inboxPageContent = {
-                                InboxScreen(viewModel = inboxViewModel)
+                            inboxPageContent = { isInboxPageCurrent ->
+                                InboxScreen(
+                                    viewModel = inboxViewModel,
+                                    isInboxVisible = isInboxPageCurrent && !isCloudConsoleOpen
+                                )
                             },
                             analyticsPageContent = {
-                                AnalyticsScreen()
+                                AnalyticsScreen(viewModel = analyticsViewModel)
                             },
                             settingsPageContent = {
                                 SettingsScreen(

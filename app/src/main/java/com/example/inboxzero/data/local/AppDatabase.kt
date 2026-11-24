@@ -14,7 +14,7 @@ import com.example.inboxzero.data.local.rawlogs.RawLogDao
         MessageEntity::class,
         NotificationRawLogEntity::class
     ],
-    version = 5, // 已升级至 v5：新增 UserFeedbackRecord 评分反馈与纠偏字段组 (userFeedbackState / userTargetTier / feedbackAt / aiInitialIsAuth)
+    version = 6, // 已升级至 v6：InteractionState 新增 viewDurationMs 毫秒级真实卡片查看与扫视遥测字段
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
