@@ -176,7 +176,58 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putString(KEY_SELECTED_AI_MODEL, trimmed).apply()
     }
 
-    // --- 6. 断网或模型不可达时的离线兜底策略 ---
+    // --- 7. 局域网 Ollama 记忆主机地址与独立模型缓存 ---
+    private val _savedLanBaseUrl = MutableStateFlow(
+        prefs.getString(KEY_SAVED_LAN_BASE_URL, "")?.trim().orEmpty()
+    )
+    val savedLanBaseUrl: StateFlow<String> = _savedLanBaseUrl.asStateFlow()
+
+    fun setSavedLanBaseUrl(baseUrl: String) {
+        val clean = baseUrl.trim().trimEnd('/')
+        _savedLanBaseUrl.value = clean
+        prefs.edit().putString(KEY_SAVED_LAN_BASE_URL, clean).apply()
+    }
+
+    private val _cachedLanModels = MutableStateFlow(loadCachedLanModels())
+    val cachedLanModels: StateFlow<List<String>> = _cachedLanModels.asStateFlow()
+
+    private val _selectedLanModel = MutableStateFlow(loadSelectedLanModel())
+    val selectedLanModel: StateFlow<String> = _selectedLanModel.asStateFlow()
+
+    private fun loadCachedLanModels(): List<String> {
+        val raw = prefs.getString(KEY_CACHED_LAN_MODELS, null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
+    }
+
+    private fun loadSelectedLanModel(): String {
+        val fallback = _cachedLanModels.value.firstOrNull()
+            ?: _selectedAiModel.value
+        val saved = prefs.getString(KEY_SELECTED_LAN_MODEL, fallback)?.trim()
+        return if (!saved.isNullOrBlank()) saved else fallback
+    }
+
+    fun updateCachedLanModels(models: List<String>) {
+        val cleanList = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        _cachedLanModels.value = cleanList
+        prefs.edit().putString(KEY_CACHED_LAN_MODELS, cleanList.joinToString("\n")).apply()
+
+        if (cleanList.isNotEmpty() && _selectedLanModel.value !in cleanList) {
+            setSelectedLanModel(cleanList.first())
+        }
+    }
+
+    fun setSelectedLanModel(modelName: String) {
+        val trimmed = modelName.trim()
+        if (trimmed.isEmpty()) return
+        _selectedLanModel.value = trimmed
+        prefs.edit().putString(KEY_SELECTED_LAN_MODEL, trimmed).apply()
+    }
+
+    // --- 8. 断网或模型不可达时的离线兜底策略 ---
     private val _offlineFallbackMode = MutableStateFlow(loadOfflineFallbackMode())
     val offlineFallbackMode: StateFlow<OfflineFallbackMode> = _offlineFallbackMode.asStateFlow()
 
@@ -237,6 +288,9 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_SELECTED_ENDPOINT_CHANNEL = "pref_selected_endpoint_channel"
         private const val KEY_CACHED_LOCAL_MODELS = "pref_cached_local_models"
         private const val KEY_SELECTED_AI_MODEL = "pref_selected_ai_model"
+        private const val KEY_SAVED_LAN_BASE_URL = "pref_saved_lan_base_url"
+        private const val KEY_CACHED_LAN_MODELS = "pref_cached_lan_models"
+        private const val KEY_SELECTED_LAN_MODEL = "pref_selected_lan_model"
         private const val KEY_OFFLINE_FALLBACK_MODE = "pref_offline_fallback_mode"
         private const val KEY_AUTO_FOLD = "pref_auto_fold_noise"
         private const val KEY_THRESHOLD_INDEX = "pref_threshold_index"

@@ -131,7 +131,10 @@ fun SettingsScreen(
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        viewModel.refreshLocalTunnelModels()
+        when (aiUiState.selectedChannel) {
+            AiEndpointChannel.LAN_WIFI -> viewModel.scanOrRefreshLanModels(forceRadarScan = true)
+            else -> viewModel.refreshLocalTunnelModels()
+        }
     }
 
     val handleRefreshLocalModels = {
@@ -141,6 +144,14 @@ fun SettingsScreen(
             localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)
         } else {
             viewModel.refreshLocalTunnelModels()
+        }
+    }
+
+    val handleRefreshLanModels = {
+        if (AiEndpointConfig.needsLocalNetworkRuntimePermission(context)) {
+            localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)
+        } else {
+            viewModel.scanOrRefreshLanModels(forceRadarScan = true)
         }
     }
 
@@ -299,6 +310,19 @@ fun SettingsScreen(
                 onLocalModelSelected = { chosenModel ->
                     viewModel.selectLocalModel(chosenModel)
                 },
+                lanScanState = aiUiState.lanScanState,
+                lanDiscoveredDisplayHosts = aiUiState.lanDiscoveredDisplayHosts,
+                activeLanDisplayHost = aiUiState.activeLanDisplayHost,
+                lanLastLatencyMs = aiUiState.lanLastLatencyMs,
+                lanManualConnectFailed = aiUiState.lanManualConnectFailed,
+                lanAvailableModels = aiUiState.lanAvailableModels,
+                selectedLanModel = aiUiState.selectedLanModel,
+                onRefreshLanModels = handleRefreshLanModels,
+                onConnectManualLanHost = { rawHost, onConnected ->
+                    viewModel.connectManualLanHost(rawHost, onConnected)
+                },
+                onSelectDiscoveredLanHost = { viewModel.selectDiscoveredLanHost(it) },
+                onLanModelSelected = { viewModel.selectLanModel(it) },
                 offlineFallbackMode = aiUiState.offlineFallbackMode,
                 onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },
                 onActivePreviewModelChange = { activePreviewModel = it }

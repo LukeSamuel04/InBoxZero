@@ -63,12 +63,15 @@ data class AiEndpointConfig(
                 lower.contains("10.0.2.2") ||
                 lower.contains("localhost") ||
                 lower.contains("192.168.") ||
-                lower.contains("10.0.") ||
+                lower.contains("://10.") ||
+                lower.contains("://172.") ||
+                lower.contains("://100.") ||
                 lower.contains(":11434")
         }
     companion object {
         const val USB_ADB_BASE_URL: String = "http://127.0.0.1:11434/v1"
         const val EMULATOR_DIRECT_BASE_URL: String = "http://10.0.2.2:11434/v1"
+        const val UNCONFIGURED_LAN_SENTINEL_URL: String = "http://127.0.0.1:0/v1"
         const val LOCAL_OLLAMA_API_KEY: String = "ollama"
         const val PERMISSION_ACCESS_LOCAL_NETWORK: String = "android.permission.ACCESS_LOCAL_NETWORK"
 
@@ -236,22 +239,42 @@ class AiConfigProvider(
         get() = userPreferenceSettings.offlineFallbackMode.value
 
     fun currentEndpointConfig(): AiEndpointConfig {
-        val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
         val activeChannel = userPreferenceSettings.selectedEndpointChannel.value
-        val effectiveBaseUrl = if (AiEndpointConfig.isLoopbackLocalHostUrl(rawBaseUrl)) {
-            AiEndpointConfig.localBaseUrlForChannel(activeChannel)
-        } else {
-            rawBaseUrl
-        }
-        val effectiveApiKey = BuildConfig.AI_API_KEY.trim().ifEmpty { AiEndpointConfig.LOCAL_OLLAMA_API_KEY }
-        val activeModel = userPreferenceSettings.selectedAiModel.value
-            .trim()
-            .ifEmpty { BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" } }
+        val defaultModelFallback = BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" }
 
-        return AiEndpointConfig(
-            baseUrl = effectiveBaseUrl,
-            apiKey = effectiveApiKey,
-            modelName = activeModel
-        )
+        return when (activeChannel) {
+            AiEndpointChannel.LAN_WIFI -> {
+                val lanUrl = userPreferenceSettings.savedLanBaseUrl.value.trim().trimEnd('/')
+                val lanModel = userPreferenceSettings.selectedLanModel.value.trim()
+                    .ifEmpty { userPreferenceSettings.selectedAiModel.value.trim() }
+                    .ifEmpty { defaultModelFallback }
+
+                AiEndpointConfig(
+                    baseUrl = lanUrl.ifEmpty { AiEndpointConfig.UNCONFIGURED_LAN_SENTINEL_URL },
+                    apiKey = AiEndpointConfig.LOCAL_OLLAMA_API_KEY,
+                    modelName = lanModel
+                )
+            }
+
+            else -> {
+                val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
+                val effectiveBaseUrl = if (AiEndpointConfig.isLoopbackLocalHostUrl(rawBaseUrl)) {
+                    AiEndpointConfig.localBaseUrlForChannel(activeChannel)
+                } else {
+                    rawBaseUrl
+                }
+                val effectiveApiKey = BuildConfig.AI_API_KEY.trim()
+                    .ifEmpty { AiEndpointConfig.LOCAL_OLLAMA_API_KEY }
+                val activeModel = userPreferenceSettings.selectedAiModel.value
+                    .trim()
+                    .ifEmpty { defaultModelFallback }
+
+                AiEndpointConfig(
+                    baseUrl = effectiveBaseUrl,
+                    apiKey = effectiveApiKey,
+                    modelName = activeModel
+                )
+            }
+        }
     }
 }

@@ -1,6 +1,5 @@
 package com.example.inboxzero.ui.components.settings
 
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +46,7 @@ import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.ui.components.shared.dropdowns.SecondaryDropdown
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
+import com.example.inboxzero.ui.screens.settings.LanScanState
 import com.example.inboxzero.ui.screens.settings.LocalTunnelScanState
 import com.example.inboxzero.ui.theme.AppStrings
 import com.example.inboxzero.ui.theme.LocalAppStrings
@@ -54,6 +54,7 @@ import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiPurple
+import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiTeal
 
 private data class CloudProviderPreset(
@@ -103,17 +104,35 @@ fun AiModelEndpointPanel(
     selectedLocalModel: String,
     onRefreshLocalModels: () -> Unit,
     onLocalModelSelected: (String) -> Unit,
+    lanScanState: LanScanState,
+    lanDiscoveredDisplayHosts: List<String>,
+    activeLanDisplayHost: String,
+    lanLastLatencyMs: Long?,
+    lanManualConnectFailed: Boolean,
+    lanAvailableModels: List<String>,
+    selectedLanModel: String,
+    onRefreshLanModels: () -> Unit,
+    onConnectManualLanHost: (String, () -> Unit) -> Unit,
+    onSelectDiscoveredLanHost: (String) -> Unit,
+    onLanModelSelected: (String) -> Unit,
     offlineFallbackMode: OfflineFallbackMode,
     onOfflineFallbackModeChange: (OfflineFallbackMode) -> Unit,
     onActivePreviewModelChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val context = LocalContext.current
 
-    // 局域网与线上云端 UI 预览状态（留待下一阶段专门分支接入对应网络逻辑）
-    var lanUrlDraft by rememberSaveable { mutableStateOf("http://192.168.1.100:11434/v1") }
-    var selectedLanModel by rememberSaveable { mutableStateOf(selectedLocalModel) }
+    var manualLanIpDraft by rememberSaveable(activeLanDisplayHost) {
+        mutableStateOf(activeLanDisplayHost)
+    }
+    var isManualLanIpExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // 若自动雷达扫描未发现同网段主机，自动平滑展开纯数字 IP 兜底输入栏
+    LaunchedEffect(lanScanState) {
+        if (lanScanState == LanScanState.NOT_FOUND) {
+            isManualLanIpExpanded = true
+        }
+    }
 
     var cloudProviderIndex by rememberSaveable { mutableIntStateOf(0) }
     var cloudUrlDraft by rememberSaveable { mutableStateOf(CLOUD_PROVIDER_PRESETS[0].defaultUrl) }
@@ -127,7 +146,7 @@ fun AiModelEndpointPanel(
     val currentPreviewModel = when (selectedChannel) {
         AiEndpointChannel.EMULATOR_DIRECT,
         AiEndpointChannel.USB_TUNNEL -> selectedLocalModel
-        AiEndpointChannel.LAN_WIFI -> selectedLanModel
+        AiEndpointChannel.LAN_WIFI -> selectedLanModel.ifBlank { selectedLocalModel }
         AiEndpointChannel.CLOUD_API -> cloudModelDraft.ifBlank { "cloud-model" }
     }
     LaunchedEffect(currentPreviewModel) {
@@ -278,15 +297,22 @@ fun AiModelEndpointPanel(
                                     )
                                 }
 
-                                // --- 通道 C：局域网算力主机（下一步接入自动扫描与免填地址）---
+                                // --- 通道 C：局域网自动寻机与模型扫描（记忆秒连 -> 同网段雷达 -> 折叠纯数字 IP 兜底）---
                                 AiEndpointChannel.LAN_WIFI -> {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SettingFieldHeader(label = strings.aiLanUrlLabel)
-                                        SettingInputField(
-                                            value = lanUrlDraft,
-                                            onValueChange = { lanUrlDraft = it },
-                                            placeholder = strings.aiLanUrlPlaceholder
-                                        )
+                                    val isLanScanning = (lanScanState == LanScanState.SCANNING)
+
+                                    // 仅当同一 Wi-Fi 下发现 2 台以上 Ollama 主机时，才按需展示主机选择框
+                                    if (lanDiscoveredDisplayHosts.size > 1) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            SettingFieldHeader(label = strings.aiLanHostSelectLabel)
+                                            SettingSelectBox(
+                                                options = lanDiscoveredDisplayHosts,
+                                                selectedOption = activeLanDisplayHost.ifBlank {
+                                                    lanDiscoveredDisplayHosts.first()
+                                                },
+                                                onOptionSelected = onSelectDiscoveredLanHost
+                                            )
+                                        }
                                     }
 
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -294,29 +320,131 @@ fun AiModelEndpointPanel(
                                             label = strings.itemAiModel,
                                             trailingAction = {
                                                 MiniActionChip(
-                                                    text = strings.aiBtnRefreshModels,
+                                                    text = if (isLanScanning) {
+                                                        strings.aiBtnRefreshingModels
+                                                    } else {
+                                                        strings.aiLanBtnScan
+                                                    },
                                                     accentColor = MorandiTeal,
-                                                    onClick = {
-                                                        Toast.makeText(
-                                                            context,
-                                                            strings.aiConnectionStatusUiPreview,
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
+                                                    enabled = !isLanScanning,
+                                                    onClick = onRefreshLanModels
                                                 )
                                             }
                                         )
                                         SettingSelectBox(
-                                            options = localAvailableModels,
-                                            selectedOption = selectedLanModel,
-                                            onOptionSelected = { selectedLanModel = it }
+                                            options = lanAvailableModels,
+                                            selectedOption = if (lanAvailableModels.isEmpty()) {
+                                                strings.aiLocalEmptyDropdownHint
+                                            } else {
+                                                selectedLanModel
+                                            },
+                                            onOptionSelected = onLanModelSelected
                                         )
                                     }
 
-                                    RemoteTestConnectionRow(
-                                        hasClickedPreview = hasClickedRemoteTestPreview,
-                                        onTestClick = { hasClickedRemoteTestPreview = true }
-                                    )
+                                    val (lanStatusText, lanStatusColor) = when {
+                                        lanScanState == LanScanState.SCANNING -> {
+                                            strings.aiLanStatusScanning to MaterialTheme.colorScheme.primary
+                                        }
+                                        lanScanState == LanScanState.CONNECTED && lanAvailableModels.isNotEmpty() -> {
+                                            val formatted = if (lanLastLatencyMs != null) {
+                                                String.format(
+                                                    strings.aiLanStatusConnected,
+                                                    activeLanDisplayHost,
+                                                    lanLastLatencyMs,
+                                                    lanAvailableModels.size
+                                                )
+                                            } else {
+                                                String.format(
+                                                    strings.aiLanStatusConnectedNoLatency,
+                                                    activeLanDisplayHost,
+                                                    lanAvailableModels.size
+                                                )
+                                            }
+                                            formatted to MorandiGreen
+                                        }
+                                        lanScanState == LanScanState.CONNECTED -> {
+                                            strings.aiLanStatusEmpty.replace(
+                                                "%s",
+                                                activeLanDisplayHost
+                                            ) to MorandiAmber
+                                        }
+                                        lanManualConnectFailed -> {
+                                            strings.aiLanStatusConnectFailed to MorandiRed
+                                        }
+                                        lanScanState == LanScanState.NOT_FOUND -> {
+                                            strings.aiLanStatusNotFound to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                        }
+                                        else -> {
+                                            strings.aiLanStatusScanning to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = lanStatusText,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                                            fontWeight = FontWeight.Medium,
+                                            color = lanStatusColor,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        MiniActionChip(
+                                            text = if (isManualLanIpExpanded) {
+                                                strings.aiLanBtnCollapseIp
+                                            } else {
+                                                strings.aiLanBtnManualIp
+                                            },
+                                            accentColor = MorandiTeal,
+                                            onClick = { isManualLanIpExpanded = !isManualLanIpExpanded }
+                                        )
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = isManualLanIpExpanded,
+                                        enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                                        exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(top = 4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            SettingFieldHeader(label = strings.aiLanManualIpLabel)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                SettingInputField(
+                                                    value = manualLanIpDraft,
+                                                    onValueChange = { manualLanIpDraft = it },
+                                                    placeholder = strings.aiLanManualIpPlaceholder,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                MiniActionChip(
+                                                    text = strings.aiLanBtnConnect,
+                                                    accentColor = MorandiTeal,
+                                                    filled = true,
+                                                    enabled = manualLanIpDraft.isNotBlank() && !isLanScanning,
+                                                    onClick = {
+                                                        onConnectManualLanHost(manualLanIpDraft) {
+                                                            isManualLanIpExpanded = false
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 // --- 通道 D：线上云端兼容 API（后续分支升级为已验证配置选择器 + 弹窗）---

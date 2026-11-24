@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
@@ -55,19 +56,26 @@ class MainActivity : ComponentActivity() {
             val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
             val currentLanguage by userPreferenceSettings.language.collectAsState()
             val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
+            val selectedChannel by userPreferenceSettings.selectedEndpointChannel.collectAsState()
 
-            // Android 17 (API 37+) 模拟器直连 10.0.2.2 需要申请一次本地网络运行时权限
+            // Android 17 (API 37+) 模拟器直连 10.0.2.2 与局域网 Wi-Fi 扫描需要申请本地网络运行时权限
             val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { granted ->
                 if (granted) {
-                    settingsViewModel.refreshLocalTunnelModels()
+                    if (selectedChannel == AiEndpointChannel.LAN_WIFI) {
+                        settingsViewModel.scanOrRefreshLanModels(forceRadarScan = false)
+                    } else {
+                        settingsViewModel.refreshLocalTunnelModels()
+                    }
                 }
             }
 
-            LaunchedEffect(isAiEngineEnabled) {
+            LaunchedEffect(isAiEngineEnabled, selectedChannel) {
+                val requiresLocalSubnet = selectedChannel == AiEndpointChannel.EMULATOR_DIRECT ||
+                    selectedChannel == AiEndpointChannel.LAN_WIFI
                 if (isAiEngineEnabled &&
-                    AiEndpointConfig.isRunningOnEmulator() &&
+                    requiresLocalSubnet &&
                     AiEndpointConfig.needsLocalNetworkRuntimePermission(this@MainActivity)
                 ) {
                     localNetworkPermissionLauncher.launch(AiEndpointConfig.PERMISSION_ACCESS_LOCAL_NETWORK)

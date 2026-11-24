@@ -146,6 +146,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
 
         private fun switchLocalModelSafely(app: InboxZeroApplication, nextModel: String) {
             app.userPreferenceSettings.setSelectedAiModel(nextModel)
+            app.userPreferenceSettings.setSelectedLanModel(nextModel)
         }
 
         internal fun showToastOnMain(context: Context, text: String) {
