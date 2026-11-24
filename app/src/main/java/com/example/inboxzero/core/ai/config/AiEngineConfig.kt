@@ -5,8 +5,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.example.inboxzero.BuildConfig
+import com.example.inboxzero.core.ai.adapter.ApiModelRequestAdapter
+import com.example.inboxzero.core.ai.adapter.ApiModelResponseSanitizer
+import com.example.inboxzero.core.ai.adapter.CloudAccountTierProber
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.CloudAccountTier
 import java.util.Locale
 
 /**
@@ -54,10 +58,18 @@ data class AiEndpointConfig(
     val apiKey: String,
     val modelName: String,
     val connectTimeoutMs: Int = 2_500,
-    val readTimeoutMs: Int = 120_000
+    val readTimeoutMs: Int = 120_000,
+    val cloudProfileId: String? = null,
+    val accountTier: CloudAccountTier = CloudAccountTier.STANDARD_UNVERIFIED
 ) {
+    val isUnconfiguredSentinel: Boolean
+        get() = baseUrl.isBlank() ||
+            baseUrl == UNCONFIGURED_LAN_SENTINEL_URL ||
+            baseUrl == UNCONFIGURED_CLOUD_SENTINEL_URL
+
     val isLocalOrLanEndpoint: Boolean
         get() {
+            if (baseUrl == UNCONFIGURED_CLOUD_SENTINEL_URL) return false
             val lower = baseUrl.lowercase(Locale.ROOT)
             return lower.contains("127.0.0.1") ||
                 lower.contains("10.0.2.2") ||
@@ -72,6 +84,7 @@ data class AiEndpointConfig(
         const val USB_ADB_BASE_URL: String = "http://127.0.0.1:11434/v1"
         const val EMULATOR_DIRECT_BASE_URL: String = "http://10.0.2.2:11434/v1"
         const val UNCONFIGURED_LAN_SENTINEL_URL: String = "http://127.0.0.1:0/v1"
+        const val UNCONFIGURED_CLOUD_SENTINEL_URL: String = "https://unconfigured.invalid/v1"
         const val LOCAL_OLLAMA_API_KEY: String = "ollama"
         const val PERMISSION_ACCESS_LOCAL_NETWORK: String = "android.permission.ACCESS_LOCAL_NETWORK"
 
@@ -233,7 +246,10 @@ data class DebouncePolicy(
  */
 class AiConfigProvider(
     private val userPreferenceSettings: UserPreferenceSettings,
-    val debouncePolicy: DebouncePolicy = DebouncePolicy()
+    val debouncePolicy: DebouncePolicy = DebouncePolicy(),
+    val requestAdapter: ApiModelRequestAdapter = ApiModelRequestAdapter(),
+    val responseSanitizer: ApiModelResponseSanitizer = ApiModelResponseSanitizer(),
+    val tierProber: CloudAccountTierProber = CloudAccountTierProber()
 ) {
     val offlineFallbackMode: OfflineFallbackMode
         get() = userPreferenceSettings.offlineFallbackMode.value
@@ -243,6 +259,29 @@ class AiConfigProvider(
         val defaultModelFallback = BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" }
 
         return when (activeChannel) {
+            AiEndpointChannel.CLOUD_API -> {
+                val activeProfile = userPreferenceSettings.getActiveCloudProfile()
+                if (activeProfile != null) {
+                    AiEndpointConfig(
+                        baseUrl = activeProfile.baseUrl.trim().trimEnd('/'),
+                        apiKey = activeProfile.apiKey.trim(),
+                        modelName = activeProfile.modelName.trim(),
+                        connectTimeoutMs = 6_000,
+                        readTimeoutMs = 40_000,
+                        cloudProfileId = activeProfile.id,
+                        accountTier = activeProfile.accountTier
+                    )
+                } else {
+                    AiEndpointConfig(
+                        baseUrl = AiEndpointConfig.UNCONFIGURED_CLOUD_SENTINEL_URL,
+                        apiKey = "",
+                        modelName = "unconfigured-cloud",
+                        connectTimeoutMs = 1_000,
+                        readTimeoutMs = 1_000
+                    )
+                }
+            }
+
             AiEndpointChannel.LAN_WIFI -> {
                 val lanUrl = userPreferenceSettings.savedLanBaseUrl.value.trim().trimEnd('/')
                 val lanModel = userPreferenceSettings.selectedLanModel.value.trim()

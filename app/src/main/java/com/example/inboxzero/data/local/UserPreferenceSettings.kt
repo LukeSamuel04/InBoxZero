@@ -6,6 +6,9 @@ import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
+import com.example.inboxzero.data.model.CloudAccountTier
+import com.example.inboxzero.data.model.CloudApiProfile
+import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -227,6 +230,124 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putString(KEY_SELECTED_LAN_MODEL, trimmed).apply()
     }
 
+    // --- 7B. 线上云端 API 档案私有持久化列表与当前激活档案 ID ---
+    private val _savedCloudProfiles = MutableStateFlow(loadSavedCloudProfiles())
+    val savedCloudProfiles: StateFlow<List<CloudApiProfile>> = _savedCloudProfiles.asStateFlow()
+
+    private val _activeCloudProfileId = MutableStateFlow(loadActiveCloudProfileId())
+    val activeCloudProfileId: StateFlow<String?> = _activeCloudProfileId.asStateFlow()
+
+    private fun loadSavedCloudProfiles(): List<CloudApiProfile> {
+        val raw = prefs.getString(KEY_SAVED_CLOUD_PROFILES, null)
+        return CloudApiProfile.deserializeListFromJson(raw)
+    }
+
+    private fun loadActiveCloudProfileId(): String? {
+        val profiles = _savedCloudProfiles.value
+        if (profiles.isEmpty()) return null
+        val savedId = prefs.getString(KEY_ACTIVE_CLOUD_PROFILE_ID, null)?.trim()
+        return if (!savedId.isNullOrEmpty() && profiles.any { it.id == savedId }) {
+            savedId
+        } else {
+            profiles.first().id
+        }
+    }
+
+    fun getActiveCloudProfile(): CloudApiProfile? {
+        val list = _savedCloudProfiles.value
+        if (list.isEmpty()) return null
+        val activeId = _activeCloudProfileId.value
+        return list.firstOrNull { it.id == activeId } ?: list.first()
+    }
+
+    fun setActiveCloudProfileId(profileId: String?) {
+        val list = _savedCloudProfiles.value
+        val validId = when {
+            list.isEmpty() -> null
+            profileId != null && list.any { it.id == profileId } -> profileId
+            else -> list.first().id
+        }
+        _activeCloudProfileId.value = validId
+        prefs.edit().apply {
+            if (validId != null) putString(KEY_ACTIVE_CLOUD_PROFILE_ID, validId)
+            else remove(KEY_ACTIVE_CLOUD_PROFILE_ID)
+        }.apply()
+    }
+
+    fun upsertCloudProfile(profile: CloudApiProfile, setAsActive: Boolean = false) {
+        val current = _savedCloudProfiles.value
+        val exists = current.any { it.id == profile.id }
+        val nextList = if (exists) {
+            current.map { if (it.id == profile.id) profile else it }
+        } else {
+            current + profile
+        }
+        _savedCloudProfiles.value = nextList
+        val nextActiveId = if (setAsActive || _activeCloudProfileId.value == null || !exists) {
+            profile.id
+        } else {
+            _activeCloudProfileId.value
+        }
+        _activeCloudProfileId.value = nextActiveId
+
+        prefs.edit()
+            .putString(KEY_SAVED_CLOUD_PROFILES, CloudApiProfile.serializeListToJson(nextList))
+            .apply {
+                if (nextActiveId != null) putString(KEY_ACTIVE_CLOUD_PROFILE_ID, nextActiveId)
+            }
+            .apply()
+    }
+
+    fun deleteCloudProfile(profileId: String) {
+        val remaining = _savedCloudProfiles.value.filterNot { it.id == profileId }
+        _savedCloudProfiles.value = remaining
+
+        val nextActiveId = if (_activeCloudProfileId.value == profileId) {
+            remaining.firstOrNull()?.id
+        } else {
+            _activeCloudProfileId.value?.takeIf { id -> remaining.any { it.id == id } }
+                ?: remaining.firstOrNull()?.id
+        }
+        _activeCloudProfileId.value = nextActiveId
+
+        prefs.edit()
+            .putString(KEY_SAVED_CLOUD_PROFILES, CloudApiProfile.serializeListToJson(remaining))
+            .apply {
+                if (nextActiveId != null) putString(KEY_ACTIVE_CLOUD_PROFILE_ID, nextActiveId)
+                else remove(KEY_ACTIVE_CLOUD_PROFILE_ID)
+            }
+            .apply()
+    }
+
+    fun updateCloudProfileHealth(
+        profileId: String,
+        status: EndpointHealthStatus,
+        latencyMs: Long? = null,
+        updatedTier: CloudAccountTier? = null,
+        persistToDisk: Boolean = true
+    ) {
+        val current = _savedCloudProfiles.value
+        if (current.none { it.id == profileId }) return
+
+        val nextList = current.map { item ->
+            if (item.id == profileId) {
+                item.copy(
+                    accountTier = updatedTier ?: item.accountTier,
+                    healthStatus = status,
+                    lastLatencyMs = latencyMs ?: if (status == EndpointHealthStatus.CHECKING) item.lastLatencyMs else null
+                )
+            } else {
+                item
+            }
+        }
+        _savedCloudProfiles.value = nextList
+        if (persistToDisk && status != EndpointHealthStatus.CHECKING) {
+            prefs.edit()
+                .putString(KEY_SAVED_CLOUD_PROFILES, CloudApiProfile.serializeListToJson(nextList))
+                .apply()
+        }
+    }
+
     // --- 8. 断网或模型不可达时的离线兜底策略 ---
     private val _offlineFallbackMode = MutableStateFlow(loadOfflineFallbackMode())
     val offlineFallbackMode: StateFlow<OfflineFallbackMode> = _offlineFallbackMode.asStateFlow()
@@ -291,6 +412,8 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_SAVED_LAN_BASE_URL = "pref_saved_lan_base_url"
         private const val KEY_CACHED_LAN_MODELS = "pref_cached_lan_models"
         private const val KEY_SELECTED_LAN_MODEL = "pref_selected_lan_model"
+        private const val KEY_SAVED_CLOUD_PROFILES = "pref_saved_cloud_profiles_json"
+        private const val KEY_ACTIVE_CLOUD_PROFILE_ID = "pref_active_cloud_profile_id"
         private const val KEY_OFFLINE_FALLBACK_MODE = "pref_offline_fallback_mode"
         private const val KEY_AUTO_FOLD = "pref_auto_fold_noise"
         private const val KEY_THRESHOLD_INDEX = "pref_threshold_index"

@@ -1,6 +1,5 @@
 package com.example.inboxzero.ui.screens.settings
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -45,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,28 +57,48 @@ import com.example.inboxzero.ui.theme.MorandiBlue
 /**
  * 线上云端 API 独立二级管理控制台页面 (Cloud API Management Console Screen)
  *
- * 将复杂的服务商选择、代理地址、API Key 粘贴与连接验证从设置主页彻底剥离至此专门控制台，
+ * 将服务商选择、代理地址、API Key 粘贴、远程模型拉取与连通握手校验集中在独立控制台，
  * 保障设置主页仅承载高频轻量的配置选择与活性状态展示。
  */
 @Composable
 fun CloudApiConsoleScreen(
     savedProfiles: List<CloudApiProfile>,
     activeProfileId: String?,
+    isFetchingModels: Boolean,
+    isVerifyingProfile: Boolean,
+    editorFeedback: CloudEditorFeedback?,
+    resolveFetchedModels: (CloudProviderType, String) -> List<String>,
+    onClearEditorFeedback: () -> Unit,
+    onFetchRemoteModels: (
+        provider: CloudProviderType,
+        baseUrl: String,
+        apiKey: String,
+        onModelsFetched: (List<String>) -> Unit
+    ) -> Unit,
     onSelectActiveProfile: (String) -> Unit,
-    onSaveProfile: (existingId: String?, provider: CloudProviderType, baseUrl: String, apiKey: String, modelName: String) -> Unit,
+    onVerifyAndSaveProfile: (
+        existingId: String?,
+        provider: CloudProviderType,
+        baseUrl: String,
+        apiKey: String,
+        modelName: String,
+        onSavedSuccess: () -> Unit
+    ) -> Unit,
     onDeleteProfile: (String) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onNavigateBack)
+    val handleBack = {
+        onClearEditorFeedback()
+        onNavigateBack()
+    }
+    BackHandler(onBack = handleBack)
 
     val strings = LocalAppStrings.current
-    val context = LocalContext.current
 
     var editingProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     var isAddFormExpanded by rememberSaveable { mutableStateOf(savedProfiles.isEmpty()) }
 
-    // 当列表被删空时，自动重新展开新增表单
     LaunchedEffect(savedProfiles.isEmpty()) {
         if (savedProfiles.isEmpty()) {
             editingProfileId = null
@@ -117,7 +135,7 @@ fun CloudApiConsoleScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f),
                         shape = CircleShape
                     )
-                    .clickable(onClick = onNavigateBack)
+                    .clickable(onClick = handleBack)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -153,7 +171,6 @@ fun CloudApiConsoleScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 6.dp)
         ) {
-            // 上半区：已可用云端配置列表
             if (savedProfiles.isNotEmpty()) {
                 Text(
                     text = strings.cloudSectionSavedList,
@@ -169,19 +186,20 @@ fun CloudApiConsoleScreen(
                         isActive = (profile.id == activeProfileId),
                         onSelectAsActive = { onSelectActiveProfile(profile.id) },
                         onEditClick = {
+                            onClearEditorFeedback()
                             editingProfileId = profile.id
                             isAddFormExpanded = false
                         },
                         onDeleteClick = {
                             if (editingProfileId == profile.id) {
                                 editingProfileId = null
+                                onClearEditorFeedback()
                             }
                             onDeleteProfile(profile.id)
                         }
                     )
                 }
 
-                // 折叠状态下展示「+ 新增线上 API 服务」召唤卡片
                 if (!showEditor) {
                     Row(
                         horizontalArrangement = Arrangement.Center,
@@ -196,6 +214,7 @@ fun CloudApiConsoleScreen(
                                 shape = RoundedCornerShape(14.dp)
                             )
                             .clickable {
+                                onClearEditorFeedback()
                                 editingProfileId = null
                                 isAddFormExpanded = true
                             }
@@ -218,7 +237,6 @@ fun CloudApiConsoleScreen(
                 }
             }
 
-            // 下半区：新增 / 编辑表单卡片
             AnimatedVisibility(
                 visible = showEditor,
                 enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
@@ -227,21 +245,27 @@ fun CloudApiConsoleScreen(
                 CloudProfileEditorCard(
                     editingProfile = editingTarget,
                     canCancel = savedProfiles.isNotEmpty(),
+                    isFetchingModels = isFetchingModels,
+                    isVerifying = isVerifyingProfile,
+                    editorFeedback = editorFeedback,
+                    resolveFetchedModels = resolveFetchedModels,
+                    onClearFeedback = onClearEditorFeedback,
+                    onFetchRemoteModels = onFetchRemoteModels,
                     onVerifyAndSave = { provider, baseUrl, apiKey, modelName ->
-                        onSaveProfile(editingTarget?.id, provider, baseUrl, apiKey, modelName)
                         val wasFirstProfile = savedProfiles.isEmpty()
-                        editingProfileId = null
-                        isAddFormExpanded = false
-                        if (wasFirstProfile) {
-                            onNavigateBack()
+                        onVerifyAndSaveProfile(
+                            editingTarget?.id,
+                            provider,
+                            baseUrl,
+                            apiKey,
+                            modelName
+                        ) {
+                            editingProfileId = null
+                            isAddFormExpanded = false
+                            if (wasFirstProfile) {
+                                onNavigateBack()
+                            }
                         }
-                    },
-                    onFetchRemoteModelsClick = { _, _, _ ->
-                        Toast.makeText(
-                            context,
-                            strings.aiConnectionStatusUiPreview,
-                            Toast.LENGTH_SHORT
-                        ).show()
                     },
                     onCancelClick = {
                         editingProfileId = null

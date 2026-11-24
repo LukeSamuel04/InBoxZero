@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.data.model.CloudAccountTier
 import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
@@ -41,6 +42,7 @@ import com.example.inboxzero.ui.theme.MorandiRed
 fun EndpointHealthStatusBar(
     status: EndpointHealthStatus,
     latencyMs: Long?,
+    accountTier: CloudAccountTier = CloudAccountTier.STANDARD_UNVERIFIED,
     onRecheckClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -51,6 +53,11 @@ fun EndpointHealthStatusBar(
         status = status,
         latencyMs = latencyMs
     )
+    val tierBadge = when (accountTier) {
+        CloudAccountTier.PAID_COMMERCIAL -> strings.cloudTierBadgePaid to MorandiBlue
+        CloudAccountTier.FREE_RESTRICTED -> strings.cloudTierBadgeFree to MorandiAmber
+        CloudAccountTier.STANDARD_UNVERIFIED -> null
+    }
 
     Row(
         modifier = modifier
@@ -86,8 +93,28 @@ fun EndpointHealthStatusBar(
                 fontWeight = FontWeight.Medium,
                 color = textColor,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+
+            if (tierBadge != null && !isChecking) {
+                val (badgeLabel, badgeColor) = tierBadge
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(badgeColor.copy(alpha = 0.15f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         if (onRecheckClick != null) {
@@ -124,6 +151,12 @@ internal fun resolveHealthVisuals(
         }
         EndpointHealthStatus.RATE_LIMITED -> {
             Triple(MorandiAmber, strings.aiHealthStatusRateLimited, MorandiAmber)
+        }
+        EndpointHealthStatus.INSUFFICIENT_BALANCE -> {
+            Triple(MorandiRed, strings.aiHealthStatusInsufficientBalance, MorandiRed)
+        }
+        EndpointHealthStatus.MODEL_UNAVAILABLE -> {
+            Triple(MorandiRed, strings.aiHealthStatusModelUnavailable, MorandiRed)
         }
         EndpointHealthStatus.OFFLINE -> {
             Triple(MorandiRed, strings.aiHealthStatusOffline, MorandiRed)

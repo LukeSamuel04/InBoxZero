@@ -50,7 +50,8 @@ class MainActivity : ComponentActivity() {
         val app = application as InboxZeroApplication
         SettingsViewModel.provideFactory(
             userPreferenceSettings = app.userPreferenceSettings,
-            aiAnalysisCoordinator = app.aiAnalysisCoordinator
+            aiAnalysisCoordinator = app.aiAnalysisCoordinator,
+            probeClient = app.aiAnalysisCoordinator.sharedClient
         )
     }
 
@@ -147,17 +148,33 @@ class MainActivity : ComponentActivity() {
                             CloudApiConsoleScreen(
                                 savedProfiles = settingsAiUiState.cloudProfiles,
                                 activeProfileId = settingsAiUiState.activeCloudProfile?.id,
+                                isFetchingModels = settingsAiUiState.isFetchingCloudModels,
+                                isVerifyingProfile = settingsAiUiState.isVerifyingCloudProfile,
+                                editorFeedback = settingsAiUiState.cloudEditorFeedback,
+                                resolveFetchedModels = { provider, baseUrl ->
+                                    settingsAiUiState.fetchedModelsFor(provider, baseUrl)
+                                },
+                                onClearEditorFeedback = { settingsViewModel.clearCloudEditorFeedback() },
+                                onFetchRemoteModels = { provider, baseUrl, apiKey, onFetched ->
+                                    settingsViewModel.fetchRemoteCloudModels(
+                                        provider = provider,
+                                        baseUrl = baseUrl,
+                                        apiKey = apiKey,
+                                        onModelsFetched = onFetched
+                                    )
+                                },
                                 onSelectActiveProfile = { settingsViewModel.selectActiveCloudProfile(it) },
-                                onSaveProfile = { existingId, provider, baseUrl, apiKey, modelName ->
-                                    settingsViewModel.saveCloudProfileUiPreview(
+                                onVerifyAndSaveProfile = { existingId, provider, baseUrl, apiKey, modelName, onSuccess ->
+                                    settingsViewModel.verifyAndSaveCloudProfile(
                                         existingId = existingId,
                                         provider = provider,
                                         baseUrl = baseUrl,
                                         apiKey = apiKey,
-                                        modelName = modelName
+                                        modelName = modelName,
+                                        onSavedSuccess = onSuccess
                                     )
                                 },
-                                onDeleteProfile = { settingsViewModel.deleteCloudProfileUiPreview(it) },
+                                onDeleteProfile = { settingsViewModel.deleteCloudProfile(it) },
                                 onNavigateBack = { isCloudConsoleOpen = false }
                             )
                         }

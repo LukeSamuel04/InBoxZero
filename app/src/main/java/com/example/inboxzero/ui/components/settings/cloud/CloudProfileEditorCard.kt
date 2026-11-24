@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -43,6 +42,9 @@ import com.example.inboxzero.ui.components.settings.SettingFieldHeader
 import com.example.inboxzero.ui.components.settings.SettingInputField
 import com.example.inboxzero.ui.components.settings.SettingMiniChip
 import com.example.inboxzero.ui.components.settings.SettingSelectBox
+import com.example.inboxzero.ui.screens.settings.CloudBannerKind
+import com.example.inboxzero.ui.screens.settings.CloudEditorFeedback
+import com.example.inboxzero.ui.theme.AppStrings
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiBlue
 import com.example.inboxzero.ui.theme.MorandiGreen
@@ -55,14 +57,30 @@ import com.example.inboxzero.ui.theme.MorandiTeal
  * 渐进式减负设计：
  * 1. 首位默认选中 Google Gemini (AI Studio)；
  * 2. 选择官方预设服务商时默认隐藏冗长的 Base URL 输入框，仅在点击右上角 `[自定义代理]` 或选择「自定义兼容接口」时才平滑展开；
- * 3. 预设模型下拉与手动输入新模型标识可一键自由切换。
+ * 3. 支持预设下拉、`[↻ 拉取模型]` 实时获取远端清洗模型表与手动输入自由切换；
+ * 4. 点击 `[⚡ 验证连通并保存]` 执行真实网络握手，仅验证通过后才写入本机安全沙盒。
  */
 @Composable
 fun CloudProfileEditorCard(
     editingProfile: CloudApiProfile?,
     canCancel: Boolean,
-    onVerifyAndSave: (provider: CloudProviderType, baseUrl: String, apiKey: String, modelName: String) -> Unit,
-    onFetchRemoteModelsClick: (provider: CloudProviderType, baseUrl: String, apiKey: String) -> Unit,
+    isFetchingModels: Boolean,
+    isVerifying: Boolean,
+    editorFeedback: CloudEditorFeedback?,
+    resolveFetchedModels: (CloudProviderType, String) -> List<String>,
+    onClearFeedback: () -> Unit,
+    onFetchRemoteModels: (
+        provider: CloudProviderType,
+        baseUrl: String,
+        apiKey: String,
+        onModelsFetched: (List<String>) -> Unit
+    ) -> Unit,
+    onVerifyAndSave: (
+        provider: CloudProviderType,
+        baseUrl: String,
+        apiKey: String,
+        modelName: String
+    ) -> Unit,
     onCancelClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -91,6 +109,17 @@ fun CloudProfileEditorCard(
     var apiKeyDraft by rememberSaveable(editingProfile?.id) {
         mutableStateOf(editingProfile?.apiKey.orEmpty())
     }
+
+    val isUrlFieldVisible = currentProvider.requiresExplicitUrl || showProxyUrlOverride
+    val effectiveBaseUrl = if (isUrlFieldVisible) {
+        customUrlDraft.trim()
+    } else {
+        currentProvider.defaultBaseUrl
+    }
+
+    val fetchedModels = resolveFetchedModels(currentProvider, effectiveBaseUrl)
+    val dropdownCandidates = fetchedModels.ifEmpty { currentProvider.presetModels }
+
     var modelDraft by rememberSaveable(editingProfile?.id) {
         mutableStateOf(
             editingProfile?.modelName
@@ -99,40 +128,38 @@ fun CloudProfileEditorCard(
     }
     var useManualModelInput by rememberSaveable(editingProfile?.id) {
         mutableStateOf(
-            editingProfile != null &&
-                currentProvider.presetModels.isNotEmpty() &&
-                editingProfile.modelName !in currentProvider.presetModels
+            if (editingProfile != null) {
+                dropdownCandidates.isEmpty() || editingProfile.modelName !in dropdownCandidates
+            } else {
+                dropdownCandidates.isEmpty()
+            }
         )
     }
-    var validationBanner by rememberSaveable(editingProfile?.id) {
-        mutableStateOf<Pair<Boolean, String>?>(null)
-    }
 
-    // 切换服务商时自动同步官方默认 URL 与推荐首选模型
+    // 切换服务商时自动同步官方默认 URL 与默认候选模型
     LaunchedEffect(providerIndex) {
         if (editingProfile == null || currentProvider != editingProfile.provider) {
             customUrlDraft = currentProvider.defaultBaseUrl
             if (!currentProvider.requiresExplicitUrl) {
                 showProxyUrlOverride = false
             }
-            val firstPreset = currentProvider.presetModels.firstOrNull()
-            if (firstPreset != null) {
-                modelDraft = firstPreset
+            val nextCandidates = resolveFetchedModels(
+                currentProvider,
+                currentProvider.defaultBaseUrl
+            ).ifEmpty { currentProvider.presetModels }
+            val firstModel = nextCandidates.firstOrNull()
+            if (firstModel != null) {
+                modelDraft = firstModel
                 useManualModelInput = false
             } else {
                 modelDraft = ""
                 useManualModelInput = true
             }
-            validationBanner = null
+            onClearFeedback()
         }
     }
 
-    val isUrlFieldVisible = currentProvider.requiresExplicitUrl || showProxyUrlOverride
-    val effectiveBaseUrl = if (isUrlFieldVisible) {
-        customUrlDraft.trim()
-    } else {
-        currentProvider.defaultBaseUrl
-    }
+    val isBusy = isFetchingModels || isVerifying
 
     Column(
         verticalArrangement = Arrangement.spacedBy(13.dp),
@@ -167,11 +194,13 @@ fun CloudProfileEditorCard(
                                 strings.cloudBtnCustomProxy
                             },
                             accentColor = MorandiTeal,
+                            enabled = !isVerifying,
                             onClick = {
                                 showProxyUrlOverride = !showProxyUrlOverride
                                 if (!showProxyUrlOverride) {
                                     customUrlDraft = currentProvider.defaultBaseUrl
                                 }
+                                onClearFeedback()
                             }
                         )
                     }
@@ -183,9 +212,11 @@ fun CloudProfileEditorCard(
                 options = providerLabels,
                 selectedOption = providerLabels[safeLabelIdx],
                 onOptionSelected = { chosenLabel ->
-                    val idx = providerLabels.indexOf(chosenLabel)
-                    if (idx != -1) {
-                        providerIndex = idx
+                    if (!isVerifying) {
+                        val idx = providerLabels.indexOf(chosenLabel)
+                        if (idx != -1) {
+                            providerIndex = idx
+                        }
                     }
                 }
             )
@@ -203,7 +234,7 @@ fun CloudProfileEditorCard(
                     value = customUrlDraft,
                     onValueChange = {
                         customUrlDraft = it
-                        validationBanner = null
+                        onClearFeedback()
                     },
                     placeholder = "https://api.example.com/v1"
                 )
@@ -217,7 +248,7 @@ fun CloudProfileEditorCard(
                 value = apiKeyDraft,
                 onValueChange = {
                     apiKeyDraft = it
-                    validationBanner = null
+                    onClearFeedback()
                 },
                 placeholder = strings.aiCloudApiKeyPlaceholder.replace(
                     "%s",
@@ -227,14 +258,14 @@ fun CloudProfileEditorCard(
             )
         }
 
-        // 4. 对话推理模型（支持推荐预设下拉 / 手动输入 / 远程拉取）
+        // 4. 对话推理模型（支持推荐/远端拉取下拉列表与手动输入一键切换）
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val hasPresets = currentProvider.presetModels.isNotEmpty()
+            val hasModelList = dropdownCandidates.isNotEmpty()
             SettingFieldHeader(
                 label = strings.itemAiModel,
                 trailingAction = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (hasPresets) {
+                        if (hasModelList) {
                             SettingMiniChip(
                                 text = if (useManualModelInput) {
                                     strings.cloudBtnPresetModel
@@ -242,36 +273,55 @@ fun CloudProfileEditorCard(
                                     strings.cloudBtnManualModel
                                 },
                                 accentColor = MorandiTeal,
+                                enabled = !isBusy,
                                 onClick = {
                                     useManualModelInput = !useManualModelInput
-                                    if (!useManualModelInput && modelDraft.isBlank()) {
-                                        modelDraft = currentProvider.presetModels.first()
+                                    if (!useManualModelInput &&
+                                        (modelDraft.isBlank() || modelDraft !in dropdownCandidates)
+                                    ) {
+                                        modelDraft = dropdownCandidates.first()
                                     }
+                                    onClearFeedback()
                                 }
                             )
                         }
                         SettingMiniChip(
-                            text = strings.cloudBtnFetchModels,
+                            text = if (isFetchingModels) {
+                                strings.cloudBtnFetchingModels
+                            } else {
+                                strings.cloudBtnFetchModels
+                            },
                             accentColor = MorandiBlue,
+                            enabled = !isBusy,
                             onClick = {
-                                onFetchRemoteModelsClick(
+                                onFetchRemoteModels(
                                     currentProvider,
                                     effectiveBaseUrl,
                                     apiKeyDraft.trim()
-                                )
+                                ) { remoteModels ->
+                                    useManualModelInput = false
+                                    if (modelDraft.isBlank() || modelDraft !in remoteModels) {
+                                        modelDraft = remoteModels.first()
+                                    }
+                                }
                             }
                         )
                     }
                 }
             )
 
-            if (hasPresets && !useManualModelInput) {
+            if (hasModelList && !useManualModelInput) {
+                val selectedInDropdown = if (modelDraft in dropdownCandidates) {
+                    modelDraft
+                } else {
+                    dropdownCandidates.first()
+                }
                 SettingSelectBox(
-                    options = currentProvider.presetModels,
-                    selectedOption = modelDraft.ifBlank { currentProvider.presetModels.first() },
+                    options = dropdownCandidates,
+                    selectedOption = selectedInDropdown,
                     onOptionSelected = {
                         modelDraft = it
-                        validationBanner = null
+                        onClearFeedback()
                     }
                 )
             } else {
@@ -279,20 +329,20 @@ fun CloudProfileEditorCard(
                     value = modelDraft,
                     onValueChange = {
                         modelDraft = it
-                        validationBanner = null
+                        onClearFeedback()
                     },
                     placeholder = strings.aiCustomModelPlaceholder
                 )
             }
         }
 
-        // 5. 验证结果反馈提示条
-        validationBanner?.let { (isOk, msg) ->
+        // 5. 实时远端拉取或验证连通反馈提示条
+        editorFeedback?.let { banner ->
             Text(
-                text = msg,
+                text = formatCloudFeedbackText(banner, strings),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.4.sp),
                 fontWeight = FontWeight.Medium,
-                color = if (isOk) MorandiGreen else MorandiRed
+                color = if (banner.isSuccess) MorandiGreen else MorandiRed
             )
         }
 
@@ -310,9 +360,13 @@ fun CloudProfileEditorCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .height(42.dp)
+                        .alpha(if (!isVerifying) 1f else 0.50f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))
-                        .clickable(onClick = onCancelClick)
+                        .clickable(enabled = !isVerifying) {
+                            onClearFeedback()
+                            onCancelClick()
+                        }
                         .padding(horizontal = 18.dp)
                 ) {
                     Text(
@@ -329,27 +383,51 @@ fun CloudProfileEditorCard(
                 modifier = Modifier
                     .weight(1f)
                     .height(42.dp)
+                    .alpha(if (!isBusy) 1f else 0.72f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(solidBtnColor)
-                    .clickable {
-                        val cleanKey = apiKeyDraft.trim()
-                        val cleanModel = modelDraft.trim()
-                        val cleanUrl = effectiveBaseUrl.trim()
-                        if (cleanKey.isEmpty() || cleanModel.isEmpty() || cleanUrl.isEmpty()) {
-                            validationBanner = false to strings.cloudVerifyHintMissingFields
+                    .clickable(enabled = !isBusy) {
+                        val effectiveModel = if (dropdownCandidates.isNotEmpty() && !useManualModelInput) {
+                            if (modelDraft in dropdownCandidates) modelDraft else dropdownCandidates.first()
                         } else {
-                            validationBanner = true to strings.cloudVerifyHintUiPreviewSaved
-                            onVerifyAndSave(currentProvider, cleanUrl, cleanKey, cleanModel)
+                            modelDraft.trim()
                         }
+                        onVerifyAndSave(
+                            currentProvider,
+                            effectiveBaseUrl.trim(),
+                            apiKeyDraft.trim(),
+                            effectiveModel.trim()
+                        )
                     }
             ) {
                 Text(
-                    text = strings.cloudBtnVerifyAndSave,
+                    text = if (isVerifying) strings.cloudBtnVerifying else strings.cloudBtnVerifyAndSave,
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.2.sp),
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
             }
         }
+    }
+}
+
+private fun formatCloudFeedbackText(
+    feedback: CloudEditorFeedback,
+    strings: AppStrings
+): String {
+    return when (feedback.kind) {
+        CloudBannerKind.MISSING_AUTH_FOR_FETCH -> strings.cloudFetchHintMissingAuth
+        CloudBannerKind.MISSING_FIELDS_FOR_SAVE -> strings.cloudVerifyHintMissingFields
+        CloudBannerKind.FETCH_SUCCESS -> String.format(strings.cloudFetchHintSuccess, feedback.count)
+        CloudBannerKind.FETCH_EMPTY -> strings.cloudFetchHintEmpty
+        CloudBannerKind.VERIFY_SAVED -> String.format(strings.cloudVerifySuccessSaved, feedback.latencyMs)
+        CloudBannerKind.ERROR_AUTH -> strings.cloudVerifyErrorAuth
+        CloudBannerKind.ERROR_INSUFFICIENT_BALANCE -> strings.cloudVerifyErrorInsufficientBalance
+        CloudBannerKind.ERROR_MODEL_NOT_FOUND -> String.format(
+            strings.cloudVerifyErrorModelNotFound,
+            feedback.modelName
+        )
+        CloudBannerKind.ERROR_NETWORK -> strings.cloudVerifyErrorNetwork
+        CloudBannerKind.ERROR_GENERIC -> strings.cloudVerifyErrorGeneric
     }
 }

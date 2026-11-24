@@ -333,7 +333,7 @@ fun SettingsScreen(
                 cloudProfiles = aiUiState.cloudProfiles,
                 activeCloudProfile = aiUiState.activeCloudProfile,
                 onCloudProfileSelected = { viewModel.selectActiveCloudProfile(it) },
-                onCheckCloudHealth = { viewModel.checkActiveCloudHealthUiPreview() },
+                onCheckCloudHealth = { viewModel.checkActiveCloudHealth() },
                 onOpenCloudConsole = onOpenCloudConsole,
                 offlineFallbackMode = aiUiState.offlineFallbackMode,
                 onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },

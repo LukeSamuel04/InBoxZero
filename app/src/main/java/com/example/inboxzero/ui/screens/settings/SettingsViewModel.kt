@@ -3,6 +3,8 @@ package com.example.inboxzero.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.inboxzero.core.ai.adapter.CloudErrorCategory
+import com.example.inboxzero.core.ai.client.AiClientHttpException
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
@@ -11,12 +13,12 @@ import com.example.inboxzero.core.ai.discovery.LanHostCandidate
 import com.example.inboxzero.core.ai.discovery.LanOllamaScanner
 import com.example.inboxzero.core.ai.scheduler.AiAnalysisCoordinator
 import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.data.model.CloudAccountTier
 import com.example.inboxzero.data.model.CloudApiProfile
 import com.example.inboxzero.data.model.CloudProviderType
 import com.example.inboxzero.data.model.EndpointHealthStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * 本机直连 / USB 隧道轻量扫描状态（零显存开销，仅读取模型清单验证连通性）
@@ -45,11 +48,42 @@ enum class LanScanState {
     NOT_FOUND
 }
 
+/**
+ * 二级云端管理控制台编辑器内联状态提示类别（随界面多语言动态渲染）
+ */
+enum class CloudBannerKind {
+    MISSING_AUTH_FOR_FETCH,
+    MISSING_FIELDS_FOR_SAVE,
+    FETCH_SUCCESS,
+    FETCH_EMPTY,
+    VERIFY_SAVED,
+    ERROR_AUTH,
+    ERROR_INSUFFICIENT_BALANCE,
+    ERROR_MODEL_NOT_FOUND,
+    ERROR_NETWORK,
+    ERROR_GENERIC
+}
+
+data class CloudEditorFeedback(
+    val isSuccess: Boolean,
+    val kind: CloudBannerKind,
+    val count: Int = 0,
+    val latencyMs: Long = 0L,
+    val modelName: String = ""
+)
+
 private data class LanRuntimeState(
     val scanState: LanScanState = LanScanState.IDLE,
     val discoveredHosts: List<LanHostCandidate> = emptyList(),
     val lastLatencyMs: Long? = null,
     val manualConnectFailed: Boolean = false
+)
+
+private data class CloudEditorRuntimeState(
+    val isFetchingModels: Boolean = false,
+    val isVerifyingProfile: Boolean = false,
+    val fetchedModelsByScope: Map<String, List<String>> = emptyMap(),
+    val feedback: CloudEditorFeedback? = null
 )
 
 data class SettingsAiUiState(
@@ -68,40 +102,46 @@ data class SettingsAiUiState(
     val lanManualConnectFailed: Boolean = false,
     val lanAvailableModels: List<String> = emptyList(),
     val selectedLanModel: String = "",
-    // 线上云端 API 配置列表与当前激活项
+    // 线上云端 API 持久化档案列表、激活项与编辑器运行时状态
     val cloudProfiles: List<CloudApiProfile> = emptyList(),
     val activeCloudProfileId: String? = null,
+    val isFetchingCloudModels: Boolean = false,
+    val isVerifyingCloudProfile: Boolean = false,
+    val fetchedCloudModelsByScope: Map<String, List<String>> = emptyMap(),
+    val cloudEditorFeedback: CloudEditorFeedback? = null,
     // 离线降级策略
     val offlineFallbackMode: OfflineFallbackMode = OfflineFallbackMode.LOCAL_HEURISTIC
 ) {
     val activeCloudProfile: CloudApiProfile?
         get() = cloudProfiles.firstOrNull { it.id == activeCloudProfileId }
             ?: cloudProfiles.firstOrNull()
+
+    fun fetchedModelsFor(provider: CloudProviderType, baseUrl: String): List<String> {
+        val key = SettingsViewModel.buildCloudScopeKey(provider, baseUrl)
+        return fetchedCloudModelsByScope[key].orEmpty()
+    }
 }
 
 /**
  * 设置页状态中枢 (Settings ViewModel)
- *
- * 核心职责：
- * 1. 环境自适应通道裁剪与开发者全通道覆盖开关；
- * 2. 本机通道 (`10.0.2.2` / `127.0.0.1`) 零显存模型扫描与幽灵模型自愈；
- * 3. 局域网通道三层寻路（记忆秒连 -> 同 `/24` Wi-Fi 子网并发雷达扫描 -> 纯数字 IP 兜底直连）。
  */
 class SettingsViewModel(
     private val userPreferenceSettings: UserPreferenceSettings,
     private val aiAnalysisCoordinator: AiAnalysisCoordinator,
-    private val probeClient: OpenAiCompatibleClient = OpenAiCompatibleClient(),
+    private val probeClient: OpenAiCompatibleClient = aiAnalysisCoordinator.sharedClient,
     private val lanScanner: LanOllamaScanner = LanOllamaScanner(probeClient)
 ) : ViewModel() {
 
     private val isEmulator = AiEndpointConfig.isRunningOnEmulator()
     private val _localScanState = MutableStateFlow(LocalTunnelScanState.IDLE)
     private val _lanRuntime = MutableStateFlow(LanRuntimeState())
-    private val _cloudProfiles = MutableStateFlow<List<CloudApiProfile>>(emptyList())
-    private val _activeCloudProfileId = MutableStateFlow<String?>(null)
+    private val _cloudEditorRuntime = MutableStateFlow(CloudEditorRuntimeState())
 
     private var activeLocalScanJob: Job? = null
     private var activeLanScanJob: Job? = null
+    private var activeCloudHealthJob: Job? = null
+    private var activeCloudFetchJob: Job? = null
+    private var activeCloudVerifyJob: Job? = null
 
     private val channelSelectionFlow = combine(
         userPreferenceSettings.isShowAllChannelsDebug,
@@ -150,11 +190,22 @@ class SettingsViewModel(
         val selectedModel: String
     )
 
+    private data class CloudCombinedSnapshot(
+        val profiles: List<CloudApiProfile>,
+        val activeId: String?,
+        val editorRuntime: CloudEditorRuntimeState
+    )
+
     private val cloudStateFlow = combine(
-        _cloudProfiles,
-        _activeCloudProfileId
-    ) { profiles, activeId ->
-        profiles to activeId
+        userPreferenceSettings.savedCloudProfiles,
+        userPreferenceSettings.activeCloudProfileId,
+        _cloudEditorRuntime
+    ) { profiles, activeId, editorRuntime ->
+        CloudCombinedSnapshot(
+            profiles = profiles,
+            activeId = activeId,
+            editorRuntime = editorRuntime
+        )
     }
 
     val aiUiState: StateFlow<SettingsAiUiState> = combine(
@@ -163,7 +214,7 @@ class SettingsViewModel(
         lanModelFlow,
         cloudStateFlow,
         userPreferenceSettings.offlineFallbackMode
-    ) { (showAllDebug, visible, channel), (localScan, localModels, selectedLocal), lanSnap, (cloudList, activeCloudId), fallbackMode ->
+    ) { (showAllDebug, visible, channel), (localScan, localModels, selectedLocal), lanSnap, cloudSnap, fallbackMode ->
         SettingsAiUiState(
             localScanState = localScan,
             isEmulatorEnvironment = isEmulator,
@@ -179,8 +230,12 @@ class SettingsViewModel(
             lanManualConnectFailed = lanSnap.runtime.manualConnectFailed,
             lanAvailableModels = lanSnap.models,
             selectedLanModel = lanSnap.selectedModel,
-            cloudProfiles = cloudList,
-            activeCloudProfileId = activeCloudId,
+            cloudProfiles = cloudSnap.profiles,
+            activeCloudProfileId = cloudSnap.activeId,
+            isFetchingCloudModels = cloudSnap.editorRuntime.isFetchingModels,
+            isVerifyingCloudProfile = cloudSnap.editorRuntime.isVerifyingProfile,
+            fetchedCloudModelsByScope = cloudSnap.editorRuntime.fetchedModelsByScope,
+            cloudEditorFeedback = cloudSnap.editorRuntime.feedback,
             offlineFallbackMode = fallbackMode
         )
     }.stateIn(
@@ -204,6 +259,8 @@ class SettingsViewModel(
                 } else "",
                 lanAvailableModels = userPreferenceSettings.cachedLanModels.value,
                 selectedLanModel = userPreferenceSettings.selectedLanModel.value,
+                cloudProfiles = userPreferenceSettings.savedCloudProfiles.value,
+                activeCloudProfileId = userPreferenceSettings.activeCloudProfileId.value,
                 offlineFallbackMode = userPreferenceSettings.offlineFallbackMode.value
             )
         }
@@ -220,6 +277,24 @@ class SettingsViewModel(
                     when {
                         channel.isLocalHostTunnel -> refreshLocalTunnelModels(channelOverride = channel)
                         channel == AiEndpointChannel.LAN_WIFI -> scanOrRefreshLanModels(forceRadarScan = false)
+                        channel == AiEndpointChannel.CLOUD_API -> {
+                            val active = userPreferenceSettings.getActiveCloudProfile()
+                            if (active != null) {
+                                val needsTierMigrationProbe = active.accountTier == CloudAccountTier.STANDARD_UNVERIFIED &&
+                                    active.provider in setOf(
+                                        CloudProviderType.GEMINI,
+                                        CloudProviderType.DEEPSEEK,
+                                        CloudProviderType.SILICONFLOW
+                                    )
+                                if (active.healthStatus == EndpointHealthStatus.IDLE || needsTierMigrationProbe) {
+                                    checkActiveCloudHealth(profileIdOverride = active.id)
+                                } else {
+                                    withContext(Dispatchers.IO) {
+                                        aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
         }
@@ -267,9 +342,7 @@ class SettingsViewModel(
     }
 
     /**
-     * 局域网自动寻机与模型目录同步：
-     * - 常规切换进入时优先记忆秒连 (~15ms)，失败再自动雷达扫网段；
-     * - 用户手动点击 `[↻ 扫描主机]` 时 ([forceRadarScan] = true) 执行完整同网段雷达扫描。
+     * 局域网自动寻机与模型目录同步
      */
     fun scanOrRefreshLanModels(forceRadarScan: Boolean = true) {
         activeLanScanJob?.cancel()
@@ -302,9 +375,6 @@ class SettingsViewModel(
         }
     }
 
-    /**
-     * 手动输入简写电脑 IP（如 `192.168.31.222`）直连并持久化记忆
-     */
     fun connectManualLanHost(
         rawHostInput: String,
         onConnected: () -> Unit = {}
@@ -340,9 +410,6 @@ class SettingsViewModel(
         }
     }
 
-    /**
-     * 多人实验室场景：在同一 Wi-Fi 扫出多台 Ollama 主机时切换目标主机
-     */
     fun selectDiscoveredLanHost(displayHost: String) {
         val matched = _lanRuntime.value.discoveredHosts.firstOrNull {
             it.displayHost == displayHost
@@ -396,77 +463,296 @@ class SettingsViewModel(
         userPreferenceSettings.setOfflineFallbackMode(mode)
     }
 
-    // --- 线上云端 API 配置管理与活性检测（当前阶段提供 UI 状态闭环，下一步接入持久化与真实网络握手）---
+    // =========================================================================
+    // 线上云端 API 持久化管理、远端对话模型拉取、真实连通校验与零 Token 测活
+    // =========================================================================
 
     fun selectActiveCloudProfile(profileId: String) {
-        if (_cloudProfiles.value.any { it.id == profileId }) {
-            _activeCloudProfileId.value = profileId
+        val target = userPreferenceSettings.savedCloudProfiles.value.firstOrNull { it.id == profileId }
+            ?: return
+        userPreferenceSettings.setActiveCloudProfileId(target.id)
+
+        if (userPreferenceSettings.selectedEndpointChannel.value == AiEndpointChannel.CLOUD_API) {
+            if (target.healthStatus == EndpointHealthStatus.IDLE) {
+                checkActiveCloudHealth(profileIdOverride = target.id)
+            } else {
+                viewModelScope.launch(Dispatchers.IO) {
+                    aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                }
+            }
         }
     }
 
-    fun saveCloudProfileUiPreview(
+    fun deleteCloudProfile(profileId: String) {
+        userPreferenceSettings.deleteCloudProfile(profileId)
+    }
+
+    fun clearCloudEditorFeedback() {
+        val current = _cloudEditorRuntime.value
+        if (current.feedback != null) {
+            _cloudEditorRuntime.value = current.copy(feedback = null)
+        }
+    }
+
+    /**
+     * 按需零 Token 测活 (`[↻ 测活]` 触发)：调用 `GET /models` 测量实时延迟并更新活性状态圆点
+     */
+    fun checkActiveCloudHealth(profileIdOverride: String? = null) {
+        val targetProfile = if (profileIdOverride != null) {
+            userPreferenceSettings.savedCloudProfiles.value.firstOrNull { it.id == profileIdOverride }
+        } else {
+            userPreferenceSettings.getActiveCloudProfile()
+        } ?: return
+
+        val previouslyUnavailableModel = (targetProfile.healthStatus == EndpointHealthStatus.MODEL_UNAVAILABLE)
+        activeCloudHealthJob?.cancel()
+        userPreferenceSettings.updateCloudProfileHealth(
+            profileId = targetProfile.id,
+            status = EndpointHealthStatus.CHECKING,
+            persistToDisk = false
+        )
+
+        activeCloudHealthJob = viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                probeClient.checkCloudEndpointHealth(
+                    baseUrl = targetProfile.baseUrl,
+                    apiKey = targetProfile.apiKey,
+                    modelName = targetProfile.modelName,
+                    verifyModelIfNeeded = previouslyUnavailableModel
+                )
+            }
+
+            userPreferenceSettings.updateCloudProfileHealth(
+                profileId = targetProfile.id,
+                status = outcome.healthStatus,
+                latencyMs = outcome.latencyMs,
+                updatedTier = outcome.detectedTier,
+                persistToDisk = true
+            )
+
+            if (outcome.discoveredModels.isNotEmpty()) {
+                val scopeKey = buildCloudScopeKey(targetProfile.provider, targetProfile.baseUrl)
+                val currentMap = _cloudEditorRuntime.value.fetchedModelsByScope
+                _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+                    fetchedModelsByScope = currentMap + (scopeKey to outcome.discoveredModels)
+                )
+            }
+
+            if (outcome.healthStatus == EndpointHealthStatus.ONLINE &&
+                userPreferenceSettings.selectedEndpointChannel.value == AiEndpointChannel.CLOUD_API
+            ) {
+                withContext(Dispatchers.IO) {
+                    aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                }
+            }
+        }
+    }
+
+    /**
+     * 二级控制台编辑器 `[↻ 拉取模型]`：实时请求服务商 `/models` 并清洗出纯净对话模型清单
+     */
+    fun fetchRemoteCloudModels(
+        provider: CloudProviderType,
+        baseUrl: String,
+        apiKey: String,
+        onModelsFetched: (List<String>) -> Unit = {}
+    ) {
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanKey = apiKey.trim()
+
+        if (cleanUrl.isEmpty() || cleanKey.isEmpty()) {
+            _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+                feedback = CloudEditorFeedback(
+                    isSuccess = false,
+                    kind = CloudBannerKind.MISSING_AUTH_FOR_FETCH
+                )
+            )
+            return
+        }
+
+        if (_cloudEditorRuntime.value.isFetchingModels) return
+
+        activeCloudFetchJob?.cancel()
+        _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+            isFetchingModels = true,
+            feedback = null
+        )
+
+        activeCloudFetchJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                probeClient.fetchAvailableChatModels(
+                    baseUrl = cleanUrl,
+                    apiKey = cleanKey,
+                    connectTimeoutMs = 5_000,
+                    readTimeoutMs = 7_500,
+                    prioritizeRecommended = true
+                )
+            }
+
+            result.fold(
+                onSuccess = { models ->
+                    val scopeKey = buildCloudScopeKey(provider, cleanUrl)
+                    val current = _cloudEditorRuntime.value
+                    if (models.isNotEmpty()) {
+                        _cloudEditorRuntime.value = current.copy(
+                            isFetchingModels = false,
+                            fetchedModelsByScope = current.fetchedModelsByScope + (scopeKey to models),
+                            feedback = CloudEditorFeedback(
+                                isSuccess = true,
+                                kind = CloudBannerKind.FETCH_SUCCESS,
+                                count = models.size
+                            )
+                        )
+                        onModelsFetched(models)
+                    } else {
+                        _cloudEditorRuntime.value = current.copy(
+                            isFetchingModels = false,
+                            feedback = CloudEditorFeedback(
+                                isSuccess = false,
+                                kind = CloudBannerKind.FETCH_EMPTY
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val category = if (err is AiClientHttpException) {
+                        err.errorCategory
+                    } else {
+                        probeClient.responseSanitizer.classifyHttpFailure(
+                            statusCode = null,
+                            throwable = err
+                        )
+                    }
+                    _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+                        isFetchingModels = false,
+                        feedback = CloudEditorFeedback(
+                            isSuccess = false,
+                            kind = mapCategoryToBannerKind(category)
+                        )
+                    )
+                }
+            )
+        }
+    }
+
+    /**
+     * 二级控制台编辑器 `[⚡ 验证连通并保存]`：真实校验密钥与模型可用性，通过后写入手机私有存储并激活
+     */
+    fun verifyAndSaveCloudProfile(
         existingId: String?,
         provider: CloudProviderType,
         baseUrl: String,
         apiKey: String,
-        modelName: String
+        modelName: String,
+        onSavedSuccess: () -> Unit = {}
     ) {
-        val targetId = existingId ?: "cloud_${System.currentTimeMillis()}"
-        val updatedProfile = CloudApiProfile(
-            id = targetId,
-            provider = provider,
-            baseUrl = baseUrl,
-            apiKey = apiKey,
-            modelName = modelName,
-            healthStatus = EndpointHealthStatus.ONLINE,
-            lastLatencyMs = 238L
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanKey = apiKey.trim()
+        val cleanModel = modelName.trim()
+
+        if (cleanUrl.isEmpty() || cleanKey.isEmpty() || cleanModel.isEmpty()) {
+            _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+                feedback = CloudEditorFeedback(
+                    isSuccess = false,
+                    kind = CloudBannerKind.MISSING_FIELDS_FOR_SAVE
+                )
+            )
+            return
+        }
+
+        if (_cloudEditorRuntime.value.isVerifyingProfile) return
+
+        activeCloudVerifyJob?.cancel()
+        _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+            isVerifyingProfile = true,
+            feedback = null
         )
-        val currentList = _cloudProfiles.value
-        val nextList = if (existingId != null && currentList.any { it.id == existingId }) {
-            currentList.map { if (it.id == existingId) updatedProfile else it }
-        } else {
-            currentList + updatedProfile
-        }
-        _cloudProfiles.value = nextList
-        if (_activeCloudProfileId.value == null || existingId == null) {
-            _activeCloudProfileId.value = targetId
+
+        activeCloudVerifyJob = viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                probeClient.verifyCloudEndpointAndModel(
+                    baseUrl = cleanUrl,
+                    apiKey = cleanKey,
+                    modelName = cleanModel
+                )
+            }
+
+            if (outcome.isVerified) {
+                val targetId = existingId ?: "cloud_${System.currentTimeMillis()}"
+                val verifiedProfile = CloudApiProfile(
+                    id = targetId,
+                    provider = provider,
+                    baseUrl = cleanUrl,
+                    apiKey = cleanKey,
+                    modelName = outcome.normalizedModelName,
+                    accountTier = outcome.detectedTier,
+                    healthStatus = outcome.healthStatus,
+                    lastLatencyMs = outcome.latencyMs
+                )
+                userPreferenceSettings.upsertCloudProfile(
+                    profile = verifiedProfile,
+                    setAsActive = true
+                )
+
+                val updatedMap = if (outcome.discoveredModels.isNotEmpty()) {
+                    val scopeKey = buildCloudScopeKey(provider, cleanUrl)
+                    _cloudEditorRuntime.value.fetchedModelsByScope + (scopeKey to outcome.discoveredModels)
+                } else {
+                    _cloudEditorRuntime.value.fetchedModelsByScope
+                }
+
+                _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+                    isVerifyingProfile = false,
+                    fetchedModelsByScope = updatedMap,
+                    feedback = null
+                )
+
+                if (userPreferenceSettings.selectedEndpointChannel.value == AiEndpointChannel.CLOUD_API) {
+                    launch(Dispatchers.IO) {
+                        aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                    }
+                }
+                onSavedSuccess()
+            } else {
+                _cloudEditorRuntime.value = _cloudEditorRuntime.value.copy(
+                    isVerifyingProfile = false,
+                    feedback = CloudEditorFeedback(
+                        isSuccess = false,
+                        kind = mapCategoryToBannerKind(outcome.errorCategory),
+                        modelName = outcome.normalizedModelName
+                    )
+                )
+            }
         }
     }
 
-    fun deleteCloudProfileUiPreview(profileId: String) {
-        val remaining = _cloudProfiles.value.filterNot { it.id == profileId }
-        _cloudProfiles.value = remaining
-        if (_activeCloudProfileId.value == profileId) {
-            _activeCloudProfileId.value = remaining.firstOrNull()?.id
-        }
-    }
-
-    fun checkActiveCloudHealthUiPreview() {
-        val activeId = _activeCloudProfileId.value ?: _cloudProfiles.value.firstOrNull()?.id ?: return
-        viewModelScope.launch {
-            _cloudProfiles.value = _cloudProfiles.value.map {
-                if (it.id == activeId) it.copy(healthStatus = EndpointHealthStatus.CHECKING) else it
-            }
-            delay(420L)
-            _cloudProfiles.value = _cloudProfiles.value.map {
-                if (it.id == activeId) {
-                    it.copy(healthStatus = EndpointHealthStatus.ONLINE, lastLatencyMs = 225L)
-                } else it
-            }
+    private fun mapCategoryToBannerKind(category: CloudErrorCategory): CloudBannerKind {
+        return when (category) {
+            CloudErrorCategory.UNAUTHORIZED -> CloudBannerKind.ERROR_AUTH
+            CloudErrorCategory.INSUFFICIENT_BALANCE -> CloudBannerKind.ERROR_INSUFFICIENT_BALANCE
+            CloudErrorCategory.MODEL_NOT_FOUND -> CloudBannerKind.ERROR_MODEL_NOT_FOUND
+            CloudErrorCategory.NETWORK_UNREACHABLE -> CloudBannerKind.ERROR_NETWORK
+            else -> CloudBannerKind.ERROR_GENERIC
         }
     }
 
     companion object {
+        internal fun buildCloudScopeKey(provider: CloudProviderType, baseUrl: String): String {
+            return "${provider.name}|${baseUrl.trim().trimEnd('/').lowercase(Locale.ROOT)}"
+        }
+
         fun provideFactory(
             userPreferenceSettings: UserPreferenceSettings,
-            aiAnalysisCoordinator: AiAnalysisCoordinator
+            aiAnalysisCoordinator: AiAnalysisCoordinator,
+            probeClient: OpenAiCompatibleClient = aiAnalysisCoordinator.sharedClient
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
                     return SettingsViewModel(
                         userPreferenceSettings = userPreferenceSettings,
-                        aiAnalysisCoordinator = aiAnalysisCoordinator
+                        aiAnalysisCoordinator = aiAnalysisCoordinator,
+                        probeClient = probeClient
                     ) as T
                 }
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

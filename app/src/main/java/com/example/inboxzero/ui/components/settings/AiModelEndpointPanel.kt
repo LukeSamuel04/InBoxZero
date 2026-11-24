@@ -505,6 +505,7 @@ fun AiModelEndpointPanel(
                                         EndpointHealthStatusBar(
                                             status = activeCloudProfile.healthStatus,
                                             latencyMs = activeCloudProfile.lastLatencyMs,
+                                            accountTier = activeCloudProfile.accountTier,
                                             onRecheckClick = onCheckCloudHealth
                                         )
                                     }

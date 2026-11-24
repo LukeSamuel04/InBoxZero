@@ -33,10 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.data.model.CloudAccountTier
 import com.example.inboxzero.data.model.CloudApiProfile
 import com.example.inboxzero.data.model.CloudProviderType
 import com.example.inboxzero.ui.components.settings.resolveHealthVisuals
 import com.example.inboxzero.ui.theme.LocalAppStrings
+import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiRed
@@ -151,6 +153,22 @@ fun SavedCloudProfileCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                     maxLines = 1
                 )
+
+                val tierTag = when (profile.accountTier) {
+                    CloudAccountTier.PAID_COMMERCIAL -> strings.cloudTierBadgePaid to MorandiBlue
+                    CloudAccountTier.FREE_RESTRICTED -> strings.cloudTierBadgeFree to MorandiAmber
+                    CloudAccountTier.STANDARD_UNVERIFIED -> null
+                }
+                tierTag?.let { (tagText, tagColor) ->
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "· $tagText",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tagColor,
+                        maxLines = 1
+                    )
+                }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
