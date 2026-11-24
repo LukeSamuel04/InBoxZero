@@ -373,6 +373,17 @@ class InboxViewModel(
         }
     }
 
+    /**
+     * 将看板前台实测的会话审阅与扫视毫秒数批量写入数据库
+     */
+    fun recordSessionViewDurations(deltasBySessionId: Map<String, Long>) {
+        if (deltasBySessionId.isEmpty()) return
+        val snapshot = HashMap(deltasBySessionId)
+        viewModelScope.launch {
+            repository.recordSessionViewDurations(snapshot)
+        }
+    }
+
     companion object {
         fun provideFactory(
             repository: MessageRepository,

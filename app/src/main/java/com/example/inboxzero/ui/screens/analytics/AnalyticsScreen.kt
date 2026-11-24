@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.inboxzero.core.analytics.InboxAnalyticsEngine
+import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.ui.components.analytics.DailyBarData
 import com.example.inboxzero.ui.components.analytics.DonutSliceData
 import com.example.inboxzero.ui.components.analytics.InsightBarChart
@@ -31,17 +34,25 @@ import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiPurple
 import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiTeal
+import kotlin.math.roundToInt
 
 /**
  * InboxZero 统计与心智洞察主屏幕 (Tab 1: Analytics / Insights Screen)
+ *
+ * 全量接入本地真实数据库与毫秒级看板审阅遥测：
+ * - 顶部双卡：数据库精确杂音折叠率 + 反事实对照净节省专注时长 ($\hat{T}_{\text{baseline}} - T_{\text{actual}}$)；
+ * - 中部环形图：按紧急度 / 按来源平台 / 按物理实测查看耗时三维切换；
+ * - 底部柱状图：滚动近 7 天真实处理耗时趋势（最右柱锚定「今日」，虚线锚定活跃日均值）。
  */
 @Composable
 fun AnalyticsScreen(
+    viewModel: AnalyticsViewModel,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val snapshot by viewModel.analyticsState.collectAsState()
 
-    var isTopMetricsExpanded by rememberSaveable { mutableStateOf(false) }
+    var isTopMetricsExpanded by rememberSaveable { mutableStateOf(true) }
     var isDonutExpanded by rememberSaveable { mutableStateOf(true) }
     var isBarExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -49,40 +60,212 @@ fun AnalyticsScreen(
     var selectedSliceIndex by remember { mutableStateOf<Int?>(null) }
     var selectedBarIndex by remember { mutableStateOf<Int?>(6) }
 
-    val currentSlices = remember(selectedTabIndex, strings) {
-        val uCount = strings.insightUnitCount
-        val uMin = strings.insightUnitMin
+    val uCount = strings.insightUnitCount
+
+    // 1. 组装中部三维环形图动态扇区数据
+    val currentSlices = remember(selectedTabIndex, snapshot, strings) {
         when (selectedTabIndex) {
-            0 -> listOf(
-                DonutSliceData("high", strings.sliceHighUrgency, 18f, "18 $uCount (13%)", MorandiRed),
-                DonutSliceData("med", strings.sliceMedUrgency, 27f, "27 $uCount (19%)", MorandiAmber),
-                DonutSliceData("low", strings.sliceLowUrgency, 97f, "97 $uCount (68%)", MorandiGreen)
+            // Tab 0：按紧急度分布（已保护过期验证码归入高优核心）
+            0 -> {
+                val dist = snapshot.urgencyDistribution
+                val total = dist.totalCount.coerceAtLeast(1)
+                val highPct = ((dist.highCount * 100.0) / total).roundToInt()
+                val medPct = ((dist.mediumCount * 100.0) / total).roundToInt()
+                val lowPct = ((dist.lowCount * 100.0) / total).roundToInt()
+
+                listOf(
+                    DonutSliceData(
+                        id = "high",
+                        label = strings.sliceHighUrgency,
+                        value = dist.highCount.toFloat(),
+                        formattedValue = "${dist.highCount} $uCount ($highPct%)",
+                        color = MorandiRed
+                    ),
+                    DonutSliceData(
+                        id = "med",
+                        label = strings.sliceMedUrgency,
+                        value = dist.mediumCount.toFloat(),
+                        formattedValue = "${dist.mediumCount} $uCount ($medPct%)",
+                        color = MorandiAmber
+                    ),
+                    DonutSliceData(
+                        id = "low",
+                        label = strings.sliceLowUrgency,
+                        value = dist.lowCount.toFloat(),
+                        formattedValue = "${dist.lowCount} $uCount ($lowPct%)",
+                        color = MorandiGreen
+                    )
+                )
+            }
+
+            // Tab 1：按四大来源平台分布
+            1 -> {
+                val total = snapshot.totalEvaluatedCount.coerceAtLeast(1)
+                val chatCnt = snapshot.countByCategory[AppCategory.CHAT] ?: 0
+                val workCnt = snapshot.countByCategory[AppCategory.WORK] ?: 0
+                val socialCnt = snapshot.countByCategory[AppCategory.SOCIAL] ?: 0
+                val serviceCnt = snapshot.countByCategory[AppCategory.SERVICE] ?: 0
+
+                listOf(
+                    DonutSliceData(
+                        id = "chat",
+                        label = strings.slicePlatformWeChat,
+                        value = chatCnt.toFloat(),
+                        formattedValue = "$chatCnt $uCount (${((chatCnt * 100.0) / total).roundToInt()}%)",
+                        color = MorandiBlue
+                    ),
+                    DonutSliceData(
+                        id = "work",
+                        label = strings.slicePlatformMail,
+                        value = workCnt.toFloat(),
+                        formattedValue = "$workCnt $uCount (${((workCnt * 100.0) / total).roundToInt()}%)",
+                        color = MorandiAmber
+                    ),
+                    DonutSliceData(
+                        id = "social",
+                        label = strings.slicePlatformSocial,
+                        value = socialCnt.toFloat(),
+                        formattedValue = "$socialCnt $uCount (${((socialCnt * 100.0) / total).roundToInt()}%)",
+                        color = MorandiPurple
+                    ),
+                    DonutSliceData(
+                        id = "service",
+                        label = strings.slicePlatformSystem,
+                        value = serviceCnt.toFloat(),
+                        formattedValue = "$serviceCnt $uCount (${((serviceCnt * 100.0) / total).roundToInt()}%)",
+                        color = MorandiTeal
+                    )
+                )
+            }
+
+            // Tab 2：按看板物理实测审阅耗时分布（单位保留浮点秒以保障圆弧比例高精度，文本自适应 s/m）
+            else -> {
+                val totalSec = snapshot.totalHandlingSeconds.coerceAtLeast(0.001)
+                val chatSec = snapshot.handlingSecondsByCategory[AppCategory.CHAT] ?: 0.0
+                val workSec = snapshot.handlingSecondsByCategory[AppCategory.WORK] ?: 0.0
+                val socialSec = snapshot.handlingSecondsByCategory[AppCategory.SOCIAL] ?: 0.0
+                val serviceSec = snapshot.handlingSecondsByCategory[AppCategory.SERVICE] ?: 0.0
+
+                fun fmtSlice(sec: Double): String {
+                    val pct = if (snapshot.totalHandlingSeconds > 0.4) {
+                        ((sec / totalSec) * 100.0).roundToInt()
+                    } else 0
+                    return "${InboxAnalyticsEngine.formatDurationSmart(sec)} ($pct%)"
+                }
+
+                listOf(
+                    DonutSliceData(
+                        id = "t_chat",
+                        label = strings.slicePlatformWeChat,
+                        value = chatSec.toFloat(),
+                        formattedValue = fmtSlice(chatSec),
+                        color = MorandiBlue
+                    ),
+                    DonutSliceData(
+                        id = "t_work",
+                        label = strings.slicePlatformMail,
+                        value = workSec.toFloat(),
+                        formattedValue = fmtSlice(workSec),
+                        color = MorandiAmber
+                    ),
+                    DonutSliceData(
+                        id = "t_social",
+                        label = strings.slicePlatformSocial,
+                        value = socialSec.toFloat(),
+                        formattedValue = fmtSlice(socialSec),
+                        color = MorandiPurple
+                    ),
+                    DonutSliceData(
+                        id = "t_service",
+                        label = strings.slicePlatformSystem,
+                        value = serviceSec.toFloat(),
+                        formattedValue = fmtSlice(serviceSec),
+                        color = MorandiTeal
+                    )
+                )
+            }
+        }
+    }
+
+    // 2. 动态生成折叠容器顶栏左右摘要文案（彻底消除静态写死文案）
+    val totalHandlingFormatted = InboxAnalyticsEngine.formatDurationSmart(snapshot.totalHandlingSeconds)
+
+    val donutLeftSummary = when (selectedTabIndex) {
+        0 -> String.format(
+            strings.insightDonutSummaryLeft.getOrElse(0) { "%d" },
+            snapshot.totalEvaluatedCount
+        )
+        1 -> {
+            val activeCategoryTypes = snapshot.countByCategory.values.count { it > 0 }
+            String.format(
+                strings.insightDonutSummaryLeft.getOrElse(1) { "%d" },
+                activeCategoryTypes
             )
-            1 -> listOf(
-                DonutSliceData("wechat", strings.slicePlatformWeChat, 62f, "62 $uCount (44%)", MorandiBlue),
-                DonutSliceData("mail", strings.slicePlatformMail, 34f, "34 $uCount (24%)", MorandiAmber),
-                DonutSliceData("social", strings.slicePlatformSocial, 28f, "28 $uCount (20%)", MorandiPurple),
-                DonutSliceData("sys", strings.slicePlatformSystem, 18f, "18 $uCount (12%)", MorandiTeal)
+        }
+        else -> String.format(
+            strings.insightDonutSummaryLeft.getOrElse(2) { "%s" },
+            totalHandlingFormatted
+        )
+    }
+
+    val donutRightHighlight = when (selectedTabIndex) {
+        0 -> {
+            val lowPctText = if (snapshot.totalEvaluatedCount > 0) {
+                "${((snapshot.urgencyDistribution.lowCount * 100.0) / snapshot.totalEvaluatedCount).roundToInt()}%"
+            } else "0%"
+            String.format(strings.insightDonutSummaryRight.getOrElse(0) { "%s" }, lowPctText)
+        }
+        1 -> {
+            val topSlice = currentSlices.maxByOrNull { it.value }
+            val topPct = if (snapshot.totalEvaluatedCount > 0 && topSlice != null && topSlice.value > 0f) {
+                "${((topSlice.value / snapshot.totalEvaluatedCount) * 100f).roundToInt()}%"
+            } else "0%"
+            String.format(
+                strings.insightDonutSummaryRight.getOrElse(1) { "%1\$s %2\$s" },
+                topSlice?.label ?: strings.slicePlatformWeChat,
+                topPct
             )
-            else -> listOf(
-                DonutSliceData("t_wechat", strings.sliceTimeWeChat, 48f, "48 $uMin (52%)", MorandiBlue),
-                DonutSliceData("t_mail", strings.sliceTimeMail, 26f, "26 $uMin (28%)", MorandiAmber),
-                DonutSliceData("t_other", strings.sliceTimeOther, 18f, "18 $uMin (20%)", MorandiPurple)
+        }
+        else -> {
+            val topTimeSlice = currentSlices.maxByOrNull { it.value }
+            val topPct = if (snapshot.totalHandlingSeconds > 0.4 && topTimeSlice != null && topTimeSlice.value > 0f) {
+                "${((topTimeSlice.value / snapshot.totalHandlingSeconds) * 100.0).roundToInt()}%"
+            } else "0%"
+            String.format(
+                strings.insightDonutSummaryRight.getOrElse(2) { "%1\$s %2\$s" },
+                topTimeSlice?.label ?: strings.slicePlatformWeChat,
+                topPct
             )
         }
     }
 
-    val dailyBars = remember(strings) {
-        val rawMinutes = listOf(38f, 45f, 29f, 52f, 34f, 22f, 19f)
-        strings.weekDaysShort.mapIndexed { index, dayName ->
-            val mins = rawMinutes.getOrElse(index) { 30f }
+    // 3. 组装滚动近 7 天柱状图与日均基线
+    val dailyBars = remember(snapshot.dailyTrend, strings) {
+        snapshot.dailyTrend.map { point ->
+            val label = if (point.isToday) {
+                strings.insightTodayShort
+            } else {
+                strings.weekDaysShort.getOrElse(point.dayOfWeekIndex) { "" }
+            }
             DailyBarData(
-                dayLabel = dayName,
-                value = mins,
-                topValueText = "${mins.toInt()}m"
+                dayLabel = label,
+                value = point.handlingSeconds.toFloat(),
+                topValueText = InboxAnalyticsEngine.formatDurationSmart(point.handlingSeconds)
             )
         }
     }
+
+    val todayHandlingFormatted = snapshot.dailyTrend.lastOrNull()?.let {
+        InboxAnalyticsEngine.formatDurationSmart(it.handlingSeconds)
+    } ?: "0s"
+    val avgHandlingFormatted = InboxAnalyticsEngine.formatDurationSmart(snapshot.activeDayAverageSeconds)
+
+    val barLeftSummary = String.format(strings.insightBarSummaryLeft, totalHandlingFormatted)
+    val barRightHighlight = String.format(
+        strings.insightBarSummaryRight,
+        avgHandlingFormatted,
+        todayHandlingFormatted
+    )
 
     Column(
         modifier = modifier
@@ -95,20 +278,23 @@ fun AnalyticsScreen(
         StatSummaryRow(
             sectionTitle = strings.insightSectionBaseMetrics,
             leftTitle = strings.insightFoldRateTitle,
-            leftValue = "68.4%",
-            leftSubtitle = strings.insightFoldRateSub,
+            leftValue = InboxAnalyticsEngine.formatPercentSmart(snapshot.foldRatePercent),
+            leftSubtitle = String.format(strings.insightFoldRateSub, snapshot.foldedNoiseCount),
             rightTitle = strings.insightTimeSavedTitle,
-            rightValue = "+42m",
-            rightSubtitle = strings.insightTimeSavedSub,
+            rightValue = InboxAnalyticsEngine.formatDurationSmart(
+                seconds = snapshot.totalTimeSavedSeconds,
+                showPlusPrefix = snapshot.totalTimeSavedSeconds >= 0.5
+            ),
+            rightSubtitle = String.format(strings.insightTimeSavedSub, snapshot.avoidedInterruptionsCount),
             isExpanded = isTopMetricsExpanded,
             onExpandChange = { isTopMetricsExpanded = it }
         )
 
-        // 模块二：中部多维构成环形图 (复用 CollapsibleContainer)
+        // 模块二：中部多维构成环形图
         CollapsibleContainer(
             title = strings.insightSectionComposition,
-            summaryLeftText = strings.insightDonutSummaryLeft.getOrElse(selectedTabIndex) { "" },
-            summaryRightHighlight = strings.insightDonutSummaryRight.getOrElse(selectedTabIndex) { "" },
+            summaryLeftText = donutLeftSummary,
+            summaryRightHighlight = donutRightHighlight,
             isExpanded = isDonutExpanded,
             onExpandChange = { isDonutExpanded = it }
         ) {
@@ -130,22 +316,23 @@ fun AnalyticsScreen(
                         strings.insightCenterTitleCount
                     },
                     centerDefaultValue = if (selectedTabIndex == 2) {
-                        "92 ${strings.insightUnitMin}"
+                        totalHandlingFormatted
                     } else {
-                        "142 ${strings.insightUnitCount}"
+                        "${snapshot.totalEvaluatedCount} $uCount"
                     },
                     selectedSliceIndex = selectedSliceIndex,
                     onSliceSelected = { selectedSliceIndex = it },
+                    emptyHintText = strings.insightEmptyHint,
                     chartSize = 185.dp
                 )
             }
         }
 
-        // 模块三：底部每日趋势柱状图 (复用 CollapsibleContainer)
+        // 模块三：底部每日趋势柱状图
         CollapsibleContainer(
             title = strings.insightSectionDailyTrend,
-            summaryLeftText = strings.insightBarSummaryLeft,
-            summaryRightHighlight = strings.insightBarSummaryRight,
+            summaryLeftText = barLeftSummary,
+            summaryRightHighlight = barRightHighlight,
             isExpanded = isBarExpanded,
             onExpandChange = { isBarExpanded = it }
         ) {
@@ -153,8 +340,10 @@ fun AnalyticsScreen(
                 bars = dailyBars,
                 selectedBarIndex = selectedBarIndex,
                 onBarSelected = { selectedBarIndex = it },
-                averageValue = 34f,
-                averageLabel = "${strings.insightBarAvgPrefix} 34m"
+                averageValue = if (snapshot.activeDayAverageSeconds > 0.4) {
+                    snapshot.activeDayAverageSeconds.toFloat()
+                } else null,
+                averageLabel = "${strings.insightBarAvgPrefix} $avgHandlingFormatted"
             )
         }
 

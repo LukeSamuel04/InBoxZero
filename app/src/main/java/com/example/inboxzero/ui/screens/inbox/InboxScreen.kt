@@ -3,6 +3,7 @@ package com.example.inboxzero.ui.screens.inbox
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -32,13 +33,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +54,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,11 +91,13 @@ import kotlin.math.abs
 @Composable
 fun InboxScreen(
     viewModel: InboxViewModel,
+    isInboxVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
 
     var isStatusExpanded by rememberSaveable { mutableStateOf(false) }
@@ -99,6 +108,110 @@ fun InboxScreen(
     var isPendingBoxExpanded by rememberSaveable { mutableStateOf(false) }
     var isExpiredAuthExpanded by rememberSaveable { mutableStateOf(false) }
     var isNoiseVaultExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // =========================================================================
+    // 看板毫秒级真实审阅与扫视遥测（仅 Tab 0 可见且前台活跃时运行，30s 无操作防发呆截断）
+    // =========================================================================
+    var isLifecycleResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isLifecycleResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var lastTouchElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var lastSampleElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val pendingDwellMap = remember { LinkedHashMap<String, Long>() }
+
+    val latestUiState by rememberUpdatedState(uiState)
+    val latestExpiredExpanded by rememberUpdatedState(isExpiredAuthExpanded)
+    val latestNoiseExpanded by rememberUpdatedState(isNoiseVaultExpanded)
+    val isTelemetryActive = isInboxVisible && isLifecycleResumed
+
+    fun sampleActiveDwellSlice() {
+        val now = SystemClock.elapsedRealtime()
+        val rawDelta = (now - lastSampleElapsedMs).coerceIn(0L, 5_000L)
+        lastSampleElapsedMs = now
+        if (rawDelta <= 0L) return
+        if (now - lastTouchElapsedMs > INBOX_IDLE_CAP_MILLIS) return
+
+        val snap = latestUiState
+        if (snap.isLoading) return
+
+        val expandedSessionId = snap.expandedCardKey
+            ?.substringAfter('|', missingDelimiterValue = "")
+            ?.takeIf { it.isNotBlank() }
+
+        if (expandedSessionId != null) {
+            pendingDwellMap[expandedSessionId] = (pendingDwellMap[expandedSessionId] ?: 0L) + rawDelta
+        } else {
+            val visibleOuterSessions = buildList {
+                addAll(snap.activeGoldenSessions)
+                addAll(snap.focusSessions)
+                if (latestExpiredExpanded) addAll(snap.expiredGoldenSessions)
+                if (latestNoiseExpanded) addAll(snap.foldedNoiseSessions)
+            }.take(6)
+
+            if (visibleOuterSessions.isNotEmpty()) {
+                val perCardShareMs = (rawDelta / visibleOuterSessions.size).coerceAtLeast(1L)
+                visibleOuterSessions.forEach { s ->
+                    pendingDwellMap[s.sessionId] = (pendingDwellMap[s.sessionId] ?: 0L) + perCardShareMs
+                }
+            }
+        }
+    }
+
+    fun flushPendingDwellToDb(boostedSessionId: String? = null, minActionFloorMs: Long = 0L) {
+        if (isTelemetryActive) {
+            sampleActiveDwellSlice()
+        }
+        if (boostedSessionId != null && minActionFloorMs > 0L) {
+            val currentRecorded = pendingDwellMap[boostedSessionId] ?: 0L
+            if (currentRecorded < minActionFloorMs) {
+                pendingDwellMap[boostedSessionId] = minActionFloorMs
+            }
+        }
+        if (pendingDwellMap.isNotEmpty()) {
+            viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+            pendingDwellMap.clear()
+        }
+    }
+
+    LaunchedEffect(isTelemetryActive) {
+        if (!isTelemetryActive) return@LaunchedEffect
+        val enterNow = SystemClock.elapsedRealtime()
+        lastTouchElapsedMs = enterNow
+        lastSampleElapsedMs = enterNow
+
+        var tickCounter = 0
+        while (true) {
+            delay(500L)
+            sampleActiveDwellSlice()
+            tickCounter++
+            if (tickCounter >= 4 && pendingDwellMap.isNotEmpty()) {
+                viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+                pendingDwellMap.clear()
+                tickCounter = 0
+            }
+        }
+    }
+
+    DisposableEffect(isTelemetryActive) {
+        onDispose {
+            if (pendingDwellMap.isNotEmpty()) {
+                viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+                pendingDwellMap.clear()
+            }
+        }
+    }
 
     LaunchedEffect(isStatusExpanded, statusInteractionTick) {
         if (isStatusExpanded) {
@@ -127,6 +240,7 @@ fun InboxScreen(
 
     fun handleCopyInstantCode(session: InboxSession, code: String) {
         triggerHaptic()
+        flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("InboxZeroCode", code))
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = false)
@@ -139,6 +253,7 @@ fun InboxScreen(
 
     fun handleOpenInstantSourceApp(session: InboxSession) {
         triggerHaptic()
+        flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = false)
         val latestKey = session.messages.lastOrNull()?.systemKey
         val launched = NotificationIntentCache.launchSourceApp(
@@ -169,6 +284,7 @@ fun InboxScreen(
                 isBaselineMode = !uiState.isAiEnabled,
                 isHapticEnabled = uiState.isHapticEnabled,
                 onExpandToggle = {
+                    flushPendingDwellToDb()
                     viewModel.toggleCardExpanded(
                         cardKey = cardKey,
                         session = session,
@@ -177,6 +293,7 @@ fun InboxScreen(
                 },
                 onDoubleTapReadAndExpand = {
                     triggerHaptic()
+                    flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_000L)
                     viewModel.markSessionAsRead(
                         sessionId = session.sessionId,
                         isFromPendingBox = isFromPending
@@ -195,6 +312,7 @@ fun InboxScreen(
                 },
                 onSendInlineReply = { sessionId, replyText ->
                     triggerHaptic()
+                    flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 1_500L)
                     viewModel.sendInlineReply(sessionId, replyText)
                     if (revealedArchiveCardKey == cardKey) {
                         revealedArchiveCardKey = null
@@ -202,6 +320,7 @@ fun InboxScreen(
                 },
                 onArchiveConfirmed = { sessionId ->
                     triggerHaptic()
+                    flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 900L)
                     viewModel.archiveSession(
                         sessionId = sessionId,
                         isFromPendingBox = isFromPending
@@ -239,6 +358,7 @@ fun InboxScreen(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull()
                         if (change != null && change.pressed) {
+                            lastTouchElapsedMs = SystemClock.elapsedRealtime()
                             val delta = change.positionChangeIgnoreConsumed()
                             if (abs(delta.y) > abs(delta.x) * 1.2f) {
                                 if ((delta.y > 0 && verticalAccumulator < 0) ||
@@ -559,3 +679,5 @@ fun InboxScreen(
         }
     }
 }
+
+private const val INBOX_IDLE_CAP_MILLIS = 30_000L

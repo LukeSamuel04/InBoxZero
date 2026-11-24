@@ -204,6 +204,17 @@ class MessageRepository(
             }
     }
 
+    /**
+     * 批量落盘看板实测的会话级查看与交互毫秒数
+     */
+    suspend fun recordSessionViewDurations(deltasBySessionId: Map<String, Long>) {
+        for ((sessionId, deltaMs) in deltasBySessionId) {
+            if (sessionId.isNotBlank() && deltaMs > 0L) {
+                messageDao.addSessionViewDurationMs(sessionId = sessionId, deltaMs = deltaMs)
+            }
+        }
+    }
+
     private fun aggregateEntitiesToSessions(
         entities: List<MessageEntity>,
         isPendingGroup: Boolean

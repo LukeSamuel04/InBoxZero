@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 fun MainScaffold(
     modifier: Modifier = Modifier,
     // 默认占位页直接读取当前语言的导航标题
-    inboxPageContent: @Composable () -> Unit = {
+    inboxPageContent: @Composable (isInboxPageCurrent: Boolean) -> Unit = {
         PlaceholderPage(title = LocalAppStrings.current.navInbox)
     },
     analyticsPageContent: @Composable () -> Unit = {
@@ -58,7 +58,7 @@ fun MainScaffold(
             beyondViewportPageCount = 1
         ) { pageIndex ->
             when (AppDestination.fromPageIndex(pageIndex)) {
-                AppDestination.INBOX -> inboxPageContent()
+                AppDestination.INBOX -> inboxPageContent(currentDestination == AppDestination.INBOX)
                 AppDestination.ANALYTICS -> analyticsPageContent()
                 AppDestination.SETTINGS -> settingsPageContent()
             }

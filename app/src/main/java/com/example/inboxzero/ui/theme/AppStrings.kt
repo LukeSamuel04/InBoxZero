@@ -233,6 +233,8 @@ data class AppStrings(
     val insightBarSummaryLeft: String,
     val insightBarSummaryRight: String,
     val insightBarAvgPrefix: String,
+    val insightTodayShort: String,
+    val insightEmptyHint: String,
     val weekDaysShort: List<String>,
 
     // ==========================================
@@ -469,41 +471,43 @@ val ZhStrings = AppStrings(
 
     insightSectionBaseMetrics = "核心减负指标 (BASE METRICS)",
     insightFoldRateTitle = "杂音折叠率",
-    insightFoldRateSub = "已静默收纳 97 条低优通知",
+    insightFoldRateSub = "已静默收纳 %d 条低优通知",
     insightTimeSavedTitle = "节省专注时长",
-    insightTimeSavedSub = "避免约 97 次注意力打断",
+    insightTimeSavedSub = "避免约 %d 次注意力打断",
 
     insightSectionComposition = "多维消息构成洞察",
     insightTabOptions = listOf("按紧急度", "按来源平台", "按耗时分布"),
     insightDonutSummaryLeft = listOf(
-        "按紧急度统计 (共 142 条)",
-        "按来源平台统计 (共 4 类)",
-        "按处理耗时统计 (共 92m)"
+        "按紧急度统计 (共 %d 条)",
+        "按来源平台统计 (共 %d 类)",
+        "按实测耗时统计 (共 %s)"
     ),
     insightDonutSummaryRight = listOf(
-        "低优杂音占 68%",
-        "微信占 44%",
-        "微信耗时占 52%"
+        "低优杂音占 %s",
+        "%1\$s占 %2\$s",
+        "%1\$s占 %2\$s"
     ),
-    insightCenterTitleCount = "累计接收通知",
-    insightCenterTitleTime = "累计处理耗时",
+    insightCenterTitleCount = "已评估通知",
+    insightCenterTitleTime = "实测处理耗时",
     insightUnitCount = "条",
     insightUnitMin = "min",
     sliceHighUrgency = "高优核心",
     sliceMedUrgency = "普通日常",
     sliceLowUrgency = "低优杂音",
-    slicePlatformWeChat = "微信聊天",
-    slicePlatformMail = "办公邮件",
+    slicePlatformWeChat = "聊天通讯",
+    slicePlatformMail = "办公学业",
     slicePlatformSocial = "社交资讯",
-    slicePlatformSystem = "系统与其他",
-    sliceTimeWeChat = "微信耗时",
-    sliceTimeMail = "邮件处理",
+    slicePlatformSystem = "生活与系统",
+    sliceTimeWeChat = "聊天通讯",
+    sliceTimeMail = "办公学业",
     sliceTimeOther = "其他平台",
 
     insightSectionDailyTrend = "每日耗时趋势 (近 7 天)",
-    insightBarSummaryLeft = "累计处理耗时 239m",
-    insightBarSummaryRight = "日均 34m · 今日 19m",
+    insightBarSummaryLeft = "近7天实测耗时 %s",
+    insightBarSummaryRight = "日均 %1\$s · 今日 %2\$s",
     insightBarAvgPrefix = "日均",
+    insightTodayShort = "今日",
+    insightEmptyHint = "暂无统计记录，接收并在看板浏览通知后实时生成",
     weekDaysShort = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日"),
 
     // --- 8. 首页智能防焦虑看板 ---
@@ -729,41 +733,43 @@ val EnStrings = AppStrings(
 
     insightSectionBaseMetrics = "BASE METRICS",
     insightFoldRateTitle = "Noise Folded",
-    insightFoldRateSub = "97 low-priority msgs silenced",
+    insightFoldRateSub = "%d low-priority msgs silenced",
     insightTimeSavedTitle = "Focus Saved",
-    insightTimeSavedSub = "97 context switches avoided",
+    insightTimeSavedSub = "%d context switches avoided",
 
     insightSectionComposition = "MESSAGE COMPOSITION",
     insightTabOptions = listOf("By Urgency", "By Platform", "By Time"),
     insightDonutSummaryLeft = listOf(
-        "By Urgency (142 msgs)",
-        "By Platform (4 apps)",
-        "By Time Spent (92m)"
+        "By Urgency (%d msgs)",
+        "By Platform (%d types)",
+        "By Measured Time (%s)"
     ),
     insightDonutSummaryRight = listOf(
-        "Low noise 68%",
-        "WeChat 44%",
-        "WeChat 52%"
+        "Low noise %s",
+        "%1\$s %2\$s",
+        "%1\$s %2\$s"
     ),
-    insightCenterTitleCount = "Total Received",
-    insightCenterTitleTime = "Total Time Spent",
+    insightCenterTitleCount = "Evaluated",
+    insightCenterTitleTime = "Measured Time",
     insightUnitCount = "msgs",
     insightUnitMin = "min",
     sliceHighUrgency = "High Priority",
     sliceMedUrgency = "Normal Daily",
     sliceLowUrgency = "Low Noise",
-    slicePlatformWeChat = "WeChat",
-    slicePlatformMail = "Work Email",
-    slicePlatformSocial = "Social Media",
-    slicePlatformSystem = "System & Other",
-    sliceTimeWeChat = "WeChat",
-    sliceTimeMail = "Email",
+    slicePlatformWeChat = "Messaging",
+    slicePlatformMail = "Work & Study",
+    slicePlatformSocial = "Social & Media",
+    slicePlatformSystem = "Service & System",
+    sliceTimeWeChat = "Messaging",
+    sliceTimeMail = "Work & Study",
     sliceTimeOther = "Others",
 
     insightSectionDailyTrend = "DAILY TIME TREND (7 DAYS)",
-    insightBarSummaryLeft = "Total time spent 239m",
-    insightBarSummaryRight = "Avg 34m · Today 19m",
+    insightBarSummaryLeft = "7-day measured %s",
+    insightBarSummaryRight = "Avg %1\$s · Today %2\$s",
     insightBarAvgPrefix = "Avg",
+    insightTodayShort = "Today",
+    insightEmptyHint = "No records yet; updates live as you triage notifications",
     weekDaysShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
 
     // --- 8. Inbox / InboxScreen ---
@@ -989,41 +995,43 @@ val SvStrings = AppStrings(
 
     insightSectionBaseMetrics = "BASMÅTT (BASE METRICS)",
     insightFoldRateTitle = "Brus filtrerat",
-    insightFoldRateSub = "97 lågprio-notiser tystade",
+    insightFoldRateSub = "%d lågprio-notiser tystade",
     insightTimeSavedTitle = "Sparad fokustid",
-    insightTimeSavedSub = "97 avbrott undvikna",
+    insightTimeSavedSub = "%d avbrott undvikna",
 
     insightSectionComposition = "MEDDELANDESAMMANSÄTTNING",
     insightTabOptions = listOf("Brådska", "Plattform", "Tidsåtgång"),
     insightDonutSummaryLeft = listOf(
-        "Efter brådska (142 st)",
-        "Efter plattform (4 appar)",
-        "Efter tidsåtgång (92m)"
+        "Efter brådska (%d st)",
+        "Efter plattform (%d typer)",
+        "Efter uppmätt tid (%s)"
     ),
     insightDonutSummaryRight = listOf(
-        "Lågprio 68%",
-        "WeChat 44%",
-        "WeChat 52%"
+        "Lågprio %s",
+        "%1\$s %2\$s",
+        "%1\$s %2\$s"
     ),
-    insightCenterTitleCount = "Totalt mottagna",
-    insightCenterTitleTime = "Total tidsåtgång",
+    insightCenterTitleCount = "Utvärderade",
+    insightCenterTitleTime = "Uppmätt tid",
     insightUnitCount = "st",
     insightUnitMin = "min",
     sliceHighUrgency = "Hög prioritet",
     sliceMedUrgency = "Normal vardag",
     sliceLowUrgency = "Lågprio brus",
-    slicePlatformWeChat = "WeChat",
-    slicePlatformMail = "Jobbmejl",
+    slicePlatformWeChat = "Meddelanden",
+    slicePlatformMail = "Jobb & Studier",
     slicePlatformSocial = "Sociala medier",
-    slicePlatformSystem = "System & Övrigt",
-    sliceTimeWeChat = "WeChat",
-    sliceTimeMail = "E-post",
+    slicePlatformSystem = "Tjänst & System",
+    sliceTimeWeChat = "Meddelanden",
+    sliceTimeMail = "Jobb & Studier",
     sliceTimeOther = "Övriga",
 
     insightSectionDailyTrend = "DAGLIG TIDSTREND (7 DAGAR)",
-    insightBarSummaryLeft = "Total hanteringstid 239m",
-    insightBarSummaryRight = "Snitt 34m · Idag 19m",
+    insightBarSummaryLeft = "Uppmätt tid 7d %s",
+    insightBarSummaryRight = "Snitt %1\$s · Idag %2\$s",
     insightBarAvgPrefix = "Snitt",
+    insightTodayShort = "Idag",
+    insightEmptyHint = "Inga poster ännu; uppdateras i realtid vid användning",
     weekDaysShort = listOf("Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"),
 
     // --- 8. Inkorg / InboxScreen ---

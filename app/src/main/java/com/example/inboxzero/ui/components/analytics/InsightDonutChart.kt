@@ -46,20 +46,25 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 环形图单个扇区的数据契约
  */
 data class DonutSliceData(
     val id: String,
-    val label: String,          // 分类名称（如：高优核心 / 微信）
-    val value: Float,           // 原始数值（用于计算角度比例）
-    val formattedValue: String, // 选中时展示的具体数值文本（如："45 条 (32%)"）
-    val color: Color            // 莫兰迪色值
+    val label: String,
+    val value: Float,
+    val formattedValue: String,
+    val color: Color
 )
 
 /**
  * InboxZero 莫兰迪交互式环形饼图 (Insight Donut Chart)
+ *
+ * 鲁棒性增强：
+ * - 当总数值为 `0`（空库或尚未产生审阅时长）时，渲染柔和的整圈莫兰迪浅灰底环与友好空态说明，杜绝除以 0；
+ * - 当存在非零数据时，仅对 `value > 0` 的活跃扇区分配圆弧与分隔间隙，0% 类别不在画布上留下伪窄线。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,34 +74,46 @@ fun InsightDonutChart(
     centerDefaultValue: String,
     selectedSliceIndex: Int?,
     onSliceSelected: (Int?) -> Unit,
+    emptyHintText: String? = null,
     modifier: Modifier = Modifier,
     chartSize: Dp = 200.dp,
     baseStrokeWidth: Dp = 26.dp
 ) {
-    val totalValue = remember(slices) { slices.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1f) }
+    val rawTotal = remember(slices) { slices.sumOf { it.value.toDouble().coerceAtLeast(0.0) }.toFloat() }
+    val hasPositiveData = rawTotal > 0.0001f
+    val safeTotal = if (hasPositiveData) rawTotal else 1f
+    val nonZeroCount = remember(slices) { slices.count { it.value > 0.0001f } }
 
-    // 每次切换数据源 (slices) 时，触发 0 -> 1 的顺时针展开过渡动画
     val sweepProgress = remember { Animatable(0f) }
-    LaunchedEffect(slices) {
+    LaunchedEffect(slices, hasPositiveData) {
         sweepProgress.snapTo(0f)
         sweepProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
         )
     }
 
-    // 预先计算每个扇区的起始角度与扫过角度（从正上方 -90° 开始绘制）
-    val gapAngle = if (slices.size > 1) 4f else 0f
-    val sliceAngles = remember(slices, totalValue) {
-        var currentStart = -90f
-        slices.map { slice ->
-            val rawSweep = (slice.value / totalValue) * 360f
-            val actualSweep = (rawSweep - gapAngle).coerceAtLeast(1f)
-            val range = currentStart to actualSweep
-            currentStart += rawSweep
-            range
+    val gapAngle = if (nonZeroCount > 1) 4f else 0f
+    val sliceAngles = remember(slices, safeTotal, gapAngle, hasPositiveData) {
+        if (!hasPositiveData) {
+            slices.map { 0f to 0f }
+        } else {
+            var currentStart = -90f
+            slices.map { slice ->
+                if (slice.value <= 0.0001f) {
+                    currentStart to 0f
+                } else {
+                    val rawSweep = (slice.value / safeTotal) * 360f
+                    val actualSweep = (rawSweep - gapAngle).coerceAtLeast(1.5f)
+                    val range = currentStart to actualSweep
+                    currentStart += rawSweep
+                    range
+                }
+            }
         }
     }
+
+    val emptyTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.10f)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -128,15 +145,18 @@ fun InsightDonutChart(
             Canvas(
                 modifier = Modifier
                     .size(chartSize)
-                    .pointerInput(slices, selectedSliceIndex) {
+                    .pointerInput(slices, selectedSliceIndex, hasPositiveData) {
                         detectTapGestures { tapOffset ->
+                            if (!hasPositiveData) {
+                                onSliceSelected(null)
+                                return@detectTapGestures
+                            }
                             val centerX = size.width / 2f
                             val centerY = size.height / 2f
                             val dx = tapOffset.x - centerX
                             val dy = tapOffset.y - centerY
                             val distance = hypot(dx, dy)
 
-                            // ✅ 修复：使用 min(size.width, size.height) 兼容 IntSize
                             val minDim = min(size.width, size.height).toFloat()
                             val outerRadius = minDim / 2f + 16.dp.toPx()
                             val innerRadius = minDim / 2f - baseStrokeWidth.toPx() - 16.dp.toPx()
@@ -146,7 +166,7 @@ fun InsightDonutChart(
                                 if (touchAngle < -90f) touchAngle += 360f
 
                                 val hitIndex = sliceAngles.indexOfFirst { (start, sweep) ->
-                                    touchAngle >= start && touchAngle <= (start + sweep + gapAngle)
+                                    sweep > 0f && touchAngle >= start && touchAngle <= (start + sweep + gapAngle)
                                 }
 
                                 if (hitIndex != -1) {
@@ -159,25 +179,41 @@ fun InsightDonutChart(
                     }
             ) {
                 val canvasSize = size.minDimension
-                slices.forEachIndexed { index, slice ->
-                    val (startAngle, sweepAngle) = sliceAngles[index]
-                    val currentStrokePx = strokeWidths[index].toPx()
-                    val diameter = canvasSize - currentStrokePx
-                    val topLeftOffset = currentStrokePx / 2f
-
+                if (!hasPositiveData) {
+                    val strokePx = baseStrokeWidth.toPx()
+                    val diameter = canvasSize - strokePx
+                    val offset = strokePx / 2f
                     drawArc(
-                        color = slice.color.copy(alpha = alphas[index]),
-                        startAngle = startAngle,
-                        sweepAngle = sweepAngle * sweepProgress.value,
+                        color = emptyTrackColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
                         useCenter = false,
-                        topLeft = Offset(topLeftOffset, topLeftOffset),
+                        topLeft = Offset(offset, offset),
                         size = Size(diameter, diameter),
-                        style = Stroke(width = currentStrokePx, cap = StrokeCap.Butt)
+                        style = Stroke(width = strokePx, cap = StrokeCap.Butt)
                     )
+                } else {
+                    slices.forEachIndexed { index, slice ->
+                        val (startAngle, sweepAngle) = sliceAngles[index]
+                        if (sweepAngle > 0f) {
+                            val currentStrokePx = strokeWidths[index].toPx()
+                            val diameter = canvasSize - currentStrokePx
+                            val topLeftOffset = currentStrokePx / 2f
+
+                            drawArc(
+                                color = slice.color.copy(alpha = alphas[index]),
+                                startAngle = startAngle,
+                                sweepAngle = sweepAngle * sweepProgress.value,
+                                useCenter = false,
+                                topLeft = Offset(topLeftOffset, topLeftOffset),
+                                size = Size(diameter, diameter),
+                                style = Stroke(width = currentStrokePx, cap = StrokeCap.Butt)
+                            )
+                        }
+                    }
                 }
             }
 
-            // 圆环正中央的动态汇总文本
             val activeSlice = selectedSliceIndex?.let { slices.getOrNull(it) }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -204,7 +240,18 @@ fun InsightDonutChart(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // --- 2. 下半部分：自适应流式换行图例 (FlowRow Legend) ---
+        if (!hasPositiveData && !emptyHintText.isNullOrBlank()) {
+            Text(
+                text = emptyHintText,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        // --- 2. 下半部分：自适应流式换行图例 ---
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -212,7 +259,11 @@ fun InsightDonutChart(
         ) {
             slices.forEachIndexed { index, slice ->
                 val isSelected = (selectedSliceIndex == index)
-                val percentage = ((slice.value / totalValue) * 100).toInt()
+                val percentage = if (hasPositiveData) {
+                    ((slice.value / safeTotal) * 100f).roundToInt()
+                } else {
+                    0
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -228,6 +279,7 @@ fun InsightDonutChart(
                             shape = CircleShape
                         )
                         .clickable(
+                            enabled = hasPositiveData && slice.value > 0f,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {
