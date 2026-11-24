@@ -5,8 +5,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.example.inboxzero.BuildConfig
+import com.example.inboxzero.core.ai.adapter.ApiModelRequestAdapter
+import com.example.inboxzero.core.ai.adapter.ApiModelResponseSanitizer
+import com.example.inboxzero.core.ai.adapter.CloudAccountTierProber
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.CloudAccountTier
 import java.util.Locale
 
 /**
@@ -17,6 +21,21 @@ import java.util.Locale
 enum class OfflineFallbackMode {
     LOCAL_HEURISTIC,
     KEEP_PENDING
+}
+
+/**
+ * AI 推理计算端点通道枚举：
+ * - 默认按设备运行环境自动裁剪（模拟器仅展示 [EMULATOR_DIRECT] + [CLOUD_API]；物理真机仅展示 [USB_TUNNEL] + [LAN_WIFI] + [CLOUD_API]）；
+ * - 开启底部「显示全部连接通道（调试模式）」后完整暴露全部 4 个通道。
+ */
+enum class AiEndpointChannel {
+    EMULATOR_DIRECT,
+    USB_TUNNEL,
+    LAN_WIFI,
+    CLOUD_API;
+
+    val isLocalHostTunnel: Boolean
+        get() = this == EMULATOR_DIRECT || this == USB_TUNNEL
 }
 
 /**
@@ -39,21 +58,33 @@ data class AiEndpointConfig(
     val apiKey: String,
     val modelName: String,
     val connectTimeoutMs: Int = 2_500,
-    val readTimeoutMs: Int = 120_000
+    val readTimeoutMs: Int = 120_000,
+    val cloudProfileId: String? = null,
+    val accountTier: CloudAccountTier = CloudAccountTier.STANDARD_UNVERIFIED
 ) {
+    val isUnconfiguredSentinel: Boolean
+        get() = baseUrl.isBlank() ||
+            baseUrl == UNCONFIGURED_LAN_SENTINEL_URL ||
+            baseUrl == UNCONFIGURED_CLOUD_SENTINEL_URL
+
     val isLocalOrLanEndpoint: Boolean
         get() {
+            if (baseUrl == UNCONFIGURED_CLOUD_SENTINEL_URL) return false
             val lower = baseUrl.lowercase(Locale.ROOT)
             return lower.contains("127.0.0.1") ||
                 lower.contains("10.0.2.2") ||
                 lower.contains("localhost") ||
                 lower.contains("192.168.") ||
-                lower.contains("10.0.") ||
+                lower.contains("://10.") ||
+                lower.contains("://172.") ||
+                lower.contains("://100.") ||
                 lower.contains(":11434")
         }
     companion object {
         const val USB_ADB_BASE_URL: String = "http://127.0.0.1:11434/v1"
         const val EMULATOR_DIRECT_BASE_URL: String = "http://10.0.2.2:11434/v1"
+        const val UNCONFIGURED_LAN_SENTINEL_URL: String = "http://127.0.0.1:0/v1"
+        const val UNCONFIGURED_CLOUD_SENTINEL_URL: String = "https://unconfigured.invalid/v1"
         const val LOCAL_OLLAMA_API_KEY: String = "ollama"
         const val PERMISSION_ACCESS_LOCAL_NETWORK: String = "android.permission.ACCESS_LOCAL_NETWORK"
 
@@ -86,11 +117,70 @@ data class AiEndpointConfig(
 
         /**
          * 严格一机一通道确定性地址：
-         * - 虚拟机环境：只走内建宿主机直连通道 (`10.0.2.2`)，绝不暗中混跳 USB；
-         * - 物理真机环境：只走 USB/ADB 映射通道 (`127.0.0.1`)。
+         * - 虚拟机环境：默认走内建宿主机直连通道 (`10.0.2.2`)；
+         * - 物理真机环境：默认走 USB/ADB 映射通道 (`127.0.0.1`)。
          */
         fun strictLocalBaseUrl(isEmulator: Boolean = isRunningOnEmulator()): String {
             return if (isEmulator) EMULATOR_DIRECT_BASE_URL else USB_ADB_BASE_URL
+        }
+
+        fun defaultEndpointChannel(isEmulator: Boolean = isRunningOnEmulator()): AiEndpointChannel {
+            return if (isEmulator) AiEndpointChannel.EMULATOR_DIRECT else AiEndpointChannel.USB_TUNNEL
+        }
+
+        /**
+         * 计算当前界面应展示的连接通道列表：
+         * - 调试全通道开启：展示全部 4 个通道；
+         * - 模拟器默认：仅展示 `模拟器直连` 与 `线上 API`；
+         * - 物理真机默认：仅展示 `USB 隧道`、`局域网` 与 `线上 API`。
+         */
+        fun visibleEndpointChannels(
+            isEmulator: Boolean = isRunningOnEmulator(),
+            showAllDebug: Boolean = false
+        ): List<AiEndpointChannel> {
+            if (showAllDebug) {
+                return listOf(
+                    AiEndpointChannel.EMULATOR_DIRECT,
+                    AiEndpointChannel.USB_TUNNEL,
+                    AiEndpointChannel.LAN_WIFI,
+                    AiEndpointChannel.CLOUD_API
+                )
+            }
+            return if (isEmulator) {
+                listOf(
+                    AiEndpointChannel.EMULATOR_DIRECT,
+                    AiEndpointChannel.CLOUD_API
+                )
+            } else {
+                listOf(
+                    AiEndpointChannel.USB_TUNNEL,
+                    AiEndpointChannel.LAN_WIFI,
+                    AiEndpointChannel.CLOUD_API
+                )
+            }
+        }
+
+        /**
+         * 若关闭调试模式后原先选中的通道被隐藏，自动平滑收敛回当前环境的首个可见通道
+         */
+        fun resolveVisibleChannel(
+            selected: AiEndpointChannel,
+            isEmulator: Boolean = isRunningOnEmulator(),
+            showAllDebug: Boolean = false
+        ): AiEndpointChannel {
+            val visible = visibleEndpointChannels(isEmulator = isEmulator, showAllDebug = showAllDebug)
+            return if (selected in visible) selected else visible.first()
+        }
+
+        fun localBaseUrlForChannel(
+            channel: AiEndpointChannel,
+            isEmulator: Boolean = isRunningOnEmulator()
+        ): String {
+            return when (channel) {
+                AiEndpointChannel.EMULATOR_DIRECT -> EMULATOR_DIRECT_BASE_URL
+                AiEndpointChannel.USB_TUNNEL -> USB_ADB_BASE_URL
+                else -> strictLocalBaseUrl(isEmulator)
+            }
         }
 
         /**
@@ -156,27 +246,74 @@ data class DebouncePolicy(
  */
 class AiConfigProvider(
     private val userPreferenceSettings: UserPreferenceSettings,
-    val debouncePolicy: DebouncePolicy = DebouncePolicy()
+    val debouncePolicy: DebouncePolicy = DebouncePolicy(),
+    val requestAdapter: ApiModelRequestAdapter = ApiModelRequestAdapter(),
+    val responseSanitizer: ApiModelResponseSanitizer = ApiModelResponseSanitizer(),
+    val tierProber: CloudAccountTierProber = CloudAccountTierProber()
 ) {
     val offlineFallbackMode: OfflineFallbackMode
         get() = userPreferenceSettings.offlineFallbackMode.value
 
     fun currentEndpointConfig(): AiEndpointConfig {
-        val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
-        val effectiveBaseUrl = if (AiEndpointConfig.isLoopbackLocalHostUrl(rawBaseUrl)) {
-            AiEndpointConfig.strictLocalBaseUrl()
-        } else {
-            rawBaseUrl
-        }
-        val effectiveApiKey = BuildConfig.AI_API_KEY.trim().ifEmpty { AiEndpointConfig.LOCAL_OLLAMA_API_KEY }
-        val activeModel = userPreferenceSettings.selectedAiModel.value
-            .trim()
-            .ifEmpty { BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" } }
+        val activeChannel = userPreferenceSettings.selectedEndpointChannel.value
+        val defaultModelFallback = BuildConfig.AI_DEFAULT_MODEL.ifBlank { "qwen3.6:35b-a3b" }
 
-        return AiEndpointConfig(
-            baseUrl = effectiveBaseUrl,
-            apiKey = effectiveApiKey,
-            modelName = activeModel
-        )
+        return when (activeChannel) {
+            AiEndpointChannel.CLOUD_API -> {
+                val activeProfile = userPreferenceSettings.getActiveCloudProfile()
+                if (activeProfile != null) {
+                    AiEndpointConfig(
+                        baseUrl = activeProfile.baseUrl.trim().trimEnd('/'),
+                        apiKey = activeProfile.apiKey.trim(),
+                        modelName = activeProfile.modelName.trim(),
+                        connectTimeoutMs = 6_000,
+                        readTimeoutMs = 40_000,
+                        cloudProfileId = activeProfile.id,
+                        accountTier = activeProfile.accountTier
+                    )
+                } else {
+                    AiEndpointConfig(
+                        baseUrl = AiEndpointConfig.UNCONFIGURED_CLOUD_SENTINEL_URL,
+                        apiKey = "",
+                        modelName = "unconfigured-cloud",
+                        connectTimeoutMs = 1_000,
+                        readTimeoutMs = 1_000
+                    )
+                }
+            }
+
+            AiEndpointChannel.LAN_WIFI -> {
+                val lanUrl = userPreferenceSettings.savedLanBaseUrl.value.trim().trimEnd('/')
+                val lanModel = userPreferenceSettings.selectedLanModel.value.trim()
+                    .ifEmpty { userPreferenceSettings.selectedAiModel.value.trim() }
+                    .ifEmpty { defaultModelFallback }
+
+                AiEndpointConfig(
+                    baseUrl = lanUrl.ifEmpty { AiEndpointConfig.UNCONFIGURED_LAN_SENTINEL_URL },
+                    apiKey = AiEndpointConfig.LOCAL_OLLAMA_API_KEY,
+                    modelName = lanModel
+                )
+            }
+
+            else -> {
+                val rawBaseUrl = BuildConfig.AI_BASE_URL.trim().trimEnd('/')
+                val effectiveBaseUrl = if (AiEndpointConfig.isLoopbackLocalHostUrl(rawBaseUrl)) {
+                    AiEndpointConfig.localBaseUrlForChannel(activeChannel)
+                } else {
+                    rawBaseUrl
+                }
+                val effectiveApiKey = BuildConfig.AI_API_KEY.trim()
+                    .ifEmpty { AiEndpointConfig.LOCAL_OLLAMA_API_KEY }
+                val activeModel = userPreferenceSettings.selectedAiModel.value
+                    .trim()
+                    .ifEmpty { defaultModelFallback }
+
+                AiEndpointConfig(
+                    baseUrl = effectiveBaseUrl,
+                    apiKey = effectiveApiKey,
+                    modelName = activeModel
+                )
+            }
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.example.inboxzero.core.ai.scheduler
 
 import android.os.SystemClock
 import android.util.Log
+import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiConfigProvider
 import com.example.inboxzero.core.ai.pipeline.UrgencyScoringPipeline
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
@@ -9,6 +10,7 @@ import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.repository.MessageRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,40 +24,109 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 /**
- * AI 异步防抖与并发调度中枢 (AI Analysis Coordinator)
+ * 动态可伸缩云端并发闸门：
+ * 实时遵循 [com.example.inboxzero.core.ai.adapter.ApiModelRequestAdapter] 的 AIMD 并发窗口（1..6 路），
+ * 无需重启 App 即可在免费低并发与商业高并发之间平滑扩缩容。
+ */
+internal class DynamicConcurrencyGate {
+    private val mutex = Mutex()
+    private var inFlightCount = 0
+    private val waitQueue = ArrayDeque<CompletableDeferred<Unit>>()
+
+    suspend fun <T> withDynamicPermit(
+        limitProvider: () -> Int,
+        block: suspend () -> T
+    ): T {
+        acquire(limitProvider)
+        return try {
+            block()
+        } finally {
+            release(limitProvider)
+        }
+    }
+
+    private suspend fun acquire(limitProvider: () -> Int) {
+        var waiter: CompletableDeferred<Unit>? = null
+        mutex.withLock {
+            val limit = limitProvider().coerceAtLeast(1)
+            if (inFlightCount < limit && waitQueue.isEmpty()) {
+                inFlightCount++
+            } else {
+                waiter = CompletableDeferred<Unit>().also { waitQueue.addLast(it) }
+            }
+        }
+        if (waiter != null) {
+            try {
+                waiter!!.await()
+            } catch (cancelled: Throwable) {
+                mutex.withLock {
+                    val removed = waitQueue.remove(waiter)
+                    if (!removed && waiter!!.isCompleted) {
+                        inFlightCount = (inFlightCount - 1).coerceAtLeast(0)
+                        wakeUpNextEligibleLocked(limitProvider().coerceAtLeast(1))
+                    }
+                }
+                throw cancelled
+            }
+        }
+    }
+
+    private suspend fun release(limitProvider: () -> Int) {
+        mutex.withLock {
+            inFlightCount = (inFlightCount - 1).coerceAtLeast(0)
+            wakeUpNextEligibleLocked(limitProvider().coerceAtLeast(1))
+        }
+    }
+
+    private fun wakeUpNextEligibleLocked(currentLimit: Int) {
+        while (inFlightCount < currentLimit && waitQueue.isNotEmpty()) {
+            val next = waitQueue.removeFirst()
+            if (next.complete(Unit)) {
+                inFlightCount++
+            }
+        }
+    }
+}
+
+/**
+ * AI 异步防抖与自适应并发调度中枢 (AI Analysis Coordinator)
  *
  * 核心机制：
  * 1. 分层动态防抖：系统通知 0ms 立即发车、@我 1.5s 快车道、私聊 2.5s、工作群 4.5s、闲聊群 9.0s；
  * 2. 最大等待封顶防饿死 (18s Max-Wait Cap)：持续刷屏大群最多累计等待 18s 必发车结算一批；
- * 3. 本地单卡串行保护：检测到本地 Ollama 端点时自动限制为单路串行推理，防止多群并发挤爆本地显存；
- * 4. 启动与开关补扫：App 启动或从 Baseline 模式切回 AI 模式时，自动扫描消化所有遗留的 `status == 0` 待处理消息。
+ * 3. 本地单卡串行保护 vs 云端 AIMD 弹性并发：
+ *    - 本地/局域网 Ollama 严格限制为 1 路串行推理，防止多群并发挤爆本地显存；
+ *    - 线上云端 API 由发送侧适配器根据服务端实时反馈自动在 1..6 路并发间平滑伸缩，并遵守 429 冷却窗口；
+ * 4. 启动与开关补扫：App 启动或切换可用端点后，自动扫描消化所有遗留的 `status == 0` 待处理消息。
  */
 class AiAnalysisCoordinator(
     private val repository: MessageRepository,
     private val configProvider: AiConfigProvider,
     private val userPreferenceSettings: UserPreferenceSettings,
+    val sharedClient: OpenAiCompatibleClient = OpenAiCompatibleClient(
+        requestAdapter = configProvider.requestAdapter,
+        responseSanitizer = configProvider.responseSanitizer,
+        tierProber = configProvider.tierProber
+    ),
     private val pipeline: UrgencyScoringPipeline = UrgencyScoringPipeline(
         repository = repository,
         configProvider = configProvider,
-        userPreferenceSettings = userPreferenceSettings
+        userPreferenceSettings = userPreferenceSettings,
+        llmClient = sharedClient
     )
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val timerMutex = Mutex()
     private val pendingTimers = HashMap<String, SessionDebounceTicket>()
 
-    // 本地 Ollama 严格串行 (1 路)，云端 API 允许最高 3 路并发
     private val localGpuSemaphore = Semaphore(permits = 1)
-    private val cloudApiSemaphore = Semaphore(permits = 3)
+    private val cloudDynamicGate = DynamicConcurrencyGate()
 
     private data class SessionDebounceTicket(
         val firstQueuedElapsedMs: Long,
         var scheduledJob: Job
     )
 
-    /**
-     * 启动引擎监听：当用户开启 AI 引擎（含首次启动已开启）时，自动补扫数据库积压的待分析队列
-     */
     fun start() {
         scope.launch {
             userPreferenceSettings.isAiEngineEnabled.collectLatest { enabled ->
@@ -68,9 +139,6 @@ class AiAnalysisCoordinator(
         }
     }
 
-    /**
-     * 新消息入库回调入口：按会话类型与群性质计算动态防抖窗口并排入调度队列
-     */
     fun onNewPendingMessage(sessionId: String, message: InboxMessage) {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
@@ -94,9 +162,6 @@ class AiAnalysisCoordinator(
         )
     }
 
-    /**
-     * 扫描数据库中遗留的所有 `aiProcessStatus == 0` 消息（例如初始种子里的待处理消息或断网积压消息）
-     */
     suspend fun sweepPendingDatabaseQueue() {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
@@ -107,7 +172,6 @@ class AiAnalysisCoordinator(
         Log.i(TAG, "🔍 扫描发现 ${pendingEntities.size} 条待处理消息（归属 ${grouped.size} 个会话），开始排入推理队列")
 
         grouped.forEach { (sessionId, sessionMsgs) ->
-            // 启动补扫给一个短暂平滑窗口 (1.2s)，系统推送或疑似强时效消息优先 200ms 快速发车
             val isFastTrack = sessionMsgs.any { msg ->
                 msg.senderInfo.messageType == 3 ||
                     InstantNotificationDetector.hasSuspectedAuthSignal(
@@ -150,7 +214,6 @@ class AiAnalysisCoordinator(
                     if (effectiveDelayMs > 0L) {
                         delay(effectiveDelayMs)
                     }
-                    // 防抖窗口到期，摘除计时票据并送入受并发保护的推理管线
                     timerMutex.withLock {
                         pendingTimers.remove(sessionId)
                     }
@@ -168,15 +231,31 @@ class AiAnalysisCoordinator(
     private suspend fun dispatchToPipeline(sessionId: String) {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
-        val activeSemaphore = if (configProvider.currentEndpointConfig().isLocalOrLanEndpoint) {
-            localGpuSemaphore
+        val endpointSnapshot = configProvider.currentEndpointConfig()
+        if (endpointSnapshot.isLocalOrLanEndpoint) {
+            localGpuSemaphore.withPermit {
+                if (!userPreferenceSettings.isAiEngineEnabled.value) return@withPermit
+                pipeline.evaluateAndPersistSession(sessionId)
+            }
         } else {
-            cloudApiSemaphore
-        }
-
-        activeSemaphore.withPermit {
-            if (!userPreferenceSettings.isAiEngineEnabled.value) return@withPermit
-            pipeline.evaluateAndPersistSession(sessionId)
+            cloudDynamicGate.withDynamicPermit(
+                limitProvider = {
+                    configProvider.requestAdapter.currentMaxConcurrency(
+                        configProvider.currentEndpointConfig()
+                    )
+                }
+            ) {
+                if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
+                // 按确定性账户等级通过无碰撞令牌桶预约发射时间槽（商业付费 0ms 直发，免费受限突发后自动错峰排队）
+                val slotDelayMs = configProvider.requestAdapter.reserveDispatchDelayMillis(
+                    configProvider.currentEndpointConfig()
+                )
+                if (slotDelayMs > 0L) {
+                    delay(slotDelayMs)
+                }
+                if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
+                pipeline.evaluateAndPersistSession(sessionId)
+            }
         }
     }
 

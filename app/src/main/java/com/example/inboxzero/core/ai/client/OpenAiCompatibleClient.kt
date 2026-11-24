@@ -2,11 +2,16 @@ package com.example.inboxzero.core.ai.client
 
 import android.os.SystemClock
 import android.util.Log
+import com.example.inboxzero.core.ai.adapter.ApiModelRequestAdapter
+import com.example.inboxzero.core.ai.adapter.ApiModelResponseSanitizer
+import com.example.inboxzero.core.ai.adapter.CloudAccountTierProber
+import com.example.inboxzero.core.ai.adapter.CloudErrorCategory
+import com.example.inboxzero.core.ai.adapter.ServerQuotaFeedback
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.data.local.messages.MessageEntity
+import com.example.inboxzero.data.model.CloudAccountTier
+import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.ui.theme.AppLanguage
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -28,19 +33,60 @@ data class LlmSessionAnalysisResult(
 )
 
 /**
- * 通用 OpenAI 兼容协议推理客户端 (`/v1/chat/completions`)
- *
- * 兼容范围：
- * 1. 本地宿主机 Ollama (`llama3.1:latest` 8B、`qwen3.5:2b` 2B 等轻量私有模型)；
- * 2. 自建私有 GPU 推理服务 (vLLM / Ollama Server / SGLang)；
- * 3. 云端主流商业 API (DeepSeek / Qwen / OpenAI / SiliconFlow / Gemini OpenAI-Endpoint)。
+ * 云端端点轻量测活与账户等级复核结果
  */
-class OpenAiCompatibleClient {
+data class CloudProbeOutcome(
+    val healthStatus: EndpointHealthStatus,
+    val errorCategory: CloudErrorCategory,
+    val latencyMs: Long? = null,
+    val detectedTier: CloudAccountTier? = null,
+    val discoveredModels: List<String> = emptyList()
+)
+
+/**
+ * 云端新增/修改配置「验证连通并保存」握手与账户等级识别结果
+ */
+data class CloudVerificationOutcome(
+    val isVerified: Boolean,
+    val healthStatus: EndpointHealthStatus,
+    val errorCategory: CloudErrorCategory,
+    val normalizedModelName: String,
+    val detectedTier: CloudAccountTier = CloudAccountTier.STANDARD_UNVERIFIED,
+    val latencyMs: Long? = null,
+    val discoveredModels: List<String> = emptyList()
+)
+
+/**
+ * 携带归一化错误类别与服务端配额反馈的 HTTP 异常
+ */
+class AiClientHttpException(
+    val statusCode: Int,
+    val errorCategory: CloudErrorCategory,
+    val quotaFeedback: ServerQuotaFeedback,
+    override val message: String
+) : Exception(message)
+
+/**
+ * 通用 OpenAI 兼容协议推理传输客户端 (`/v1/chat/completions` & `/v1/models`)
+ *
+ * 架构解耦：
+ * - 出站思考方言与无碰撞令牌桶节流由 [ApiModelRequestAdapter] 统一管理；
+ * - 入站模型清单过滤、`<think>` 剥离与 HTTP 配额/错误归一化由 [ApiModelResponseSanitizer] 统一清洗；
+ * - 账户付费/免费等级由 [CloudAccountTierProber] 执行确定性三合一探测。
+ */
+class OpenAiCompatibleClient(
+    val requestAdapter: ApiModelRequestAdapter = ApiModelRequestAdapter(),
+    val responseSanitizer: ApiModelResponseSanitizer = ApiModelResponseSanitizer(),
+    val tierProber: CloudAccountTierProber = CloudAccountTierProber()
+) {
+
+    private data class RawHttpPayloadWithQuota(
+        val body: String,
+        val feedback: ServerQuotaFeedback
+    )
 
     /**
      * 对指定会话的近期消息上下文发起结构化评估请求
-     *
-     * @param contextMessages 按时间正序排列的近期会话消息（含未分析新消息及少量前序语境消息）
      */
     fun analyzeSession(
         endpoint: AiEndpointConfig,
@@ -53,114 +99,369 @@ class OpenAiCompatibleClient {
             return Result.failure(IllegalArgumentException("contextMessages must not be empty"))
         }
 
-        val startElapsed = SystemClock.elapsedRealtime()
+        val startMs = safeElapsedMillis()
         val latestMsg = contextMessages.last()
         val isReplyableChat = latestMsg.senderInfo.messageType != 3
 
         val systemPrompt = buildSystemPrompt(
             targetLanguage = targetLanguage,
-            isReplyableChat = isReplyableChat,
-            modelName = endpoint.modelName
+            isReplyableChat = isReplyableChat
         )
         val userPrompt = buildUserPrompt(
             appDisplayName = appDisplayName,
-            contextMessages = contextMessages,
-            modelName = endpoint.modelName
+            contextMessages = contextMessages
         )
 
-        // 优先启用 json_object 语法锁与混合推理模型 (Qwen3/3.5/3.6) 的 reasoning_effort="none" 直出模式；
-        // 若遇到不支持扩展字段的旧服务端返回 400，则自动剥离扩展字段无缝重试一次。
-        val rawResponseText = executeChatCompletionHttp(
+        val primaryPayload = requestAdapter.buildChatCompletionPayload(
             endpoint = endpoint,
             systemPrompt = systemPrompt,
             userPrompt = userPrompt,
             enforceExtendedParams = true
+        )
+
+        val rawResponse = executeRawJsonPost(
+            endpoint = endpoint,
+            pathSuffix = "/chat/completions",
+            jsonPayload = primaryPayload
         ).recoverCatching { firstError ->
-            if (firstError is HttpStatusException && firstError.statusCode == 400) {
-                Log.w(TAG, "端点返回 HTTP 400，自动移除扩展字段重试: ${firstError.message}")
-                executeChatCompletionHttp(
+            if (firstError is AiClientHttpException &&
+                firstError.statusCode == 400 &&
+                firstError.errorCategory == CloudErrorCategory.BAD_REQUEST
+            ) {
+                runCatching {
+                    Log.w(TAG, "端点返回参数兼容类 HTTP 400，自动剥离扩展字段重试: ${firstError.message}")
+                }
+                val fallbackPayload = requestAdapter.buildChatCompletionPayload(
                     endpoint = endpoint,
                     systemPrompt = systemPrompt,
                     userPrompt = userPrompt,
                     enforceExtendedParams = false
+                )
+                executeRawJsonPost(
+                    endpoint = endpoint,
+                    pathSuffix = "/chat/completions",
+                    jsonPayload = fallbackPayload
                 ).getOrThrow()
             } else {
                 throw firstError
             }
         }
 
-        return rawResponseText.mapCatching { responseBody ->
-            val latencyMs = SystemClock.elapsedRealtime() - startElapsed
-            val parsed = parseCompletionResponse(
-                rawHttpBody = responseBody,
-                fallbackModelName = endpoint.modelName,
-                isReplyableChat = isReplyableChat,
+        return rawResponse.mapCatching { payloadWithQuota ->
+            val latencyMs = (safeElapsedMillis() - startMs).coerceAtLeast(1L)
+            val sanitized = responseSanitizer.sanitizeCompletionResponse(
+                rawHttpBody = payloadWithQuota.body,
+                fallbackModelName = responseSanitizer.normalizeModelIdentifier(endpoint.modelName),
+                isReplyableChat = isReplyableChat
+            )
+            val result = LlmSessionAnalysisResult(
+                aiScore = sanitized.aiScore,
+                summary = sanitized.summary,
+                smartReplies = sanitized.smartReplies,
+                isVerificationCode = sanitized.isVerificationCode,
+                modelUsed = sanitized.modelUsed,
                 latencyMs = latencyMs
             )
 
-            Log.i(
-                TAG_BENCHMARK,
-                """
-                📊 [AI 推理基准记录]
-                Model: ${parsed.modelUsed} | Latency: ${parsed.latencyMs} ms | Endpoint: ${endpoint.baseUrl}
-                Session: $sessionId (ContextMsgs=${contextMessages.size})
-                Score: ${parsed.aiScore} | VerificationCode: ${parsed.isVerificationCode} | Summary: ${parsed.summary}
-                SmartReplies: ${parsed.smartReplies}
-                """.trimIndent()
-            )
-            parsed
+            runCatching {
+                Log.i(
+                    TAG_BENCHMARK,
+                    """
+                    📊 [AI 推理基准记录]
+                    Model: ${result.modelUsed} | Tier: ${endpoint.accountTier} | Latency: ${result.latencyMs} ms | Endpoint: ${endpoint.baseUrl}
+                    Session: $sessionId (ContextMsgs=${contextMessages.size})
+                    Score: ${result.aiScore} | VerificationCode: ${result.isVerificationCode} | Summary: ${result.summary}
+                    SmartReplies: ${result.smartReplies}
+                    """.trimIndent()
+                )
+            }
+            result
         }
     }
 
     /**
-     * 轻量扫描指定端点的可用对话模型列表 (`GET /v1/models`)：
-     * - 零显存开销（仅读取服务端模型清单，绝不触发模型权重加载）；
-     * - 自动过滤剔除 `embed` / `bge` / `rerank` 等纯向量或重排工具模型，仅保留可对话生成模型。
+     * 轻量扫描指定端点的可用对话模型列表 (`GET /models`)
      */
     fun fetchAvailableChatModels(
         baseUrl: String,
         apiKey: String = "",
-        connectTimeoutMs: Int = 2_000
-    ): Result<List<String>> = runCatching {
-        val cleanBase = baseUrl.trim().trimEnd('/')
-        val fullUrl = "$cleanBase/models"
-        val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = connectTimeoutMs
-            readTimeout = 3_500
-            setRequestProperty("Accept", "application/json")
-            if (apiKey.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer $apiKey")
-            }
-        }
-
-        try {
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val responseText = if (stream != null) {
-                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
-            } else {
-                ""
-            }
-
-            if (code !in 200..299) {
-                throw HttpStatusException(
-                    statusCode = code,
-                    message = "HTTP $code from $fullUrl"
-                )
-            }
-
-            parseModelListJson(responseText)
-        } finally {
-            connection.disconnect()
-        }
+        connectTimeoutMs: Int = 2_500,
+        readTimeoutMs: Int = 5_000,
+        prioritizeRecommended: Boolean = false
+    ): Result<List<String>> = fetchRawModelsHttp(
+        baseUrl = baseUrl,
+        apiKey = apiKey,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs
+    ).mapCatching { raw ->
+        responseSanitizer.sanitizeModelListJson(
+            rawJson = raw.body,
+            prioritizeRecommended = prioritizeRecommended
+        )
     }
 
     /**
-     * 任务启动前显存清场哨兵（需在本地单卡串行锁 `localGpuSemaphore` 内调用）：
-     * 1. 查询本机 Ollama `/api/ps` 当前实际驻留在显存/内存中的所有模型；
-     * 2. 若仅驻留即将使用的目标模型（或显存为空），0 开销直接放行，完整保留热缓存；
-     * 3. 若发现任何异构旧模型（包括切换前的模型或终端外部残留模型），先同步发送 `keep_alive = 0` 并等待释放完成，再放行新模型加载，彻底杜绝双模型重叠 OOM。
+     * 按需轻量测活与账户等级复核 (`[↻ 测活]` 按钮及初次激活检查专用)：
+     * - 0 Token 调用 `GET /models` + 三合一计费探针复核余额与账户等级；
+     * - 若该配置此前因 `404` 被标为模型停用 ([verifyModelIfNeeded] = true)，补发极简握手确认模型恢复情况。
+     */
+    fun checkCloudEndpointHealth(
+        baseUrl: String,
+        apiKey: String,
+        modelName: String = "",
+        verifyModelIfNeeded: Boolean = false
+    ): CloudProbeOutcome {
+        if (verifyModelIfNeeded && modelName.isNotBlank()) {
+            val verified = verifyCloudEndpointAndModel(
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                modelName = modelName
+            )
+            return CloudProbeOutcome(
+                healthStatus = verified.healthStatus,
+                errorCategory = verified.errorCategory,
+                latencyMs = verified.latencyMs,
+                detectedTier = verified.detectedTier,
+                discoveredModels = verified.discoveredModels
+            )
+        }
+
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanKey = apiKey.trim()
+        val startMs = safeElapsedMillis()
+        val rawResult = fetchRawModelsHttp(
+            baseUrl = cleanUrl,
+            apiKey = cleanKey,
+            connectTimeoutMs = 4_500,
+            readTimeoutMs = 6_000
+        )
+        val elapsedMs = (safeElapsedMillis() - startMs).coerceAtLeast(1L)
+
+        return rawResult.fold(
+            onSuccess = { raw ->
+                val cleanedModels = runCatching {
+                    responseSanitizer.sanitizeModelListJson(raw.body, prioritizeRecommended = true)
+                }.getOrDefault(emptyList())
+
+                val tierProbe = tierProber.probeAccountTier(
+                    baseUrl = cleanUrl,
+                    apiKey = cleanKey,
+                    observedQuotaFeedback = raw.feedback,
+                    rawModelsJson = raw.body
+                )
+                if (tierProbe.insufficientBalance) {
+                    CloudProbeOutcome(
+                        healthStatus = EndpointHealthStatus.INSUFFICIENT_BALANCE,
+                        errorCategory = CloudErrorCategory.INSUFFICIENT_BALANCE,
+                        latencyMs = elapsedMs,
+                        detectedTier = tierProbe.tier,
+                        discoveredModels = cleanedModels
+                    )
+                } else {
+                    CloudProbeOutcome(
+                        healthStatus = EndpointHealthStatus.ONLINE,
+                        errorCategory = CloudErrorCategory.NONE,
+                        latencyMs = elapsedMs,
+                        detectedTier = tierProbe.tier,
+                        discoveredModels = cleanedModels
+                    )
+                }
+            },
+            onFailure = { err ->
+                val category = if (err is AiClientHttpException) {
+                    err.errorCategory
+                } else {
+                    responseSanitizer.classifyHttpFailure(statusCode = null, throwable = err)
+                }
+                CloudProbeOutcome(
+                    healthStatus = category.toHealthStatus(),
+                    errorCategory = category,
+                    latencyMs = if (category == CloudErrorCategory.RATE_LIMITED ||
+                        category == CloudErrorCategory.SERVER_OVERLOADED
+                    ) elapsedMs else null,
+                    discoveredModels = emptyList()
+                )
+            }
+        )
+    }
+
+    /**
+     * 二级控制台「⚡ 验证连通并保存」工业级三重校验：
+     * 1. 拉取 `/models` 模型目录（快速拦截无效密钥与断网）；
+     * 2. 执行三合一确定性账户探针（查 DeepSeek/SiliconFlow 充值余额、读 OpenAI 配额头、探 Gemini 零扣费计费门禁），若余额为 0 立即拦截预警；
+     * 3. 强制执行一次真实 `/chat/completions` 极简对话握手，拦截对新账号禁用的旧模型（404）。
+     */
+    fun verifyCloudEndpointAndModel(
+        baseUrl: String,
+        apiKey: String,
+        modelName: String
+    ): CloudVerificationOutcome {
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val cleanKey = apiKey.trim()
+        var normalizedModel = responseSanitizer.normalizeModelIdentifier(modelName)
+
+        val rawModelsResult = fetchRawModelsHttp(
+            baseUrl = cleanUrl,
+            apiKey = cleanKey,
+            connectTimeoutMs = 5_000,
+            readTimeoutMs = 6_500
+        )
+
+        var rawModelsBody = ""
+        var modelsFeedback: ServerQuotaFeedback? = null
+        var discoveredModels: List<String> = emptyList()
+
+        rawModelsResult.onSuccess { raw ->
+            rawModelsBody = raw.body
+            modelsFeedback = raw.feedback
+            discoveredModels = runCatching {
+                responseSanitizer.sanitizeModelListJson(raw.body, prioritizeRecommended = true)
+            }.getOrDefault(emptyList())
+            discoveredModels.firstOrNull { it.equals(normalizedModel, ignoreCase = true) }?.let { exactId ->
+                normalizedModel = exactId
+            }
+        }.onFailure { err ->
+            val category = if (err is AiClientHttpException) {
+                err.errorCategory
+            } else {
+                responseSanitizer.classifyHttpFailure(statusCode = null, throwable = err)
+            }
+            if (category == CloudErrorCategory.UNAUTHORIZED ||
+                category == CloudErrorCategory.INSUFFICIENT_BALANCE ||
+                category == CloudErrorCategory.NETWORK_UNREACHABLE
+            ) {
+                return CloudVerificationOutcome(
+                    isVerified = false,
+                    healthStatus = category.toHealthStatus(),
+                    errorCategory = category,
+                    normalizedModelName = normalizedModel
+                )
+            }
+        }
+
+        // 执行真实极简对话握手，验证该模型真实可调用并捕获对话网关响应头
+        val verifyEndpoint = AiEndpointConfig(
+            baseUrl = cleanUrl,
+            apiKey = cleanKey,
+            modelName = normalizedModel,
+            connectTimeoutMs = 5_500,
+            readTimeoutMs = 15_000
+        )
+        val pingStartMs = safeElapsedMillis()
+        val pingPayload = requestAdapter.buildMinimalVerificationPayload(
+            endpoint = verifyEndpoint,
+            enforceExtendedParams = true
+        )
+
+        var pingResult = executeRawJsonPost(
+            endpoint = verifyEndpoint,
+            pathSuffix = "/chat/completions",
+            jsonPayload = pingPayload
+        ).recoverCatching { firstErr ->
+            if (firstErr is AiClientHttpException &&
+                firstErr.statusCode == 400 &&
+                firstErr.errorCategory == CloudErrorCategory.BAD_REQUEST
+            ) {
+                val fallbackPing = requestAdapter.buildMinimalVerificationPayload(
+                    endpoint = verifyEndpoint,
+                    enforceExtendedParams = false
+                )
+                executeRawJsonPost(
+                    endpoint = verifyEndpoint,
+                    pathSuffix = "/chat/completions",
+                    jsonPayload = fallbackPing
+                ).getOrThrow()
+            } else {
+                throw firstErr
+            }
+        }
+
+        val firstPingErr = pingResult.exceptionOrNull()
+        if (firstPingErr is AiClientHttpException &&
+            firstPingErr.errorCategory == CloudErrorCategory.SERVER_OVERLOADED
+        ) {
+            runCatching { Thread.sleep(1_500L) }
+            pingResult = executeRawJsonPost(
+                endpoint = verifyEndpoint,
+                pathSuffix = "/chat/completions",
+                jsonPayload = pingPayload
+            )
+        }
+
+        val pingLatency = (safeElapsedMillis() - pingStartMs).coerceAtLeast(1L)
+        val pingFeedback = pingResult.getOrNull()?.feedback
+            ?: (pingResult.exceptionOrNull() as? AiClientHttpException)?.quotaFeedback
+
+        // 运行三合一账户计费等级探针
+        val tierProbe = tierProber.probeAccountTier(
+            baseUrl = cleanUrl,
+            apiKey = cleanKey,
+            observedQuotaFeedback = pingFeedback ?: modelsFeedback,
+            rawModelsJson = rawModelsBody
+        )
+
+        if (tierProbe.insufficientBalance) {
+            return CloudVerificationOutcome(
+                isVerified = false,
+                healthStatus = EndpointHealthStatus.INSUFFICIENT_BALANCE,
+                errorCategory = CloudErrorCategory.INSUFFICIENT_BALANCE,
+                normalizedModelName = normalizedModel,
+                detectedTier = tierProbe.tier,
+                discoveredModels = discoveredModels
+            )
+        }
+
+        return pingResult.fold(
+            onSuccess = {
+                CloudVerificationOutcome(
+                    isVerified = true,
+                    healthStatus = EndpointHealthStatus.ONLINE,
+                    errorCategory = CloudErrorCategory.NONE,
+                    normalizedModelName = normalizedModel,
+                    detectedTier = tierProbe.tier,
+                    latencyMs = pingLatency,
+                    discoveredModels = discoveredModels
+                )
+            },
+            onFailure = { err ->
+                val category = if (err is AiClientHttpException) {
+                    err.errorCategory
+                } else {
+                    responseSanitizer.classifyHttpFailure(statusCode = null, throwable = err)
+                }
+                if (category == CloudErrorCategory.RATE_LIMITED ||
+                    category == CloudErrorCategory.SERVER_OVERLOADED
+                ) {
+                    val effectiveTier = if (pingFeedback?.explicitFreeTierHint == true) {
+                        CloudAccountTier.FREE_RESTRICTED
+                    } else {
+                        tierProbe.tier
+                    }
+                    CloudVerificationOutcome(
+                        isVerified = true,
+                        healthStatus = EndpointHealthStatus.RATE_LIMITED,
+                        errorCategory = category,
+                        normalizedModelName = normalizedModel,
+                        detectedTier = effectiveTier,
+                        latencyMs = pingLatency,
+                        discoveredModels = discoveredModels
+                    )
+                } else {
+                    CloudVerificationOutcome(
+                        isVerified = false,
+                        healthStatus = category.toHealthStatus(),
+                        errorCategory = category,
+                        normalizedModelName = normalizedModel,
+                        detectedTier = tierProbe.tier,
+                        discoveredModels = discoveredModels
+                    )
+                }
+            }
+        )
+    }
+
+    /**
+     * 任务启动前显存清场哨兵（需在本地单卡串行锁 `localGpuSemaphore` 内调用）
      */
     fun prepareCleanLocalVramForTask(
         endpoint: AiEndpointConfig,
@@ -195,7 +496,6 @@ class OpenAiCompatibleClient {
                 }
             },
             onFailure = {
-                // 若目标服务端不支持 /api/ps，回退依据上一次本地实际推理模型判断是否发生切换
                 val prev = lastTaskModel?.trim().orEmpty()
                 if (prev.isNotEmpty() && !isSameOllamaModelTag(prev, targetModel)) {
                     if (unloader(endpoint.baseUrl, prev)) {
@@ -208,9 +508,6 @@ class OpenAiCompatibleClient {
         return evicted
     }
 
-    /**
-     * 查询本机 Ollama 当前实际驻留在显存/内存中的模型列表 (`GET /api/ps`)
-     */
     fun fetchLoadedOllamaModels(baseUrl: String): Result<List<String>> = runCatching {
         val ollamaRoot = baseUrl.trim()
             .trimEnd('/')
@@ -235,7 +532,12 @@ class OpenAiCompatibleClient {
             }
 
             if (code !in 200..299) {
-                throw HttpStatusException(statusCode = code, message = "HTTP $code from $psUrl")
+                throw AiClientHttpException(
+                    statusCode = code,
+                    errorCategory = CloudErrorCategory.SERVER_ERROR,
+                    quotaFeedback = ServerQuotaFeedback(statusCode = code),
+                    message = "HTTP $code from $psUrl"
+                )
             }
 
             parseRunningOllamaModelsJson(responseText)
@@ -244,10 +546,6 @@ class OpenAiCompatibleClient {
         }
     }
 
-    /**
-     * 同步通知本机 Ollama 卸载指定模型权重 (`keep_alive = 0`) 并等待服务端完成内存解绑返回：
-     * @return 是否成功收到服务端 2xx 卸载确认
-     */
     fun unloadLocalOllamaModel(
         baseUrl: String,
         modelName: String
@@ -265,7 +563,6 @@ class OpenAiCompatibleClient {
             val connection = (URL(unloadUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 2_000
-                // 22GB 大模型从显存+内存解绑页表可能耗时 1~5s，预留 15s 确保同步等其彻底退场后再返回
                 readTimeout = 15_000
                 doInput = true
                 doOutput = true
@@ -285,13 +582,15 @@ class OpenAiCompatibleClient {
                 if (respStream != null) {
                     BufferedReader(InputStreamReader(respStream, StandardCharsets.UTF_8)).use { it.readText() }
                 }
-                Log.i(TAG, "🧹 [防 OOM 显存保护] Ollama 已完成旧模型 [$trimmedModel] 显存释放 (HTTP $code)")
+                runCatching {
+                    Log.i(TAG, "🧹 [防 OOM 显存保护] Ollama 已完成旧模型 [$trimmedModel] 显存释放 (HTTP $code)")
+                }
                 code in 200..299
             } finally {
                 connection.disconnect()
             }
         }.onFailure { err ->
-            Log.d(TAG, "卸载旧模型 [$trimmedModel] 跳过: ${err.message}")
+            runCatching { Log.d(TAG, "卸载旧模型 [$trimmedModel] 跳过: ${err.message}") }
         }.getOrDefault(false)
     }
 
@@ -318,50 +617,79 @@ class OpenAiCompatibleClient {
     }
 
     internal fun parseModelListJson(rawJson: String): List<String> {
-        val trimmed = rawJson.trim()
-        require(trimmed.startsWith("{") && trimmed.endsWith("}")) {
-            "Invalid model list JSON payload"
-        }
-
-        val result = mutableListOf<String>()
-        if (DATA_ARRAY_REGEX.containsMatchIn(trimmed)) {
-            MODEL_ID_FIELD_REGEX.findAll(trimmed).forEach { match ->
-                val id = match.groupValues[1].trim()
-                if (id.isNotEmpty() && !isNonChatUtilityModel(id)) {
-                    result.add(id)
-                }
-            }
-        }
-        if (MODELS_ARRAY_REGEX.containsMatchIn(trimmed)) {
-            MODEL_NAME_FIELD_REGEX.findAll(trimmed).forEach { match ->
-                val name = match.groupValues[1].trim()
-                if (name.isNotEmpty() && !isNonChatUtilityModel(name)) {
-                    result.add(name)
-                }
-            }
-        }
-
-        return result.distinct()
+        return responseSanitizer.sanitizeModelListJson(rawJson = rawJson, prioritizeRecommended = false)
     }
 
     internal fun isNonChatUtilityModel(modelId: String): Boolean {
-        val lower = modelId.lowercase(Locale.ROOT)
-        return lower.contains("embed") ||
-            lower.contains("bge-") ||
-            lower.contains("rerank") ||
-            lower.contains("whisper") ||
-            lower.contains("tts-") ||
-            lower.contains("all-minilm") ||
-            lower.contains("paraphrase-")
+        return responseSanitizer.isNonChatUtilityModel(modelId)
     }
 
-    private fun executeChatCompletionHttp(
+    private fun fetchRawModelsHttp(
+        baseUrl: String,
+        apiKey: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): Result<RawHttpPayloadWithQuota> = runCatching {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val fullUrl = "$cleanBase/models"
+        val tempEndpoint = AiEndpointConfig(
+            baseUrl = cleanBase,
+            apiKey = apiKey.trim(),
+            modelName = "",
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs
+        )
+
+        val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            setRequestProperty("Accept", "application/json")
+            if (apiKey.isNotBlank()) {
+                setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            }
+        }
+
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val responseText = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+            } else {
+                ""
+            }
+            val feedback = responseSanitizer.extractQuotaFeedback(
+                statusCode = code,
+                headers = connection.headerFields ?: emptyMap(),
+                responseBody = responseText
+            )
+            requestAdapter.recordServerFeedback(tempEndpoint, feedback)
+
+            if (code !in 200..299) {
+                val category = responseSanitizer.classifyHttpFailure(
+                    statusCode = code,
+                    errorBody = responseText
+                )
+                throw AiClientHttpException(
+                    statusCode = code,
+                    errorCategory = category,
+                    quotaFeedback = feedback,
+                    message = "HTTP $code from $fullUrl: ${responseText.take(240)}"
+                )
+            }
+
+            RawHttpPayloadWithQuota(body = responseText, feedback = feedback)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun executeRawJsonPost(
         endpoint: AiEndpointConfig,
-        systemPrompt: String,
-        userPrompt: String,
-        enforceExtendedParams: Boolean
-    ): Result<String> = runCatching {
-        val fullUrl = "${endpoint.baseUrl.trimEnd('/')}/chat/completions"
+        pathSuffix: String,
+        jsonPayload: String
+    ): Result<RawHttpPayloadWithQuota> = runCatching {
+        val fullUrl = "${endpoint.baseUrl.trimEnd('/')}$pathSuffix"
         val connection = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = endpoint.connectTimeoutMs
@@ -371,31 +699,13 @@ class OpenAiCompatibleClient {
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Accept", "application/json")
             if (endpoint.apiKey.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer ${endpoint.apiKey}")
+                setRequestProperty("Authorization", "Bearer ${endpoint.apiKey.trim()}")
             }
         }
 
         try {
-            val payload = JSONObject().apply {
-                put("model", endpoint.modelName)
-                put("temperature", 0.15)
-                put("max_tokens", 512)
-                put("stream", false)
-                if (enforceExtendedParams) {
-                    put("response_format", JSONObject().put("type", "json_object"))
-                    if (isHybridThinkingModel(endpoint.modelName)) {
-                        // 关闭 Qwen 3.5 / 3.6 MoE 默认开启的深度长思考链，使耗时从 15s+ 降至 ~1.2s 直吐纯净 JSON
-                        put("reasoning_effort", "none")
-                    }
-                }
-                val messagesArray = JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                    .put(JSONObject().put("role", "user").put("content", userPrompt))
-                put("messages", messagesArray)
-            }
-
             OutputStreamWriter(connection.outputStream, StandardCharsets.UTF_8).use { writer ->
-                writer.write(payload.toString())
+                writer.write(jsonPayload)
                 writer.flush()
             }
 
@@ -407,151 +717,35 @@ class OpenAiCompatibleClient {
                 ""
             }
 
+            val feedback = responseSanitizer.extractQuotaFeedback(
+                statusCode = code,
+                headers = connection.headerFields ?: emptyMap(),
+                responseBody = responseText
+            )
+            requestAdapter.recordServerFeedback(endpoint, feedback)
+
             if (code !in 200..299) {
-                throw HttpStatusException(
+                val category = responseSanitizer.classifyHttpFailure(
                     statusCode = code,
+                    errorBody = responseText
+                )
+                throw AiClientHttpException(
+                    statusCode = code,
+                    errorCategory = category,
+                    quotaFeedback = feedback,
                     message = "HTTP $code from $fullUrl: ${responseText.take(300)}"
                 )
             }
 
-            responseText
+            RawHttpPayloadWithQuota(body = responseText, feedback = feedback)
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun parseCompletionResponse(
-        rawHttpBody: String,
-        fallbackModelName: String,
-        isReplyableChat: Boolean,
-        latencyMs: Long
-    ): LlmSessionAnalysisResult {
-        val root = JSONObject(rawHttpBody)
-        val actualModel = root.optString("model").ifBlank { fallbackModelName }
-        val choices = root.optJSONArray("choices")
-            ?: throw IllegalStateException("Missing 'choices' array in response")
-        if (choices.length() == 0) {
-            throw IllegalStateException("Empty 'choices' array in response")
-        }
-
-        val messageObj = choices.getJSONObject(0).optJSONObject("message")
-            ?: throw IllegalStateException("Missing 'message' object in choice[0]")
-
-        val rawContent = messageObj.optString("content", "").trim()
-        val cleanJsonStr = extractPureJsonObject(rawContent)
-        val resultJson = JSONObject(cleanJsonStr)
-
-        // 兼容 2B / 8B 模型可能出现的同义键名或字符串型数字
-        val rawScore = extractFlexibleInt(
-            json = resultJson,
-            keys = listOf("urgencyScore", "urgency_score", "score"),
-            defaultVal = 50
-        ).coerceIn(0, 100)
-
-        val summary = extractFlexibleString(
-            json = resultJson,
-            keys = listOf("summary", "aiSummary", "ai_summary")
-        ).replace("\n", " ").trim()
-
-        val smartReplies = if (!isReplyableChat) {
-            emptyList()
-        } else {
-            extractFlexibleStringList(
-                json = resultJson,
-                keys = listOf("smartReplies", "smart_replies", "replies")
-            ).take(2)
-        }
-
-        val isVerificationCode = resultJson.optBoolean(
-            "isAuthCodeOrPrompt",
-            resultJson.optBoolean(
-                "is_auth_code_or_prompt",
-                resultJson.optBoolean(
-                    "isVerificationCode",
-                    resultJson.optBoolean("isAuthCode", false)
-                )
-            )
-        )
-
-        return LlmSessionAnalysisResult(
-            aiScore = rawScore,
-            summary = summary,
-            smartReplies = smartReplies,
-            isVerificationCode = isVerificationCode,
-            modelUsed = actualModel,
-            latencyMs = latencyMs
-        )
-    }
-
-    /**
-     * 剥离可能残留的 `<think>...</think>` 思考块与 Markdown 代码围栏，精准截取最外层 `{ ... }`
-     */
-    private fun extractPureJsonObject(rawContent: String): String {
-        val withoutThink = rawContent
-            .replace(THINK_BLOCK_REGEX, "")
-            .trim()
-
-        val firstBrace = withoutThink.indexOf('{')
-        val lastBrace = withoutThink.lastIndexOf('}')
-        if (firstBrace == -1 || lastBrace == -1 || lastBrace <= firstBrace) {
-            throw IllegalStateException("No valid JSON object found in LLM output: ${rawContent.take(200)}")
-        }
-        return withoutThink.substring(firstBrace, lastBrace + 1)
-    }
-
-    private fun extractFlexibleInt(json: JSONObject, keys: List<String>, defaultVal: Int): Int {
-        for (key in keys) {
-            if (!json.has(key) || json.isNull(key)) continue
-            val value = json.opt(key)
-            when (value) {
-                is Number -> return value.toInt()
-                is String -> value.trim().toFloatOrNull()?.toInt()?.let { return it }
-            }
-        }
-        return defaultVal
-    }
-
-    private fun extractFlexibleString(json: JSONObject, keys: List<String>): String {
-        for (key in keys) {
-            if (!json.has(key) || json.isNull(key)) continue
-            val str = json.optString(key, "").trim()
-            if (str.isNotEmpty()) return str
-        }
-        return ""
-    }
-
-    private fun extractFlexibleStringList(json: JSONObject, keys: List<String>): List<String> {
-        for (key in keys) {
-            if (!json.has(key) || json.isNull(key)) continue
-            val raw = json.opt(key)
-            when (raw) {
-                is JSONArray -> {
-                    val list = mutableListOf<String>()
-                    for (i in 0 until raw.length()) {
-                        val item = raw.optString(i, "").trim()
-                        if (item.isNotEmpty()) list.add(item)
-                    }
-                    return list
-                }
-                is String -> {
-                    val trimmed = raw.trim()
-                    if (trimmed.isNotEmpty()) return listOf(trimmed)
-                }
-            }
-        }
-        return emptyList()
-    }
-
-    /**
-     * 针对 2B / 8B 轻量模型高度凝练的系统提示词：
-     * - 明确对齐四级色阶评分标尺；
-     * - 强约束输出语言（防止 Llama 3.1 收到中文消息却回英文摘要）；
-     * - 对 Qwen3/3.5 自动附加 `/no_think` 软开关，大幅压缩本地推理时延。
-     */
     private fun buildSystemPrompt(
         targetLanguage: AppLanguage,
-        isReplyableChat: Boolean,
-        modelName: String
+        isReplyableChat: Boolean
     ): String {
         val langInstruction = when (targetLanguage) {
             AppLanguage.ZH -> "你必须严格使用【简体中文】编写 summary 和 smartReplies（绝不允许输出英文摘要）。"
@@ -564,8 +758,6 @@ class OpenAiCompatibleClient {
         } else {
             "This is a non-replyable system/service push; 'smartReplies' MUST be an empty array []."
         }
-
-        val qwenNoThinkSuffix = if (isQwen3Family(modelName)) "\n/no_think" else ""
 
         return """
             You are InboxZero's calm notification triage engine. Analyze the mobile notification session and output ONLY a valid JSON object.
@@ -585,14 +777,13 @@ class OpenAiCompatibleClient {
             - $replyRule
 
             Exact JSON Schema:
-            {"urgencyScore": 85, "isAuthCodeOrPrompt": false, "summary": "...", "smartReplies": ["...", "..."]}$qwenNoThinkSuffix
+            {"urgencyScore": 85, "isAuthCodeOrPrompt": false, "summary": "...", "smartReplies": ["...", "..."]}
         """.trimIndent()
     }
 
     private fun buildUserPrompt(
         appDisplayName: String,
-        contextMessages: List<MessageEntity>,
-        modelName: String
+        contextMessages: List<MessageEntity>
     ): String {
         val latest = contextMessages.last()
         val typeLabel = when (latest.senderInfo.messageType) {
@@ -612,40 +803,24 @@ class OpenAiCompatibleClient {
             "$tag ${msg.senderInfo.senderName}: $attach${msg.content}"
         }
 
-        val qwenNoThinkSuffix = if (isQwen3Family(modelName)) "\n/no_think" else ""
-
         return """
             App: $appDisplayName
             Type: $typeLabel
             Mentioned (@me): $hasUnreadMention
             Messages:
-            $timeline$qwenNoThinkSuffix
+            $timeline
         """.trimIndent()
     }
 
-    private fun isQwen3Family(modelName: String): Boolean {
-        val lower = modelName.lowercase(Locale.ROOT)
-        // 仅初代 qwen3 使用文本后缀 /no_think；qwen3.5 / qwen3.6 已升级为协议层 reasoning_effort="none"
-        return lower.contains("qwen3") && !lower.contains("qwen3.5") && !lower.contains("qwen3.6")
+    private fun safeElapsedMillis(): Long {
+        return runCatching { SystemClock.elapsedRealtime() }
+            .getOrElse { System.nanoTime() / 1_000_000L }
     }
-
-    private fun isHybridThinkingModel(modelName: String): Boolean {
-        val lower = modelName.lowercase(Locale.ROOT)
-        return lower.contains("qwen3") || lower.contains("qwq")
-    }
-
-    private class HttpStatusException(
-        val statusCode: Int,
-        override val message: String
-    ) : Exception(message)
 
     companion object {
         private const val TAG = "InboxZero_AiClient"
         private const val TAG_BENCHMARK = "InboxZero_AI_Benchmark"
-        private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
-        private val DATA_ARRAY_REGEX = Regex(""""data"\s*:\s*\[""")
         private val MODELS_ARRAY_REGEX = Regex(""""models"\s*:\s*\[""")
-        private val MODEL_ID_FIELD_REGEX = Regex(""""id"\s*:\s*"([^"]+)"""")
         private val MODEL_NAME_FIELD_REGEX = Regex(""""name"\s*:\s*"([^"]+)"""")
     }
 }

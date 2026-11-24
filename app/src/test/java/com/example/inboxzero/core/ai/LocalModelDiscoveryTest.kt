@@ -1,7 +1,9 @@
 package com.example.inboxzero.core.ai
 
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
+import com.example.inboxzero.core.ai.discovery.LanOllamaScanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,5 +116,94 @@ class LocalModelDiscoveryTest {
 
         assertEquals(listOf("qwen3.6:35b-a3b", "nomic-embed-text:latest"), evicted)
         assertEquals(listOf("qwen3.6:35b-a3b", "nomic-embed-text:latest"), unloadedModels)
+    }
+
+    @Test
+    fun visibleEndpointChannels_cropsIrrelevantChannelsByEnvironmentUnlessDebugEnabled() {
+        // 1. 模拟器默认：仅展示「模拟器直连」与「线上 API」
+        assertEquals(
+            listOf(AiEndpointChannel.EMULATOR_DIRECT, AiEndpointChannel.CLOUD_API),
+            AiEndpointConfig.visibleEndpointChannels(isEmulator = true, showAllDebug = false)
+        )
+
+        // 2. 物理真机默认：仅展示「USB 隧道」、「局域网」与「线上 API」
+        assertEquals(
+            listOf(
+                AiEndpointChannel.USB_TUNNEL,
+                AiEndpointChannel.LAN_WIFI,
+                AiEndpointChannel.CLOUD_API
+            ),
+            AiEndpointConfig.visibleEndpointChannels(isEmulator = false, showAllDebug = false)
+        )
+
+        // 3. 开启底部全通道调试开关：无论模拟器还是真机均完整展示全部 4 个通道
+        val allFour = listOf(
+            AiEndpointChannel.EMULATOR_DIRECT,
+            AiEndpointChannel.USB_TUNNEL,
+            AiEndpointChannel.LAN_WIFI,
+            AiEndpointChannel.CLOUD_API
+        )
+        assertEquals(
+            allFour,
+            AiEndpointConfig.visibleEndpointChannels(isEmulator = true, showAllDebug = true)
+        )
+        assertEquals(
+            allFour,
+            AiEndpointConfig.visibleEndpointChannels(isEmulator = false, showAllDebug = true)
+        )
+
+        // 4. 关闭调试开关后若原选中通道被隐藏，自动收敛回当前环境首个默认可见通道
+        assertEquals(
+            AiEndpointChannel.EMULATOR_DIRECT,
+            AiEndpointConfig.resolveVisibleChannel(
+                selected = AiEndpointChannel.LAN_WIFI,
+                isEmulator = true,
+                showAllDebug = false
+            )
+        )
+        assertEquals(
+            AiEndpointChannel.USB_TUNNEL,
+            AiEndpointConfig.resolveVisibleChannel(
+                selected = AiEndpointChannel.EMULATOR_DIRECT,
+                isEmulator = false,
+                showAllDebug = false
+            )
+        )
+    }
+
+    @Test
+    fun lanScanner_normalizesShorthandIpAndBuildsCleanSubnetNeighbors() {
+        // 1. 纯数字 IP、自定义端口、带尾斜杠 URL 均自动补全为标准 /v1 端点
+        assertEquals(
+            "http://192.168.31.222:11434/v1",
+            LanOllamaScanner.normalizeManualHostToBaseUrl("192.168.31.222")
+        )
+        assertEquals(
+            "http://192.168.31.222:22434/v1",
+            LanOllamaScanner.normalizeManualHostToBaseUrl("192.168.31.222:22434")
+        )
+        assertEquals(
+            "http://100.87.224.114:11434/v1",
+            LanOllamaScanner.normalizeManualHostToBaseUrl("http://100.87.224.114:11434/v1/")
+        )
+
+        // 2. 提取人类可读主机名时自动隐去默认 11434 端口，保留非标端口
+        assertEquals(
+            "192.168.31.222",
+            LanOllamaScanner.extractDisplayHost("http://192.168.31.222:11434/v1")
+        )
+        assertEquals(
+            "192.168.31.222:22434",
+            LanOllamaScanner.extractDisplayHost("http://192.168.31.222:22434/v1")
+        )
+
+        // 3. 真实家用 Wi-Fi 网段生成 253 个邻居（排除自身）；模拟器内部 10.0.2.x 返回空列表防伪连接
+        val neighbors = LanOllamaScanner.buildSubnetNeighborIps("192.168.31.88")
+        assertEquals(253, neighbors.size)
+        assertFalse("192.168.31.88" in neighbors)
+        assertTrue("192.168.31.222" in neighbors)
+
+        val emulatorVirtualSubnet = LanOllamaScanner.buildSubnetNeighborIps("10.0.2.16")
+        assertTrue(emulatorVirtualSubnet.isEmpty())
     }
 }

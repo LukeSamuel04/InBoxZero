@@ -1,14 +1,18 @@
 package com.example.inboxzero.core.ai.pipeline
 
 import android.util.Log
+import com.example.inboxzero.core.ai.adapter.CloudErrorCategory
+import com.example.inboxzero.core.ai.client.AiClientHttpException
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiConfigProvider
+import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.data.repository.MessageRepository
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -22,7 +26,11 @@ class UrgencyScoringPipeline(
     private val repository: MessageRepository,
     private val configProvider: AiConfigProvider,
     private val userPreferenceSettings: UserPreferenceSettings,
-    private val llmClient: OpenAiCompatibleClient = OpenAiCompatibleClient()
+    private val llmClient: OpenAiCompatibleClient = OpenAiCompatibleClient(
+        requestAdapter = configProvider.requestAdapter,
+        responseSanitizer = configProvider.responseSanitizer,
+        tierProber = configProvider.tierProber
+    )
 ) {
     @Volatile
     private var lastConfirmedLocalModel: String? = null
@@ -37,6 +45,17 @@ class UrgencyScoringPipeline(
         val chronologicalContext = recentDesc.sortedBy { it.postTime }
         val latestEntity = chronologicalContext.last()
         val endpoint = configProvider.currentEndpointConfig()
+
+        // 若当前选中局域网或线上 API 但尚未配置任何有效端点，0ms 直接走离线降级策略，绝不回连其他通道或空转重试
+        if (endpoint.isUnconfiguredSentinel) {
+            applyOfflineFallback(
+                sessionId = sessionId,
+                chronologicalContext = chronologicalContext,
+                reason = "当前算力通道尚未完成端点配置"
+            )
+            return
+        }
+
         val currentLanguage = userPreferenceSettings.language.value
         val appName = resolveSimpleAppName(latestEntity.packageName)
 
@@ -48,7 +67,6 @@ class UrgencyScoringPipeline(
             )
         }
 
-        // 发起大模型评估（瞬时错误最多快速重试 1 次）
         var analysisResult = llmClient.analyzeSession(
             endpoint = endpoint,
             sessionId = sessionId,
@@ -57,12 +75,24 @@ class UrgencyScoringPipeline(
             targetLanguage = currentLanguage
         )
 
-        if (analysisResult.isFailure) {
+        var retryAttempt = 0
+        while (analysisResult.isFailure) {
+            val currentError = analysisResult.exceptionOrNull()
+            val retryDelayMs = computeAdaptiveRetryDelay(
+                endpoint = endpoint,
+                error = currentError,
+                attemptIndex = retryAttempt
+            ) ?: break
+
+            val slotDelayMs = configProvider.requestAdapter.reserveDispatchDelayMillis(endpoint)
+            val effectiveWaitMs = maxOf(retryDelayMs, slotDelayMs)
+
             Log.w(
                 TAG,
-                "⚠️ 首次调用模型 [${endpoint.modelName}] 失败，800ms 后重试一次: ${analysisResult.exceptionOrNull()?.message}"
+                "⚠️ 第 ${retryAttempt + 1} 次调用模型 [${endpoint.modelName}] 遇阻，${effectiveWaitMs}ms 后执行错峰重试: ${currentError?.message}"
             )
-            delay(800L)
+            delay(effectiveWaitMs)
+            retryAttempt++
             analysisResult = llmClient.analyzeSession(
                 endpoint = endpoint,
                 sessionId = sessionId,
@@ -77,6 +107,15 @@ class UrgencyScoringPipeline(
                 if (endpoint.isLocalOrLanEndpoint) {
                     lastConfirmedLocalModel = endpoint.modelName
                 }
+                endpoint.cloudProfileId?.let { profileId ->
+                    userPreferenceSettings.updateCloudProfileHealth(
+                        profileId = profileId,
+                        status = EndpointHealthStatus.ONLINE,
+                        latencyMs = llmOutput.latencyMs,
+                        updatedTier = configProvider.requestAdapter.currentEffectiveTier(endpoint)
+                    )
+                }
+
                 val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
                     packageName = latestEntity.packageName,
                     title = latestEntity.title,
@@ -90,20 +129,16 @@ class UrgencyScoringPipeline(
                     latestEntity.packageName
                 ) && hasAuthSignal
 
-                // 双重保险锁：
-                // 1. 专职身份验证器 App（如 Google Authenticator 新设备登录确认）确定性保底升格金卡；
-                // 2. 其余应用需同时满足 AI 确认为短效验证 (isAuthCodeOrPrompt) + 非群聊 + 具备验证特征或数字码 -> 0% 死线误判。
                 val isGoldenAuth = (latestEntity.senderInfo.messageType != 2) && (
                     isDedicatedAuthApp ||
                         (llmOutput.isVerificationCode && (hasAuthSignal || numericOtp != null))
-                )
+                    )
 
                 val finalScore = if (isGoldenAuth) 100 else llmOutput.aiScore
                 val expireAt = if (isGoldenAuth) {
                     System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
                 } else null
 
-                // 金卡提取短效数字验证码；常规高/中优通知（如顺丰驿站通知）提取长效取件码供常驻复制按钮使用（不倒计时）
                 val extractedCode = when {
                     isGoldenAuth -> numericOtp
                     llmOutput.aiScore >= 40 -> {
@@ -129,37 +164,89 @@ class UrgencyScoringPipeline(
                 )
             },
             onFailure = { error ->
-                when (configProvider.offlineFallbackMode) {
-                    OfflineFallbackMode.KEEP_PENDING -> {
-                        Log.w(
-                            TAG,
-                            "⏸️ 模型不可达 (${error.message})，当前策略为 KEEP_PENDING，保留 status=0 等待后续重试: $sessionId"
-                        )
-                    }
-
-                    OfflineFallbackMode.LOCAL_HEURISTIC -> {
-                        val fallbackScore = computeLocalFallbackScore(chronologicalContext)
-                        Log.e(
-                            TAG,
-                            "🛡️ 模型调用最终失败 (${error.message})，触发本地启发式降级 (status=3, fallbackScore=$fallbackScore): $sessionId"
-                        )
-                        repository.updateSessionAiResult(
-                            sessionId = sessionId,
-                            status = 3,
-                            summary = null,
-                            score = fallbackScore,
-                            aiScore = null,
-                            smartReplies = emptyList()
-                        )
-                    }
+                endpoint.cloudProfileId?.let { profileId ->
+                    val category = extractErrorCategory(error)
+                    userPreferenceSettings.updateCloudProfileHealth(
+                        profileId = profileId,
+                        status = category.toHealthStatus(),
+                        latencyMs = null,
+                        updatedTier = configProvider.requestAdapter.currentEffectiveTier(endpoint)
+                    )
                 }
+                applyOfflineFallback(
+                    sessionId = sessionId,
+                    chronologicalContext = chronologicalContext,
+                    reason = error.message ?: "Unknown AI error"
+                )
             }
         )
     }
 
+    private fun computeAdaptiveRetryDelay(
+        endpoint: AiEndpointConfig,
+        error: Throwable?,
+        attemptIndex: Int
+    ): Long? {
+        if (error is AiClientHttpException) {
+            return configProvider.requestAdapter.computeRetryDelayMillis(
+                endpoint = endpoint,
+                errorCategory = error.errorCategory,
+                attemptIndex = attemptIndex,
+                feedback = error.quotaFeedback
+            )
+        }
+        val category = configProvider.responseSanitizer.classifyHttpFailure(
+            statusCode = null,
+            throwable = error
+        )
+        return configProvider.requestAdapter.computeRetryDelayMillis(
+            endpoint = endpoint,
+            errorCategory = category,
+            attemptIndex = attemptIndex
+        )
+    }
+
+    private fun extractErrorCategory(error: Throwable?): CloudErrorCategory {
+        if (error is AiClientHttpException) return error.errorCategory
+        return configProvider.responseSanitizer.classifyHttpFailure(
+            statusCode = null,
+            throwable = error
+        )
+    }
+
+    private suspend fun applyOfflineFallback(
+        sessionId: String,
+        chronologicalContext: List<MessageEntity>,
+        reason: String
+    ) {
+        when (configProvider.offlineFallbackMode) {
+            OfflineFallbackMode.KEEP_PENDING -> {
+                Log.w(
+                    TAG,
+                    "⏸️ 模型不可达 ($reason)，当前策略为 KEEP_PENDING，保留 status=0 等待后续重试: $sessionId"
+                )
+            }
+
+            OfflineFallbackMode.LOCAL_HEURISTIC -> {
+                val fallbackScore = computeLocalFallbackScore(chronologicalContext)
+                Log.e(
+                    TAG,
+                    "🛡️ 模型调用最终失败 ($reason)，触发本地启发式降级 (status=3, fallbackScore=$fallbackScore): $sessionId"
+                )
+                repository.updateSessionAiResult(
+                    sessionId = sessionId,
+                    status = 3,
+                    summary = null,
+                    score = fallbackScore,
+                    aiScore = null,
+                    smartReplies = emptyList()
+                )
+            }
+        }
+    }
+
     /**
      * 离线/断连状态下的确定性启发式兜底评分器 (status = 3)
-     * 详见 `docs/scoring_logic.md` 第 4 节。
      */
     internal fun computeLocalFallbackScore(messages: List<MessageEntity>): Int {
         val latest = messages.last()
@@ -167,17 +254,14 @@ class UrgencyScoringPipeline(
         val hasMention = messages.any { !it.interactionState.isRead && it.senderInfo.isMentioned }
         val category = AppCategory.fromCode(latest.appCategory)
 
-        // 1. 强时效安全凭证 / 取件码关键词优先保底高分，防止断网漏看关键验证码
         if (CRITICAL_CREDENTIAL_KEYWORDS.any { combinedText.contains(it) }) {
             return 88
         }
 
-        // 2. 明确包含营销退订/促销狂欢特征词，断网下直接压入噪音区间 (<20)
         if (PROMO_NOISE_KEYWORDS.any { combinedText.contains(it) }) {
             return 12
         }
 
-        // 3. 常规会话拓扑与软件性质先验分
         return when {
             hasMention -> 76
             latest.senderInfo.messageType == 1 && category == AppCategory.WORK -> 64
