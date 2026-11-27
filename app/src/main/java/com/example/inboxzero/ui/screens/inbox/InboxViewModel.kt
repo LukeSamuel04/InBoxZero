@@ -6,14 +6,19 @@ import androidx.lifecycle.viewModelScope
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.InterceptRule
+import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.data.repository.MessageRepository
+import com.example.inboxzero.data.repository.RuleRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -53,7 +58,8 @@ data class InboxUiState(
     val activeGoldenSessions: List<InboxSession> = emptyList(),
     val expiredGoldenSessions: List<InboxSession> = emptyList(),
     val focusSessions: List<InboxSession> = emptyList(),
-    val foldedNoiseSessions: List<InboxSession> = emptyList()
+    val foldedNoiseSessions: List<InboxSession> = emptyList(),
+    val sessionRuleActions: Map<String, RuleActionType> = emptyMap()
 )
 
 private data class FilterPrefsSnapshot(
@@ -73,7 +79,8 @@ private data class FilterPrefsSnapshot(
  */
 class InboxViewModel(
     private val repository: MessageRepository,
-    private val userPreferenceSettings: UserPreferenceSettings
+    private val userPreferenceSettings: UserPreferenceSettings,
+    private val ruleRepository: RuleRepository? = null
 ) : ViewModel() {
 
     private val _selectedCategoryTab = MutableStateFlow(0)
@@ -124,12 +131,17 @@ class InboxViewModel(
         )
     }
 
+    private val rulesFlow: Flow<List<InterceptRule>> =
+        ruleRepository?.getAllRulesFlow() ?: flowOf(emptyList())
+
     val uiState: StateFlow<InboxUiState> = combine(
         repository.getActiveInboxSnapshot(),
         _selectedCategoryTab,
         filterPrefsFlow,
-        _pinnedLock
-    ) { snapshot, selectedTab, prefs, lock ->
+        _pinnedLock,
+        rulesFlow
+    ) { snapshot, selectedTab, prefs, lock, allRules ->
+        val enabledRules = allRules.filter { it.isEnabled }
         fun List<InboxSession>.filterByTab(): List<InboxSession> {
             return if (selectedTab == 0) {
                 this
@@ -222,6 +234,24 @@ class InboxViewModel(
                 else -> null
             }
 
+            val allVisibleSessions = filteredPending +
+                sortedActiveGolden +
+                sortedExpiredGolden +
+                sortedFocus +
+                sortedNoise
+            val ruleActionsBySession = if (enabledRules.isEmpty()) {
+                emptyMap()
+            } else {
+                buildMap {
+                    for (session in allVisibleSessions) {
+                        val action = RuleRepository.resolveSessionSourceRuleAction(session, enabledRules)
+                        if (action != null) {
+                            put(session.sessionId, action)
+                        }
+                    }
+                }
+            }
+
             InboxUiState(
                 isLoading = false,
                 isAiEnabled = true,
@@ -235,7 +265,8 @@ class InboxViewModel(
                 activeGoldenSessions = sortedActiveGolden,
                 expiredGoldenSessions = sortedExpiredGolden,
                 focusSessions = sortedFocus,
-                foldedNoiseSessions = sortedNoise
+                foldedNoiseSessions = sortedNoise,
+                sessionRuleActions = ruleActionsBySession
             )
         }
     }.stateIn(
@@ -384,15 +415,37 @@ class InboxViewModel(
         }
     }
 
+    fun toggleSessionSourceRule(
+        session: InboxSession,
+        targetAction: RuleActionType,
+        onResult: (RuleActionType?) -> Unit = {}
+    ) {
+        val repo = ruleRepository ?: return
+        val sourceTitle = if (session.messageType == 2 && !session.groupName.isNullOrBlank()) {
+            session.groupName
+        } else {
+            session.senderName
+        }
+        viewModelScope.launch {
+            val resultingAction = repo.toggleSessionSourceRule(
+                sourceTitle = sourceTitle,
+                packageName = session.packageName,
+                targetAction = targetAction
+            )
+            onResult(resultingAction)
+        }
+    }
+
     companion object {
         fun provideFactory(
             repository: MessageRepository,
-            userPreferenceSettings: UserPreferenceSettings
+            userPreferenceSettings: UserPreferenceSettings,
+            ruleRepository: RuleRepository? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 if (modelClass.isAssignableFrom(InboxViewModel::class.java)) {
-                    return InboxViewModel(repository, userPreferenceSettings) as T
+                    return InboxViewModel(repository, userPreferenceSettings, ruleRepository) as T
                 }
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
             }

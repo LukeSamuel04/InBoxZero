@@ -17,21 +17,11 @@ enum class AppLanguage(val displayName: String) {
     }
 }
 
-/**
- * InboxZero 全局强类型多语言词典契约 (AppStrings)
- */
-data class AppStrings(
-    // ==========================================
-    // 1. 底部悬浮导航栏与通用占位提示
-    // ==========================================
+data class SettingsBaseStrings(
     val navInbox: String,
     val navInsights: String,
     val navSettings: String,
     val placeholderSwipeHint: String,
-
-    // ==========================================
-    // 2. 设置页 - 顶部页头与分区一：服务与权限
-    // ==========================================
     val settingsPageTitle: String,
     val settingsPageSubtitle: String,
     val sectionService: String,
@@ -41,11 +31,10 @@ data class AppStrings(
     val statusRunning: String,
     val statusUnauthorized: String,
     val btnGrantPermission: String,
-    val btnSystemSettings: String,
+    val btnSystemSettings: String
+)
 
-    // ==========================================
-    // 3. 设置页 - 分区二 & 三：AI 推理连接专区 + 降噪过滤策略
-    // ==========================================
+data class AiAndCloudStrings(
     val sectionAiEngine: String,
     val summaryAiLeftOn: String,
     val summaryAiLeftOff: String,
@@ -148,8 +137,10 @@ data class AppStrings(
     val aiBtnTestConnection: String,
     val aiOfflineStrategyLabel: String,
     val aiOfflineStrategySub: String,
-    val aiOfflineStrategyOptions: List<String>,
+    val aiOfflineStrategyOptions: List<String>
+)
 
+data class PrefsAndDataStrings(
     val sectionFiltering: String,
     val summaryFilteringLeft: String,
     val summaryFilteringOff: String,
@@ -158,10 +149,6 @@ data class AppStrings(
     val itemThreshold: String,
     val itemThresholdSub: String,
     val thresholdOptions: List<String>,
-
-    // ==========================================
-    // 4. 设置页 - 分区四：外观与无障碍交互
-    // ==========================================
     val sectionAppearance: String,
     val summaryAppearanceLeft: String,
     val summaryThemeDark: String,
@@ -176,10 +163,6 @@ data class AppStrings(
     val fontScaleShortLabels: List<String>,
     val itemHaptic: String,
     val itemHapticSub: String,
-
-    // ==========================================
-    // 5. 设置页 - 分区五：实验数据与系统操作
-    // ==========================================
     val sectionData: String,
     val summaryDataLeft: String,
     val summaryDataRight: String,
@@ -191,25 +174,19 @@ data class AppStrings(
     val toastExportPending: String,
     val itemClearDb: String,
     val itemClearDbSub: String,
-
-    // ==========================================
-    // 6. 防呆二次确认弹窗
-    // ==========================================
     val dialogClearTitle: String,
     val dialogClearMessage: String,
     val dialogConfirm: String,
     val dialogCancel: String,
-    val toastDbCleared: String,
+    val toastDbCleared: String
+)
 
-    // ==========================================
-    // 7. 统计与心智洞察页 (Insights / AnalyticsScreen)
-    // ==========================================
+data class AnalyticsStrings(
     val insightSectionBaseMetrics: String,
     val insightFoldRateTitle: String,
     val insightFoldRateSub: String,
     val insightTimeSavedTitle: String,
     val insightTimeSavedSub: String,
-
     val insightSectionComposition: String,
     val insightTabOptions: List<String>,
     val insightDonutSummaryLeft: List<String>,
@@ -228,36 +205,30 @@ data class AppStrings(
     val sliceTimeWeChat: String,
     val sliceTimeMail: String,
     val sliceTimeOther: String,
-
     val insightSectionDailyTrend: String,
     val insightBarSummaryLeft: String,
     val insightBarSummaryRight: String,
     val insightBarAvgPrefix: String,
     val insightTodayShort: String,
     val insightEmptyHint: String,
-    val weekDaysShort: List<String>,
+    val weekDaysShort: List<String>
+)
 
-    // ==========================================
-    // 8. 首页智能防焦虑看板 (Inbox / InboxScreen)
-    // ==========================================
+data class InboxStrings(
     val inboxStatusAiActive: String,
     val inboxStatusBaseline: String,
     val inboxStatusThresholdPrefix: String,
     val inboxBtnSimulate: String,
-
-    // 四大软件性质筛选胶囊 (全部 / 聊天 / 办公 / 社交 / 服务)
     val inboxCategoryTabs: List<String>,
     val inboxGestureHint: String,
-
-    // 极简角标与卡片操作
-    val badgeAnalyzingShort: String,       // "✦ ..."
+    val badgeAnalyzingShort: String,
     val badgeUnitScore: String,
     val inboxSectionFocus: String,
     val inboxSectionAllChrono: String,
     val inboxReplyPlaceholder: String,
     val inboxBtnSend: String,
     val inboxReplySentToast: String,
-    val inboxBtnArchive: String,           // 左划红色按钮："归档"
+    val inboxBtnArchive: String,
     val inboxBtnMarkDone: String,
     val inboxBtnPromote: String,
     val inboxBtnCopyCode: String,
@@ -267,8 +238,6 @@ data class AppStrings(
     val badgeInstantExpired: String,
     val inboxExpiredAuthTitle: String,
     val inboxExpiredAuthBtnClear: String,
-
-    // AI 评分准确度反馈与五档磁吸纠偏滑块
     val feedbackPromptLabel: String,
     val feedbackBtnAccurate: String,
     val feedbackBtnInaccurate: String,
@@ -278,8 +247,6 @@ data class AppStrings(
     val feedbackHoldWhileOpenHint: String,
     val feedbackBtnReset: String,
     val feedbackTierLabels: List<String>,
-
-    // 底部低优杂音收纳舱与顶部待处理折叠块
     val inboxPendingSingular: String,
     val inboxPendingPlural: String,
     val inboxVaultTitle: String,
@@ -288,11 +255,12 @@ data class AppStrings(
     val inboxVaultPeekPrefix: String,
     val inboxVaultBtnClearAll: String,
     val inboxEmptyTitle: String,
-    val inboxEmptySubtitle: String,
+    val inboxEmptySubtitle: String
+)
 
-    // ==========================================
-    // 9. 历史归档消息库 (ArchiveVaultScreen)
-    // ==========================================
+data class ArchiveStrings(
+    val inboxTopPillAiPrefix: String,
+    val inboxTopPillArchiveTemplate: String,
     val inboxBtnOpenArchiveVault: String,
     val itemArchiveVault: String,
     val itemArchiveVaultSub: String,
@@ -316,7 +284,336 @@ data class AppStrings(
     val archiveEmptySubtitle: String,
     val archiveNoMatchTitle: String,
     val archiveNoMatchSubtitle: String
+)
+
+data class RuleStrings(
+    val itemPriorityRules: String,
+    val itemPriorityRulesSub: String,
+    val itemPriorityRulesSubEmpty: String,
+    val btnManageRulesShort: String,
+    val sourceRuleLabelContact: String,
+    val sourceRuleLabelGroup: String,
+    val sourceRuleLabelChannel: String,
+    val sourceRuleBtnWhitelist: String,
+    val sourceRuleBtnBlacklist: String,
+    val sourceRuleToastWhitelisted: String,
+    val sourceRuleToastBlacklisted: String,
+    val sourceRuleToastRemoved: String,
+    val ruleManageTitle: String,
+    val ruleBtnAddToggle: String,
+    val ruleBtnCloseAdd: String,
+    val ruleActionTabs: List<String>,
+    val ruleTargetTabs: List<String>,
+    val ruleTargetShortBadges: List<String>,
+    val ruleInputPlaceholderContact: String,
+    val ruleInputPlaceholderKeyword: String,
+    val ruleInputPlaceholderApp: String,
+    val ruleBtnSave: String,
+    val ruleBtnDeleteShort: String,
+    val ruleEmptyWhitelistTitle: String,
+    val ruleEmptyWhitelistSub: String,
+    val ruleEmptyBlacklistTitle: String,
+    val ruleEmptyBlacklistSub: String,
+    val ruleToastSaved: String,
+    val ruleToastDeleted: String
+)
+
+/**
+ * InboxZero 全局强类型多语言词典门面 (AppStrings)
+ *
+ * 按业务域拆分为 7 个内聚子词典对象以彻底规避 Android DEX 单构造函数 255 寄存器上限，
+ * 同时通过零构造开销的计算属性完整保持全站 strings.xxx 调用端 100% 兼容。
+ */
+data class AppStrings(
+    val settingsBase: SettingsBaseStrings,
+    val aiAndCloud: AiAndCloudStrings,
+    val prefsAndData: PrefsAndDataStrings,
+    val analytics: AnalyticsStrings,
+    val inbox: InboxStrings,
+    val archive: ArchiveStrings,
+    val rules: RuleStrings
 ) {
+    val navInbox: String get() = settingsBase.navInbox
+    val navInsights: String get() = settingsBase.navInsights
+    val navSettings: String get() = settingsBase.navSettings
+    val placeholderSwipeHint: String get() = settingsBase.placeholderSwipeHint
+    val settingsPageTitle: String get() = settingsBase.settingsPageTitle
+    val settingsPageSubtitle: String get() = settingsBase.settingsPageSubtitle
+    val sectionService: String get() = settingsBase.sectionService
+    val summaryServiceLeft: String get() = settingsBase.summaryServiceLeft
+    val itemNotificationService: String get() = settingsBase.itemNotificationService
+    val itemNotificationServiceSub: String get() = settingsBase.itemNotificationServiceSub
+    val statusRunning: String get() = settingsBase.statusRunning
+    val statusUnauthorized: String get() = settingsBase.statusUnauthorized
+    val btnGrantPermission: String get() = settingsBase.btnGrantPermission
+    val btnSystemSettings: String get() = settingsBase.btnSystemSettings
+    val sectionAiEngine: String get() = aiAndCloud.sectionAiEngine
+    val summaryAiLeftOn: String get() = aiAndCloud.summaryAiLeftOn
+    val summaryAiLeftOff: String get() = aiAndCloud.summaryAiLeftOff
+    val summaryAiRightBaseline: String get() = aiAndCloud.summaryAiRightBaseline
+    val itemAiEngine: String get() = aiAndCloud.itemAiEngine
+    val itemAiEngineSubOn: String get() = aiAndCloud.itemAiEngineSubOn
+    val itemAiEngineSubOff: String get() = aiAndCloud.itemAiEngineSubOff
+    val aiEndpointModeLabel: String get() = aiAndCloud.aiEndpointModeLabel
+    val aiEndpointModeTabs: List<String> get() = aiAndCloud.aiEndpointModeTabs
+    val aiModeSummaryPrefix: List<String> get() = aiAndCloud.aiModeSummaryPrefix
+    val aiChannelTabEmulator: String get() = aiAndCloud.aiChannelTabEmulator
+    val aiChannelTabEmulatorShort: String get() = aiAndCloud.aiChannelTabEmulatorShort
+    val aiChannelTabUsb: String get() = aiAndCloud.aiChannelTabUsb
+    val aiChannelTabUsbShort: String get() = aiAndCloud.aiChannelTabUsbShort
+    val aiChannelTabLan: String get() = aiAndCloud.aiChannelTabLan
+    val aiChannelTabCloud: String get() = aiAndCloud.aiChannelTabCloud
+    val aiWheelActiveBadge: String get() = aiAndCloud.aiWheelActiveBadge
+    val aiChannelSubEmulator: String get() = aiAndCloud.aiChannelSubEmulator
+    val aiChannelSubUsb: String get() = aiAndCloud.aiChannelSubUsb
+    val aiChannelSubLan: String get() = aiAndCloud.aiChannelSubLan
+    val aiChannelSubCloud: String get() = aiAndCloud.aiChannelSubCloud
+    val aiLocalTunnelLabel: String get() = aiAndCloud.aiLocalTunnelLabel
+    val aiLocalTunnelBadge: String get() = aiAndCloud.aiLocalTunnelBadge
+    val aiLocalEmulatorBadge: String get() = aiAndCloud.aiLocalEmulatorBadge
+    val aiLanUrlLabel: String get() = aiAndCloud.aiLanUrlLabel
+    val aiLanUrlPlaceholder: String get() = aiAndCloud.aiLanUrlPlaceholder
+    val aiLanHostSelectLabel: String get() = aiAndCloud.aiLanHostSelectLabel
+    val aiLanBtnScan: String get() = aiAndCloud.aiLanBtnScan
+    val aiLanBtnManualIp: String get() = aiAndCloud.aiLanBtnManualIp
+    val aiLanBtnCollapseIp: String get() = aiAndCloud.aiLanBtnCollapseIp
+    val aiLanBtnConnect: String get() = aiAndCloud.aiLanBtnConnect
+    val aiLanManualIpLabel: String get() = aiAndCloud.aiLanManualIpLabel
+    val aiLanManualIpPlaceholder: String get() = aiAndCloud.aiLanManualIpPlaceholder
+    val aiLanStatusScanning: String get() = aiAndCloud.aiLanStatusScanning
+    val aiLanStatusConnected: String get() = aiAndCloud.aiLanStatusConnected
+    val aiLanStatusConnectedNoLatency: String get() = aiAndCloud.aiLanStatusConnectedNoLatency
+    val aiLanStatusEmpty: String get() = aiAndCloud.aiLanStatusEmpty
+    val aiLanStatusNotFound: String get() = aiAndCloud.aiLanStatusNotFound
+    val aiLanStatusConnectFailed: String get() = aiAndCloud.aiLanStatusConnectFailed
+    val aiCloudProviderLabel: String get() = aiAndCloud.aiCloudProviderLabel
+    val aiCloudProviders: List<String> get() = aiAndCloud.aiCloudProviders
+    val aiCloudUrlLabel: String get() = aiAndCloud.aiCloudUrlLabel
+    val aiCloudApiKeyLabel: String get() = aiAndCloud.aiCloudApiKeyLabel
+    val aiCloudApiKeyPlaceholder: String get() = aiAndCloud.aiCloudApiKeyPlaceholder
+    val aiCloudActiveProfileLabel: String get() = aiAndCloud.aiCloudActiveProfileLabel
+    val aiCloudBtnOpenConsole: String get() = aiAndCloud.aiCloudBtnOpenConsole
+    val aiCloudEmptyHint: String get() = aiAndCloud.aiCloudEmptyHint
+    val aiCloudBtnAddFirst: String get() = aiAndCloud.aiCloudBtnAddFirst
+    val aiHealthStatusOnline: String get() = aiAndCloud.aiHealthStatusOnline
+    val aiHealthStatusOnlineNoLatency: String get() = aiAndCloud.aiHealthStatusOnlineNoLatency
+    val aiHealthStatusChecking: String get() = aiAndCloud.aiHealthStatusChecking
+    val aiHealthStatusRateLimited: String get() = aiAndCloud.aiHealthStatusRateLimited
+    val aiHealthStatusInsufficientBalance: String get() = aiAndCloud.aiHealthStatusInsufficientBalance
+    val aiHealthStatusModelUnavailable: String get() = aiAndCloud.aiHealthStatusModelUnavailable
+    val aiHealthStatusOffline: String get() = aiAndCloud.aiHealthStatusOffline
+    val aiHealthStatusIdle: String get() = aiAndCloud.aiHealthStatusIdle
+    val aiBtnCheckHealth: String get() = aiAndCloud.aiBtnCheckHealth
+    val cloudConsoleTitle: String get() = aiAndCloud.cloudConsoleTitle
+    val cloudConsoleSubtitle: String get() = aiAndCloud.cloudConsoleSubtitle
+    val cloudSectionSavedList: String get() = aiAndCloud.cloudSectionSavedList
+    val cloudBadgeInUse: String get() = aiAndCloud.cloudBadgeInUse
+    val cloudTierBadgePaid: String get() = aiAndCloud.cloudTierBadgePaid
+    val cloudTierBadgeFree: String get() = aiAndCloud.cloudTierBadgeFree
+    val cloudBtnAddAnother: String get() = aiAndCloud.cloudBtnAddAnother
+    val cloudEditorTitleAdd: String get() = aiAndCloud.cloudEditorTitleAdd
+    val cloudEditorTitleEdit: String get() = aiAndCloud.cloudEditorTitleEdit
+    val cloudBtnCustomProxy: String get() = aiAndCloud.cloudBtnCustomProxy
+    val cloudBtnHideProxy: String get() = aiAndCloud.cloudBtnHideProxy
+    val cloudBtnManualModel: String get() = aiAndCloud.cloudBtnManualModel
+    val cloudBtnPresetModel: String get() = aiAndCloud.cloudBtnPresetModel
+    val cloudBtnFetchModels: String get() = aiAndCloud.cloudBtnFetchModels
+    val cloudBtnFetchingModels: String get() = aiAndCloud.cloudBtnFetchingModels
+    val cloudBtnVerifyAndSave: String get() = aiAndCloud.cloudBtnVerifyAndSave
+    val cloudBtnVerifying: String get() = aiAndCloud.cloudBtnVerifying
+    val cloudBtnCancelEdit: String get() = aiAndCloud.cloudBtnCancelEdit
+    val cloudVerifyHintMissingFields: String get() = aiAndCloud.cloudVerifyHintMissingFields
+    val cloudVerifyHintUiPreviewSaved: String get() = aiAndCloud.cloudVerifyHintUiPreviewSaved
+    val cloudFetchHintMissingAuth: String get() = aiAndCloud.cloudFetchHintMissingAuth
+    val cloudFetchHintSuccess: String get() = aiAndCloud.cloudFetchHintSuccess
+    val cloudFetchHintEmpty: String get() = aiAndCloud.cloudFetchHintEmpty
+    val cloudVerifyErrorAuth: String get() = aiAndCloud.cloudVerifyErrorAuth
+    val cloudVerifyErrorInsufficientBalance: String get() = aiAndCloud.cloudVerifyErrorInsufficientBalance
+    val cloudVerifyErrorModelNotFound: String get() = aiAndCloud.cloudVerifyErrorModelNotFound
+    val cloudVerifyErrorNetwork: String get() = aiAndCloud.cloudVerifyErrorNetwork
+    val cloudVerifyErrorGeneric: String get() = aiAndCloud.cloudVerifyErrorGeneric
+    val cloudVerifySuccessSaved: String get() = aiAndCloud.cloudVerifySuccessSaved
+    val itemAiModel: String get() = aiAndCloud.itemAiModel
+    val itemAiModelSub: String get() = aiAndCloud.itemAiModelSub
+    val aiBtnRefreshModels: String get() = aiAndCloud.aiBtnRefreshModels
+    val aiBtnRefreshingModels: String get() = aiAndCloud.aiBtnRefreshingModels
+    val aiLocalStatusScanning: String get() = aiAndCloud.aiLocalStatusScanning
+    val aiLocalStatusConnected: String get() = aiAndCloud.aiLocalStatusConnected
+    val aiLocalStatusEmpty: String get() = aiAndCloud.aiLocalStatusEmpty
+    val aiLocalStatusDisconnectedEmulator: String get() = aiAndCloud.aiLocalStatusDisconnectedEmulator
+    val aiLocalStatusDisconnectedUsb: String get() = aiAndCloud.aiLocalStatusDisconnectedUsb
+    val aiLocalEmptyDropdownHint: String get() = aiAndCloud.aiLocalEmptyDropdownHint
+    val aiCustomModelPlaceholder: String get() = aiAndCloud.aiCustomModelPlaceholder
+    val aiConnectionStatusIdle: String get() = aiAndCloud.aiConnectionStatusIdle
+    val aiConnectionStatusUiPreview: String get() = aiAndCloud.aiConnectionStatusUiPreview
+    val aiBtnTestConnection: String get() = aiAndCloud.aiBtnTestConnection
+    val aiOfflineStrategyLabel: String get() = aiAndCloud.aiOfflineStrategyLabel
+    val aiOfflineStrategySub: String get() = aiAndCloud.aiOfflineStrategySub
+    val aiOfflineStrategyOptions: List<String> get() = aiAndCloud.aiOfflineStrategyOptions
+    val sectionFiltering: String get() = prefsAndData.sectionFiltering
+    val summaryFilteringLeft: String get() = prefsAndData.summaryFilteringLeft
+    val summaryFilteringOff: String get() = prefsAndData.summaryFilteringOff
+    val itemAutoFold: String get() = prefsAndData.itemAutoFold
+    val itemAutoFoldSub: String get() = prefsAndData.itemAutoFoldSub
+    val itemThreshold: String get() = prefsAndData.itemThreshold
+    val itemThresholdSub: String get() = prefsAndData.itemThresholdSub
+    val thresholdOptions: List<String> get() = prefsAndData.thresholdOptions
+    val sectionAppearance: String get() = prefsAndData.sectionAppearance
+    val summaryAppearanceLeft: String get() = prefsAndData.summaryAppearanceLeft
+    val summaryThemeDark: String get() = prefsAndData.summaryThemeDark
+    val summaryThemeLight: String get() = prefsAndData.summaryThemeLight
+    val itemLanguage: String get() = prefsAndData.itemLanguage
+    val itemLanguageSub: String get() = prefsAndData.itemLanguageSub
+    val itemDarkMode: String get() = prefsAndData.itemDarkMode
+    val itemDarkModeSub: String get() = prefsAndData.itemDarkModeSub
+    val itemFontScale: String get() = prefsAndData.itemFontScale
+    val itemFontScaleSub: String get() = prefsAndData.itemFontScaleSub
+    val fontScaleOptions: List<String> get() = prefsAndData.fontScaleOptions
+    val fontScaleShortLabels: List<String> get() = prefsAndData.fontScaleShortLabels
+    val itemHaptic: String get() = prefsAndData.itemHaptic
+    val itemHapticSub: String get() = prefsAndData.itemHapticSub
+    val sectionData: String get() = prefsAndData.sectionData
+    val summaryDataLeft: String get() = prefsAndData.summaryDataLeft
+    val summaryDataRight: String get() = prefsAndData.summaryDataRight
+    val summaryDataRightDebug: String get() = prefsAndData.summaryDataRightDebug
+    val itemDebugAllChannels: String get() = prefsAndData.itemDebugAllChannels
+    val itemDebugAllChannelsSub: String get() = prefsAndData.itemDebugAllChannelsSub
+    val itemExportCsv: String get() = prefsAndData.itemExportCsv
+    val itemExportCsvSub: String get() = prefsAndData.itemExportCsvSub
+    val toastExportPending: String get() = prefsAndData.toastExportPending
+    val itemClearDb: String get() = prefsAndData.itemClearDb
+    val itemClearDbSub: String get() = prefsAndData.itemClearDbSub
+    val dialogClearTitle: String get() = prefsAndData.dialogClearTitle
+    val dialogClearMessage: String get() = prefsAndData.dialogClearMessage
+    val dialogConfirm: String get() = prefsAndData.dialogConfirm
+    val dialogCancel: String get() = prefsAndData.dialogCancel
+    val toastDbCleared: String get() = prefsAndData.toastDbCleared
+    val insightSectionBaseMetrics: String get() = analytics.insightSectionBaseMetrics
+    val insightFoldRateTitle: String get() = analytics.insightFoldRateTitle
+    val insightFoldRateSub: String get() = analytics.insightFoldRateSub
+    val insightTimeSavedTitle: String get() = analytics.insightTimeSavedTitle
+    val insightTimeSavedSub: String get() = analytics.insightTimeSavedSub
+    val insightSectionComposition: String get() = analytics.insightSectionComposition
+    val insightTabOptions: List<String> get() = analytics.insightTabOptions
+    val insightDonutSummaryLeft: List<String> get() = analytics.insightDonutSummaryLeft
+    val insightDonutSummaryRight: List<String> get() = analytics.insightDonutSummaryRight
+    val insightCenterTitleCount: String get() = analytics.insightCenterTitleCount
+    val insightCenterTitleTime: String get() = analytics.insightCenterTitleTime
+    val insightUnitCount: String get() = analytics.insightUnitCount
+    val insightUnitMin: String get() = analytics.insightUnitMin
+    val sliceHighUrgency: String get() = analytics.sliceHighUrgency
+    val sliceMedUrgency: String get() = analytics.sliceMedUrgency
+    val sliceLowUrgency: String get() = analytics.sliceLowUrgency
+    val slicePlatformWeChat: String get() = analytics.slicePlatformWeChat
+    val slicePlatformMail: String get() = analytics.slicePlatformMail
+    val slicePlatformSocial: String get() = analytics.slicePlatformSocial
+    val slicePlatformSystem: String get() = analytics.slicePlatformSystem
+    val sliceTimeWeChat: String get() = analytics.sliceTimeWeChat
+    val sliceTimeMail: String get() = analytics.sliceTimeMail
+    val sliceTimeOther: String get() = analytics.sliceTimeOther
+    val insightSectionDailyTrend: String get() = analytics.insightSectionDailyTrend
+    val insightBarSummaryLeft: String get() = analytics.insightBarSummaryLeft
+    val insightBarSummaryRight: String get() = analytics.insightBarSummaryRight
+    val insightBarAvgPrefix: String get() = analytics.insightBarAvgPrefix
+    val insightTodayShort: String get() = analytics.insightTodayShort
+    val insightEmptyHint: String get() = analytics.insightEmptyHint
+    val weekDaysShort: List<String> get() = analytics.weekDaysShort
+    val inboxStatusAiActive: String get() = inbox.inboxStatusAiActive
+    val inboxStatusBaseline: String get() = inbox.inboxStatusBaseline
+    val inboxStatusThresholdPrefix: String get() = inbox.inboxStatusThresholdPrefix
+    val inboxBtnSimulate: String get() = inbox.inboxBtnSimulate
+    val inboxCategoryTabs: List<String> get() = inbox.inboxCategoryTabs
+    val inboxGestureHint: String get() = inbox.inboxGestureHint
+    val badgeAnalyzingShort: String get() = inbox.badgeAnalyzingShort
+    val badgeUnitScore: String get() = inbox.badgeUnitScore
+    val inboxSectionFocus: String get() = inbox.inboxSectionFocus
+    val inboxSectionAllChrono: String get() = inbox.inboxSectionAllChrono
+    val inboxReplyPlaceholder: String get() = inbox.inboxReplyPlaceholder
+    val inboxBtnSend: String get() = inbox.inboxBtnSend
+    val inboxReplySentToast: String get() = inbox.inboxReplySentToast
+    val inboxBtnArchive: String get() = inbox.inboxBtnArchive
+    val inboxBtnMarkDone: String get() = inbox.inboxBtnMarkDone
+    val inboxBtnPromote: String get() = inbox.inboxBtnPromote
+    val inboxBtnCopyCode: String get() = inbox.inboxBtnCopyCode
+    val inboxToastCodeCopied: String get() = inbox.inboxToastCodeCopied
+    val inboxBtnOpenSourceApp: String get() = inbox.inboxBtnOpenSourceApp
+    val inboxToastAppUnavailable: String get() = inbox.inboxToastAppUnavailable
+    val badgeInstantExpired: String get() = inbox.badgeInstantExpired
+    val inboxExpiredAuthTitle: String get() = inbox.inboxExpiredAuthTitle
+    val inboxExpiredAuthBtnClear: String get() = inbox.inboxExpiredAuthBtnClear
+    val feedbackPromptLabel: String get() = inbox.feedbackPromptLabel
+    val feedbackBtnAccurate: String get() = inbox.feedbackBtnAccurate
+    val feedbackBtnInaccurate: String get() = inbox.feedbackBtnInaccurate
+    val feedbackStatusAccurate: String get() = inbox.feedbackStatusAccurate
+    val feedbackStatusCorrectedPrefix: String get() = inbox.feedbackStatusCorrectedPrefix
+    val feedbackSliderHintPrefix: String get() = inbox.feedbackSliderHintPrefix
+    val feedbackHoldWhileOpenHint: String get() = inbox.feedbackHoldWhileOpenHint
+    val feedbackBtnReset: String get() = inbox.feedbackBtnReset
+    val feedbackTierLabels: List<String> get() = inbox.feedbackTierLabels
+    val inboxPendingSingular: String get() = inbox.inboxPendingSingular
+    val inboxPendingPlural: String get() = inbox.inboxPendingPlural
+    val inboxVaultTitle: String get() = inbox.inboxVaultTitle
+    val inboxVaultFoldedPrefix: String get() = inbox.inboxVaultFoldedPrefix
+    val inboxVaultFoldedSuffix: String get() = inbox.inboxVaultFoldedSuffix
+    val inboxVaultPeekPrefix: String get() = inbox.inboxVaultPeekPrefix
+    val inboxVaultBtnClearAll: String get() = inbox.inboxVaultBtnClearAll
+    val inboxEmptyTitle: String get() = inbox.inboxEmptyTitle
+    val inboxEmptySubtitle: String get() = inbox.inboxEmptySubtitle
+    val inboxTopPillAiPrefix: String get() = archive.inboxTopPillAiPrefix
+    val inboxTopPillArchiveTemplate: String get() = archive.inboxTopPillArchiveTemplate
+    val inboxBtnOpenArchiveVault: String get() = archive.inboxBtnOpenArchiveVault
+    val itemArchiveVault: String get() = archive.itemArchiveVault
+    val itemArchiveVaultSub: String get() = archive.itemArchiveVaultSub
+    val itemArchiveVaultSubEmpty: String get() = archive.itemArchiveVaultSubEmpty
+    val btnOpenArchiveVaultShort: String get() = archive.btnOpenArchiveVaultShort
+    val archiveVaultTitle: String get() = archive.archiveVaultTitle
+    val archiveVaultSubtitle: String get() = archive.archiveVaultSubtitle
+    val archiveVaultSubtitleEmpty: String get() = archive.archiveVaultSubtitleEmpty
+    val archiveSortByArchived: String get() = archive.archiveSortByArchived
+    val archiveSortByReceived: String get() = archive.archiveSortByReceived
+    val archiveSearchPlaceholder: String get() = archive.archiveSearchPlaceholder
+    val archiveTimeMetaTemplate: String get() = archive.archiveTimeMetaTemplate
+    val archiveTimeReceivedOnlyTemplate: String get() = archive.archiveTimeReceivedOnlyTemplate
+    val archiveTimeJustNow: String get() = archive.archiveTimeJustNow
+    val archiveTimeTodayPrefix: String get() = archive.archiveTimeTodayPrefix
+    val archiveTimeYesterdayPrefix: String get() = archive.archiveTimeYesterdayPrefix
+    val archiveBtnRestore: String get() = archive.archiveBtnRestore
+    val archiveBtnRestoreShort: String get() = archive.archiveBtnRestoreShort
+    val archiveToastRestored: String get() = archive.archiveToastRestored
+    val archiveEmptyTitle: String get() = archive.archiveEmptyTitle
+    val archiveEmptySubtitle: String get() = archive.archiveEmptySubtitle
+    val archiveNoMatchTitle: String get() = archive.archiveNoMatchTitle
+    val archiveNoMatchSubtitle: String get() = archive.archiveNoMatchSubtitle
+    val itemPriorityRules: String get() = rules.itemPriorityRules
+    val itemPriorityRulesSub: String get() = rules.itemPriorityRulesSub
+    val itemPriorityRulesSubEmpty: String get() = rules.itemPriorityRulesSubEmpty
+    val btnManageRulesShort: String get() = rules.btnManageRulesShort
+    val sourceRuleLabelContact: String get() = rules.sourceRuleLabelContact
+    val sourceRuleLabelGroup: String get() = rules.sourceRuleLabelGroup
+    val sourceRuleLabelChannel: String get() = rules.sourceRuleLabelChannel
+    val sourceRuleBtnWhitelist: String get() = rules.sourceRuleBtnWhitelist
+    val sourceRuleBtnBlacklist: String get() = rules.sourceRuleBtnBlacklist
+    val sourceRuleToastWhitelisted: String get() = rules.sourceRuleToastWhitelisted
+    val sourceRuleToastBlacklisted: String get() = rules.sourceRuleToastBlacklisted
+    val sourceRuleToastRemoved: String get() = rules.sourceRuleToastRemoved
+    val ruleManageTitle: String get() = rules.ruleManageTitle
+    val ruleBtnAddToggle: String get() = rules.ruleBtnAddToggle
+    val ruleBtnCloseAdd: String get() = rules.ruleBtnCloseAdd
+    val ruleActionTabs: List<String> get() = rules.ruleActionTabs
+    val ruleTargetTabs: List<String> get() = rules.ruleTargetTabs
+    val ruleTargetShortBadges: List<String> get() = rules.ruleTargetShortBadges
+    val ruleInputPlaceholderContact: String get() = rules.ruleInputPlaceholderContact
+    val ruleInputPlaceholderKeyword: String get() = rules.ruleInputPlaceholderKeyword
+    val ruleInputPlaceholderApp: String get() = rules.ruleInputPlaceholderApp
+    val ruleBtnSave: String get() = rules.ruleBtnSave
+    val ruleBtnDeleteShort: String get() = rules.ruleBtnDeleteShort
+    val ruleEmptyWhitelistTitle: String get() = rules.ruleEmptyWhitelistTitle
+    val ruleEmptyWhitelistSub: String get() = rules.ruleEmptyWhitelistSub
+    val ruleEmptyBlacklistTitle: String get() = rules.ruleEmptyBlacklistTitle
+    val ruleEmptyBlacklistSub: String get() = rules.ruleEmptyBlacklistSub
+    val ruleToastSaved: String get() = rules.ruleToastSaved
+    val ruleToastDeleted: String get() = rules.ruleToastDeleted
+
     fun formatPendingMessagesCount(count: Int): String {
         val template = if (count == 1) inboxPendingSingular else inboxPendingPlural
         return template.replace("%d", count.toString())
@@ -327,858 +624,945 @@ data class AppStrings(
 // 🇨🇳 简体中文词典实例 (ZhStrings)
 // ============================================================================
 val ZhStrings = AppStrings(
-    navInbox = "看板",
-    navInsights = "统计",
-    navSettings = "设置",
-    placeholderSwipeHint = "👈 尝试左右滑动屏幕，或点击下方悬浮胶囊切换 👉",
-
-    settingsPageTitle = "设置",
-    settingsPageSubtitle = "系统守护、推理端点与心智减负偏好",
-    sectionService = "服务与权限",
-    summaryServiceLeft = "系统通知实时监听与安全入库",
-    itemNotificationService = "通知监听服务",
-    itemNotificationServiceSub = "拦截系统通知并写入本地安全数据库",
-    statusRunning = "● 运行中",
-    statusUnauthorized = "● 未授权",
-    btnGrantPermission = "去开启 ▸",
-    btnSystemSettings = "系统设置 ▸",
-
-    sectionAiEngine = "AI 推理与模型",
-    summaryAiLeftOn = "智能紧急度引擎已启用",
-    summaryAiLeftOff = "AI 已关闭（纯时间序）",
-    summaryAiRightBaseline = "Baseline 模式",
-    itemAiEngine = "AI 混合紧急度引擎",
-    itemAiEngineSubOn = "启用大模型语义分级、冷静摘要与快捷回复",
-    itemAiEngineSubOff = "已关闭 AI 干预，按到达时间倒序排列",
-    aiEndpointModeLabel = "当前算力来源",
-    aiEndpointModeTabs = listOf("本机隧道", "局域网", "线上 API"),
-    aiModeSummaryPrefix = listOf("本机", "局域网", "云端"),
-    aiChannelTabEmulator = "模拟器直连",
-    aiChannelTabEmulatorShort = "模拟直连",
-    aiChannelTabUsb = "USB 隧道",
-    aiChannelTabUsbShort = "USB 隧道",
-    aiChannelTabLan = "局域网",
-    aiChannelTabCloud = "线上 API",
-    aiWheelActiveBadge = "● 当前使用",
-    aiChannelSubEmulator = "本机直通",
-    aiChannelSubUsb = "有线连接",
-    aiChannelSubLan = "同网 Wi-Fi",
-    aiChannelSubCloud = "云端算力",
-    aiLocalTunnelLabel = "本机 Ollama 调试地址",
-    aiLocalTunnelBadge = "USB 映射",
-    aiLocalEmulatorBadge = "模拟器直连",
-    aiLanUrlLabel = "局域网算力服务地址 (Base URL)",
-    aiLanUrlPlaceholder = "http://192.168.1.100:11434/v1",
-    aiLanHostSelectLabel = "已发现多台算力主机",
-    aiLanBtnScan = "↻ 扫描主机",
-    aiLanBtnManualIp = "手动 IP",
-    aiLanBtnCollapseIp = "收起",
-    aiLanBtnConnect = "连接",
-    aiLanManualIpLabel = "手动指定电脑 IP（默认自动补全 11434 端口）",
-    aiLanManualIpPlaceholder = "如 192.168.31.222",
-    aiLanStatusScanning = "⏳ 正在扫描局域网内的 Ollama 主机…",
-    aiLanStatusConnected = "🟢 已连接 %1\$s (%2\$dms) · 共 %3\$d 个模型",
-    aiLanStatusConnectedNoLatency = "🟢 已连接 %1\$s · 共 %2\$d 个模型",
-    aiLanStatusEmpty = "🟠 已连接 %s，暂未安装对话模型",
-    aiLanStatusNotFound = "⚪ 当前网段未发现主机（可输入电脑 Wi-Fi IP 连接）",
-    aiLanStatusConnectFailed = "🔴 连接失败（请检查电脑 IP、Ollama 网络公开开关与防火墙）",
-    aiCloudProviderLabel = "云服务提供商",
-    aiCloudProviders = listOf(
-        "Google Gemini (AI Studio)",
-        "DeepSeek 官方",
-        "阿里云百炼 (Qwen)",
-        "SiliconFlow",
-        "OpenAI",
-        "自定义兼容接口"
+    settingsBase = SettingsBaseStrings(
+        navInbox = "看板",
+        navInsights = "统计",
+        navSettings = "设置",
+        placeholderSwipeHint = "👈 尝试左右滑动屏幕，或点击下方悬浮胶囊切换 👉",
+        settingsPageTitle = "设置",
+        settingsPageSubtitle = "系统守护、推理端点与心智减负偏好",
+        sectionService = "服务与权限",
+        summaryServiceLeft = "系统通知实时监听与安全入库",
+        itemNotificationService = "通知监听服务",
+        itemNotificationServiceSub = "拦截系统通知并写入本地安全数据库",
+        statusRunning = "● 运行中",
+        statusUnauthorized = "● 未授权",
+        btnGrantPermission = "去开启 ▸",
+        btnSystemSettings = "系统设置 ▸"
     ),
-    aiCloudUrlLabel = "接口地址 (Base URL)",
-    aiCloudApiKeyLabel = "接口密钥 (API Key)",
-    aiCloudApiKeyPlaceholder = "%s（仅保存在手机本地安全沙盒）",
-    aiCloudActiveProfileLabel = "当前云端推理模型",
-    aiCloudBtnOpenConsole = "⚙ 管理配置",
-    aiCloudEmptyHint = "尚未添加可用的线上 API 模型配置",
-    aiCloudBtnAddFirst = "+ 添加线上 API 配置",
-    aiHealthStatusOnline = "服务在线 · %dms",
-    aiHealthStatusOnlineNoLatency = "服务在线",
-    aiHealthStatusChecking = "正在检测服务活性…",
-    aiHealthStatusRateLimited = "服务在线 · 算力繁忙或触发限流",
-    aiHealthStatusInsufficientBalance = "账户余额不足，请先充值",
-    aiHealthStatusModelUnavailable = "当前所选模型不可用或已停用",
-    aiHealthStatusOffline = "密钥失效或网络不可达",
-    aiHealthStatusIdle = "待检测活性",
-    aiBtnCheckHealth = "↻ 测活",
-    cloudConsoleTitle = "线上 API 管理控制台",
-    cloudConsoleSubtitle = "密钥仅保存在本机安全沙盒，验证连通后自动加入可用列表",
-    cloudSectionSavedList = "已可用的云端配置",
-    cloudBadgeInUse = "使用中",
-    cloudTierBadgePaid = "商业满速",
-    cloudTierBadgeFree = "免费节流",
-    cloudBtnAddAnother = "+ 新增线上 API 服务",
-    cloudEditorTitleAdd = "新增线上 API 服务",
-    cloudEditorTitleEdit = "编辑线上 API 服务",
-    cloudBtnCustomProxy = "自定义代理",
-    cloudBtnHideProxy = "恢复官方默认",
-    cloudBtnManualModel = "手动输入",
-    cloudBtnPresetModel = "模型列表",
-    cloudBtnFetchModels = "↻ 拉取模型",
-    cloudBtnFetchingModels = "拉取中…",
-    cloudBtnVerifyAndSave = "⚡ 验证连通并保存",
-    cloudBtnVerifying = "⏳ 正在验证连通…",
-    cloudBtnCancelEdit = "取消",
-    cloudVerifyHintMissingFields = "请先填写完整的接口地址、API 密钥与模型名称",
-    cloudVerifyHintUiPreviewSaved = "✓ 已加入可用配置列表",
-    cloudFetchHintMissingAuth = "请先填写有效的接口地址与 API 密钥后再拉取模型",
-    cloudFetchHintSuccess = "✓ 已成功拉取 %d 个可用对话模型",
-    cloudFetchHintEmpty = "接口连通，但未列出模型清单，请手动输入模型标识",
-    cloudVerifyErrorAuth = "✕ 鉴权失败：API 密钥无效或无访问权限，请检查密钥",
-    cloudVerifyErrorInsufficientBalance = "✕ 验证未通过：该账户当前可用余额为 0，请充值后再试",
-    cloudVerifyErrorModelNotFound = "✕ 模型 [%s] 当前账号不可用或已停用，请改选 latest 或新一代模型",
-    cloudVerifyErrorNetwork = "✕ 网络不可达：请检查接口地址或当前网络连接",
-    cloudVerifyErrorGeneric = "✕ 服务请求被拒绝，请检查代理地址与模型兼容性",
-    cloudVerifySuccessSaved = "✓ 验证通过 (%dms)，已安全保存至本机",
-    itemAiModel = "当前对话推理模型",
-    itemAiModelSub = "连接电脑时支持动态刷新检测本机可用模型",
-    aiBtnRefreshModels = "↻ 刷新检测",
-    aiBtnRefreshingModels = "扫描中…",
-    aiLocalStatusScanning = "⏳ 正在检测本机 Ollama 可用模型…",
-    aiLocalStatusConnected = "🟢 本机 Ollama 已就绪 · 共 %d 个对话模型",
-    aiLocalStatusEmpty = "🟠 已连接 Ollama，暂未安装对话模型",
-    aiLocalStatusDisconnectedEmulator = "⚪ 未连接本机 Ollama（请确认电脑已启动 Ollama 并允许本地网络权限）",
-    aiLocalStatusDisconnectedUsb = "⚪ 未检测到 USB 隧道（请启动电脑 Ollama 并运行 USB 连接脚本）",
-    aiLocalEmptyDropdownHint = "未检测到可用模型",
-    aiCustomModelPlaceholder = "输入或选择模型标识（如 deepseek-chat）",
-    aiConnectionStatusIdle = "⚪ 尚未执行连接检测",
-    aiConnectionStatusUiPreview = "✦ UI 预览就绪（下一步接入实时探测）",
-    aiBtnTestConnection = "⚡ 测试连接",
-    aiOfflineStrategyLabel = "断网离线兜底策略",
-    aiOfflineStrategySub = "当本地算力或云端网络不可达时的降级方式",
-    aiOfflineStrategyOptions = listOf("启发式保底 (~分)", "保持待处理队列"),
-
-    sectionFiltering = "降噪过滤策略",
-    summaryFilteringLeft = "低优通知静默收纳规则",
-    summaryFilteringOff = "不自动折叠",
-    itemAutoFold = "自动折叠低优杂音",
-    itemAutoFoldSub = "将评分低于阈值的闲聊与促销静默收进底部收纳舱",
-    itemThreshold = "免打扰过滤阈值",
-    itemThresholdSub = "设定归入底部收纳舱的紧急度分数线",
-    thresholdOptions = listOf("宽松 (20分)", "标准 (40分)", "严格 (60分)"),
-
-    sectionAppearance = "外观与无障碍",
-    summaryAppearanceLeft = "语言、主题与阅读字号",
-    summaryThemeDark = "深色",
-    summaryThemeLight = "浅色",
-    itemLanguage = "界面语言",
-    itemLanguageSub = "切换应用界面与 AI 摘要输出语言",
-    itemDarkMode = "深色模式",
-    itemDarkModeSub = "开启柔和低对比防眩光深色界面",
-    itemFontScale = "字号与字重缩放",
-    itemFontScaleSub = "全局放大字号并增加字重，减轻视觉疲劳",
-    fontScaleOptions = listOf("标准 (1.0x)", "大号加粗 (1.2x)", "特大关怀 (1.35x)"),
-    fontScaleShortLabels = listOf("1.0x", "1.2x", "1.35x"),
-    itemHaptic = "全局触觉反馈",
-    itemHapticSub = "滑动刻度或触发操作时的清脆微震动",
-
-    sectionData = "实验数据与存储",
-    summaryDataLeft = "导出实验行为日志与数据库维护",
-    summaryDataRight = "数据维护",
-    summaryDataRightDebug = "全通道调试",
-    itemDebugAllChannels = "显示全部连接通道（调试模式）",
-    itemDebugAllChannelsSub = "解除虚拟机与真机环境裁剪，展示直连 / USB / 局域网 / 云端全部通道",
-    itemExportCsv = "导出实验行为日志",
-    itemExportCsvSub = "将脱敏后的紧急度评分与交互时延导出为 CSV 文件",
-    toastExportPending = "日志导出功能将在统计模块完成后接入",
-    itemClearDb = "清空本地消息数据库",
-    itemClearDbSub = "物理抹除所有已拦截的历史通知记录（不可逆）",
-
-    dialogClearTitle = "确认清空本地数据库？",
-    dialogClearMessage = "此操作将物理删除 messages 表中已收集的所有历史通知与 AI 评分记录，且无法恢复。\n\n在 User Study 实验进行期间请勿轻易执行。",
-    dialogConfirm = "确认清空",
-    dialogCancel = "取消",
-    toastDbCleared = "✅ 本地消息数据库已彻底清空",
-
-    insightSectionBaseMetrics = "核心减负指标 (BASE METRICS)",
-    insightFoldRateTitle = "杂音折叠率",
-    insightFoldRateSub = "已静默收纳 %d 条低优通知",
-    insightTimeSavedTitle = "节省专注时长",
-    insightTimeSavedSub = "避免约 %d 次注意力打断",
-
-    insightSectionComposition = "多维消息构成洞察",
-    insightTabOptions = listOf("按紧急度", "按来源平台", "按耗时分布"),
-    insightDonutSummaryLeft = listOf(
-        "按紧急度统计 (共 %d 条)",
-        "按来源平台统计 (共 %d 类)",
-        "按实测耗时统计 (共 %s)"
+    aiAndCloud = AiAndCloudStrings(
+        sectionAiEngine = "AI 推理与模型",
+        summaryAiLeftOn = "智能紧急度引擎已启用",
+        summaryAiLeftOff = "AI 已关闭（纯时间序）",
+        summaryAiRightBaseline = "Baseline 模式",
+        itemAiEngine = "AI 混合紧急度引擎",
+        itemAiEngineSubOn = "启用大模型语义分级、冷静摘要与快捷回复",
+        itemAiEngineSubOff = "已关闭 AI 干预，按到达时间倒序排列",
+        aiEndpointModeLabel = "当前算力来源",
+        aiEndpointModeTabs = listOf("本机隧道", "局域网", "线上 API"),
+        aiModeSummaryPrefix = listOf("本机", "局域网", "云端"),
+        aiChannelTabEmulator = "模拟器直连",
+        aiChannelTabEmulatorShort = "模拟直连",
+        aiChannelTabUsb = "USB 隧道",
+        aiChannelTabUsbShort = "USB 隧道",
+        aiChannelTabLan = "局域网",
+        aiChannelTabCloud = "线上 API",
+        aiWheelActiveBadge = "● 当前使用",
+        aiChannelSubEmulator = "本机直通",
+        aiChannelSubUsb = "有线连接",
+        aiChannelSubLan = "同网 Wi-Fi",
+        aiChannelSubCloud = "云端算力",
+        aiLocalTunnelLabel = "本机 Ollama 调试地址",
+        aiLocalTunnelBadge = "USB 映射",
+        aiLocalEmulatorBadge = "模拟器直连",
+        aiLanUrlLabel = "局域网算力服务地址 (Base URL)",
+        aiLanUrlPlaceholder = "http://192.168.1.100:11434/v1",
+        aiLanHostSelectLabel = "已发现多台算力主机",
+        aiLanBtnScan = "↻ 扫描主机",
+        aiLanBtnManualIp = "手动 IP",
+        aiLanBtnCollapseIp = "收起",
+        aiLanBtnConnect = "连接",
+        aiLanManualIpLabel = "手动指定电脑 IP（默认自动补全 11434 端口）",
+        aiLanManualIpPlaceholder = "如 192.168.31.222",
+        aiLanStatusScanning = "⏳ 正在扫描局域网内的 Ollama 主机…",
+        aiLanStatusConnected = "🟢 已连接 %1\$s (%2\$dms) · 共 %3\$d 个模型",
+        aiLanStatusConnectedNoLatency = "🟢 已连接 %1\$s · 共 %2\$d 个模型",
+        aiLanStatusEmpty = "🟠 已连接 %s，暂未安装对话模型",
+        aiLanStatusNotFound = "⚪ 当前网段未发现主机（可输入电脑 Wi-Fi IP 连接）",
+        aiLanStatusConnectFailed = "🔴 连接失败（请检查电脑 IP、Ollama 网络公开开关与防火墙）",
+        aiCloudProviderLabel = "云服务提供商",
+        aiCloudProviders = listOf(
+            "Google Gemini (AI Studio)",
+            "DeepSeek 官方",
+            "阿里云百炼 (Qwen)",
+            "SiliconFlow",
+            "OpenAI",
+            "自定义兼容接口"
+        ),
+        aiCloudUrlLabel = "接口地址 (Base URL)",
+        aiCloudApiKeyLabel = "接口密钥 (API Key)",
+        aiCloudApiKeyPlaceholder = "%s（仅保存在手机本地安全沙盒）",
+        aiCloudActiveProfileLabel = "当前云端推理模型",
+        aiCloudBtnOpenConsole = "⚙ 管理配置",
+        aiCloudEmptyHint = "尚未添加可用的线上 API 模型配置",
+        aiCloudBtnAddFirst = "+ 添加线上 API 配置",
+        aiHealthStatusOnline = "服务在线 · %dms",
+        aiHealthStatusOnlineNoLatency = "服务在线",
+        aiHealthStatusChecking = "正在检测服务活性…",
+        aiHealthStatusRateLimited = "服务在线 · 算力繁忙或触发限流",
+        aiHealthStatusInsufficientBalance = "账户余额不足，请先充值",
+        aiHealthStatusModelUnavailable = "当前所选模型不可用或已停用",
+        aiHealthStatusOffline = "密钥失效或网络不可达",
+        aiHealthStatusIdle = "待检测活性",
+        aiBtnCheckHealth = "↻ 测活",
+        cloudConsoleTitle = "线上 API 管理控制台",
+        cloudConsoleSubtitle = "密钥仅保存在本机安全沙盒，验证连通后自动加入可用列表",
+        cloudSectionSavedList = "已可用的云端配置",
+        cloudBadgeInUse = "使用中",
+        cloudTierBadgePaid = "商业满速",
+        cloudTierBadgeFree = "免费节流",
+        cloudBtnAddAnother = "+ 新增线上 API 服务",
+        cloudEditorTitleAdd = "新增线上 API 服务",
+        cloudEditorTitleEdit = "编辑线上 API 服务",
+        cloudBtnCustomProxy = "自定义代理",
+        cloudBtnHideProxy = "恢复官方默认",
+        cloudBtnManualModel = "手动输入",
+        cloudBtnPresetModel = "模型列表",
+        cloudBtnFetchModels = "↻ 拉取模型",
+        cloudBtnFetchingModels = "拉取中…",
+        cloudBtnVerifyAndSave = "⚡ 验证连通并保存",
+        cloudBtnVerifying = "⏳ 正在验证连通…",
+        cloudBtnCancelEdit = "取消",
+        cloudVerifyHintMissingFields = "请先填写完整的接口地址、API 密钥与模型名称",
+        cloudVerifyHintUiPreviewSaved = "✓ 已加入可用配置列表",
+        cloudFetchHintMissingAuth = "请先填写有效的接口地址与 API 密钥后再拉取模型",
+        cloudFetchHintSuccess = "✓ 已成功拉取 %d 个可用对话模型",
+        cloudFetchHintEmpty = "接口连通，但未列出模型清单，请手动输入模型标识",
+        cloudVerifyErrorAuth = "✕ 鉴权失败：API 密钥无效或无访问权限，请检查密钥",
+        cloudVerifyErrorInsufficientBalance = "✕ 验证未通过：该账户当前可用余额为 0，请充值后再试",
+        cloudVerifyErrorModelNotFound = "✕ 模型 [%s] 当前账号不可用或已停用，请改选 latest 或新一代模型",
+        cloudVerifyErrorNetwork = "✕ 网络不可达：请检查接口地址或当前网络连接",
+        cloudVerifyErrorGeneric = "✕ 服务请求被拒绝，请检查代理地址与模型兼容性",
+        cloudVerifySuccessSaved = "✓ 验证通过 (%dms)，已安全保存至本机",
+        itemAiModel = "当前对话推理模型",
+        itemAiModelSub = "连接电脑时支持动态刷新检测本机可用模型",
+        aiBtnRefreshModels = "↻ 刷新检测",
+        aiBtnRefreshingModels = "扫描中…",
+        aiLocalStatusScanning = "⏳ 正在检测本机 Ollama 可用模型…",
+        aiLocalStatusConnected = "🟢 本机 Ollama 已就绪 · 共 %d 个对话模型",
+        aiLocalStatusEmpty = "🟠 已连接 Ollama，暂未安装对话模型",
+        aiLocalStatusDisconnectedEmulator = "⚪ 未连接本机 Ollama（请确认电脑已启动 Ollama 并允许本地网络权限）",
+        aiLocalStatusDisconnectedUsb = "⚪ 未检测到 USB 隧道（请启动电脑 Ollama 并运行 USB 连接脚本）",
+        aiLocalEmptyDropdownHint = "未检测到可用模型",
+        aiCustomModelPlaceholder = "输入或选择模型标识（如 deepseek-chat）",
+        aiConnectionStatusIdle = "⚪ 尚未执行连接检测",
+        aiConnectionStatusUiPreview = "✦ UI 预览就绪（下一步接入实时探测）",
+        aiBtnTestConnection = "⚡ 测试连接",
+        aiOfflineStrategyLabel = "断网离线兜底策略",
+        aiOfflineStrategySub = "当本地算力或云端网络不可达时的降级方式",
+        aiOfflineStrategyOptions = listOf("启发式保底 (~分)", "保持待处理队列")
     ),
-    insightDonutSummaryRight = listOf(
-        "低优杂音占 %s",
-        "%1\$s占 %2\$s",
-        "%1\$s占 %2\$s"
+    prefsAndData = PrefsAndDataStrings(
+        sectionFiltering = "降噪过滤策略",
+        summaryFilteringLeft = "低优通知静默收纳规则",
+        summaryFilteringOff = "不自动折叠",
+        itemAutoFold = "自动折叠低优杂音",
+        itemAutoFoldSub = "将评分低于阈值的闲聊与促销静默收进底部收纳舱",
+        itemThreshold = "免打扰过滤阈值",
+        itemThresholdSub = "设定归入底部收纳舱的紧急度分数线",
+        thresholdOptions = listOf("宽松 (20分)", "标准 (40分)", "严格 (60分)"),
+        sectionAppearance = "外观与无障碍",
+        summaryAppearanceLeft = "语言、主题与阅读字号",
+        summaryThemeDark = "深色",
+        summaryThemeLight = "浅色",
+        itemLanguage = "界面语言",
+        itemLanguageSub = "切换应用界面与 AI 摘要输出语言",
+        itemDarkMode = "深色模式",
+        itemDarkModeSub = "开启柔和低对比防眩光深色界面",
+        itemFontScale = "字号与字重缩放",
+        itemFontScaleSub = "全局放大字号并增加字重，减轻视觉疲劳",
+        fontScaleOptions = listOf("标准 (1.0x)", "大号加粗 (1.2x)", "特大关怀 (1.35x)"),
+        fontScaleShortLabels = listOf("1.0x", "1.2x", "1.35x"),
+        itemHaptic = "全局触觉反馈",
+        itemHapticSub = "滑动刻度或触发操作时的清脆微震动",
+        sectionData = "实验数据与存储",
+        summaryDataLeft = "导出实验行为日志与数据库维护",
+        summaryDataRight = "数据维护",
+        summaryDataRightDebug = "全通道调试",
+        itemDebugAllChannels = "显示全部连接通道（调试模式）",
+        itemDebugAllChannelsSub = "解除虚拟机与真机环境裁剪，展示直连 / USB / 局域网 / 云端全部通道",
+        itemExportCsv = "导出实验行为日志",
+        itemExportCsvSub = "将脱敏后的紧急度评分与交互时延导出为 CSV 文件",
+        toastExportPending = "日志导出功能将在统计模块完成后接入",
+        itemClearDb = "清空本地消息数据库",
+        itemClearDbSub = "物理抹除所有已拦截的历史通知记录（不可逆）",
+        dialogClearTitle = "确认清空本地数据库？",
+        dialogClearMessage = "此操作将物理删除 messages 表中已收集的所有历史通知与 AI 评分记录，且无法恢复。\n\n在 User Study 实验进行期间请勿轻易执行。",
+        dialogConfirm = "确认清空",
+        dialogCancel = "取消",
+        toastDbCleared = "✅ 本地消息数据库已彻底清空"
     ),
-    insightCenterTitleCount = "已评估通知",
-    insightCenterTitleTime = "实测处理耗时",
-    insightUnitCount = "条",
-    insightUnitMin = "min",
-    sliceHighUrgency = "高优核心",
-    sliceMedUrgency = "普通日常",
-    sliceLowUrgency = "低优杂音",
-    slicePlatformWeChat = "聊天通讯",
-    slicePlatformMail = "办公学业",
-    slicePlatformSocial = "社交资讯",
-    slicePlatformSystem = "生活与系统",
-    sliceTimeWeChat = "聊天通讯",
-    sliceTimeMail = "办公学业",
-    sliceTimeOther = "其他平台",
-
-    insightSectionDailyTrend = "每日耗时趋势 (近 7 天)",
-    insightBarSummaryLeft = "近7天实测耗时 %s",
-    insightBarSummaryRight = "日均 %1\$s · 今日 %2\$s",
-    insightBarAvgPrefix = "日均",
-    insightTodayShort = "今日",
-    insightEmptyHint = "暂无统计记录，接收并在看板浏览通知后实时生成",
-    weekDaysShort = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日"),
-
-    // --- 8. 首页智能防焦虑看板 ---
-    inboxStatusAiActive = "● AI 降噪守护中",
-    inboxStatusBaseline = "● Baseline 时间序模式",
-    inboxStatusThresholdPrefix = "阈值",
-    inboxBtnSimulate = "+ 模拟来信",
-
-    inboxCategoryTabs = listOf("全部", "聊天", "办公", "社交", "服务"),
-    inboxGestureHint = "单击展开 · 双击已读 · 左划归档",
-
-    badgeAnalyzingShort = "✦ ...",
-    badgeUnitScore = "分",
-    inboxSectionFocus = "焦点待办 (FOCUS)",
-    inboxSectionAllChrono = "全部会话 (BASELINE)",
-    inboxReplyPlaceholder = "直接后台回复...",
-    inboxBtnSend = "发送",
-    inboxReplySentToast = "✓ 已通过后台静默回复并归档",
-    inboxBtnArchive = "归档",
-    inboxBtnMarkDone = "✓ 归档",
-    inboxBtnPromote = "↑ 移出杂音舱",
-    inboxBtnCopyCode = "📋 复制",
-    inboxToastCodeCopied = "✓ 已复制 %s（已标为已读）",
-    inboxBtnOpenSourceApp = "↗ 打开验证应用",
-    inboxToastAppUnavailable = "当前环境未安装目标应用，已自动标为已读",
-    badgeInstantExpired = "已过期",
-    inboxExpiredAuthTitle = "⏳ 已过期的登录验证",
-    inboxExpiredAuthBtnClear = "🧹 清空过期验证",
-
-    feedbackPromptLabel = "AI 评分：",
-    feedbackBtnAccurate = "✓ 准",
-    feedbackBtnInaccurate = "不准？",
-    feedbackStatusAccurate = "✓ 已确认准确",
-    feedbackStatusCorrectedPrefix = "✓ 已改判：",
-    feedbackSliderHintPrefix = "滑动校准：",
-    feedbackHoldWhileOpenHint = "（合上卡片后移位）",
-    feedbackBtnReset = "↺ 恢复原判",
-    feedbackTierLabels = listOf("杂音", "低", "中", "高", "即时"),
-
-    inboxPendingSingular = "%d 条消息待处理",
-    inboxPendingPlural = "%d 条消息待处理",
-    inboxVaultTitle = "📦 低优与广告收纳舱",
-    inboxVaultFoldedPrefix = "已折叠",
-    inboxVaultFoldedSuffix = "个",
-    inboxVaultPeekPrefix = "包含：",
-    inboxVaultBtnClearAll = "🧹 一键清空杂音",
-    inboxEmptyTitle = "🎉 收件箱已清零 (Inbox Zero)",
-    inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧",
-
-    inboxBtnOpenArchiveVault = "🕘 归档",
-    itemArchiveVault = "历史归档消息库",
-    itemArchiveVaultSub = "已收纳 %d 项会话 · 支持检索与恢复回看板",
-    itemArchiveVaultSubEmpty = "暂无已归档会话 · 左划归档或清空杂音后收录于此",
-    btnOpenArchiveVaultShort = "查看 ▸",
-    archiveVaultTitle = "历史归档库",
-    archiveVaultSubtitle = "共收纳 %1\$d 个会话（%2\$d 条消息）",
-    archiveVaultSubtitleEmpty = "安全留存每一条已处理通知，随时检索找回",
-    archiveSortByArchived = "按归档时间",
-    archiveSortByReceived = "按接收时间",
-    archiveSearchPlaceholder = "搜索归档记录…",
-    archiveTimeMetaTemplate = "归档 %1\$s · 接收 %2\$s",
-    archiveTimeReceivedOnlyTemplate = "接收于 %s",
-    archiveTimeJustNow = "刚刚",
-    archiveTimeTodayPrefix = "今天",
-    archiveTimeYesterdayPrefix = "昨天",
-    archiveBtnRestore = "↩ 恢复至看板",
-    archiveBtnRestoreShort = "↩ 恢复",
-    archiveToastRestored = "✓ 已将「%s」恢复至首页看板",
-    archiveEmptyTitle = "历史归档库暂无记录",
-    archiveEmptySubtitle = "在看板左划归档或点击一键清空杂音后，消息将安全收纳于此，可随时找回",
-    archiveNoMatchTitle = "未找到匹配的归档记录",
-    archiveNoMatchSubtitle = "请尝试更换关键词或切换上方的分类筛选胶囊"
+    analytics = AnalyticsStrings(
+        insightSectionBaseMetrics = "核心减负指标 (BASE METRICS)",
+        insightFoldRateTitle = "杂音折叠率",
+        insightFoldRateSub = "已静默收纳 %d 条低优通知",
+        insightTimeSavedTitle = "节省专注时长",
+        insightTimeSavedSub = "避免约 %d 次注意力打断",
+        insightSectionComposition = "多维消息构成洞察",
+        insightTabOptions = listOf("按紧急度", "按来源平台", "按耗时分布"),
+        insightDonutSummaryLeft = listOf(
+            "按紧急度统计 (共 %d 条)",
+            "按来源平台统计 (共 %d 类)",
+            "按实测耗时统计 (共 %s)"
+        ),
+        insightDonutSummaryRight = listOf(
+            "低优杂音占 %s",
+            "%1\$s占 %2\$s",
+            "%1\$s占 %2\$s"
+        ),
+        insightCenterTitleCount = "已评估通知",
+        insightCenterTitleTime = "实测处理耗时",
+        insightUnitCount = "条",
+        insightUnitMin = "min",
+        sliceHighUrgency = "高优核心",
+        sliceMedUrgency = "普通日常",
+        sliceLowUrgency = "低优杂音",
+        slicePlatformWeChat = "聊天通讯",
+        slicePlatformMail = "办公学业",
+        slicePlatformSocial = "社交资讯",
+        slicePlatformSystem = "生活与系统",
+        sliceTimeWeChat = "聊天通讯",
+        sliceTimeMail = "办公学业",
+        sliceTimeOther = "其他平台",
+        insightSectionDailyTrend = "每日耗时趋势 (近 7 天)",
+        insightBarSummaryLeft = "近7天实测耗时 %s",
+        insightBarSummaryRight = "日均 %1\$s · 今日 %2\$s",
+        insightBarAvgPrefix = "日均",
+        insightTodayShort = "今日",
+        insightEmptyHint = "暂无统计记录，接收并在看板浏览通知后实时生成",
+        weekDaysShort = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    ),
+    inbox = InboxStrings(
+        inboxStatusAiActive = "● AI 降噪守护中",
+        inboxStatusBaseline = "● Baseline 时间序模式",
+        inboxStatusThresholdPrefix = "阈值",
+        inboxBtnSimulate = "+ 模拟来信",
+        inboxCategoryTabs = listOf("全部", "聊天", "办公", "社交", "服务"),
+        inboxGestureHint = "单击展开 · 双击已读 · 左划归档",
+        badgeAnalyzingShort = "✦ ...",
+        badgeUnitScore = "分",
+        inboxSectionFocus = "焦点待办 (FOCUS)",
+        inboxSectionAllChrono = "全部会话 (BASELINE)",
+        inboxReplyPlaceholder = "直接后台回复...",
+        inboxBtnSend = "发送",
+        inboxReplySentToast = "✓ 已通过后台静默回复并归档",
+        inboxBtnArchive = "归档",
+        inboxBtnMarkDone = "✓ 归档",
+        inboxBtnPromote = "↑ 移出杂音舱",
+        inboxBtnCopyCode = "📋 复制",
+        inboxToastCodeCopied = "✓ 已复制 %s（已标为已读）",
+        inboxBtnOpenSourceApp = "↗ 打开验证应用",
+        inboxToastAppUnavailable = "当前环境未安装目标应用，已自动标为已读",
+        badgeInstantExpired = "已过期",
+        inboxExpiredAuthTitle = "⏳ 已过期的登录验证",
+        inboxExpiredAuthBtnClear = "🧹 清空过期验证",
+        feedbackPromptLabel = "AI 评分：",
+        feedbackBtnAccurate = "✓ 准",
+        feedbackBtnInaccurate = "不准？",
+        feedbackStatusAccurate = "✓ 已确认准确",
+        feedbackStatusCorrectedPrefix = "✓ 已改判：",
+        feedbackSliderHintPrefix = "滑动校准：",
+        feedbackHoldWhileOpenHint = "（合上卡片后移位）",
+        feedbackBtnReset = "↺ 恢复原判",
+        feedbackTierLabels = listOf("杂音", "低", "中", "高", "即时"),
+        inboxPendingSingular = "%d 条消息待处理",
+        inboxPendingPlural = "%d 条消息待处理",
+        inboxVaultTitle = "📦 低优与广告收纳舱",
+        inboxVaultFoldedPrefix = "已折叠",
+        inboxVaultFoldedSuffix = "个",
+        inboxVaultPeekPrefix = "包含：",
+        inboxVaultBtnClearAll = "🧹 一键清空杂音",
+        inboxEmptyTitle = "🎉 收件箱已清零 (Inbox Zero)",
+        inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧"
+    ),
+    archive = ArchiveStrings(
+        inboxTopPillAiPrefix = "AI 降噪 ",
+        inboxTopPillArchiveTemplate = "归档记录：%d项",
+        inboxBtnOpenArchiveVault = "归档",
+        itemArchiveVault = "历史归档消息库",
+        itemArchiveVaultSub = "已收纳 %d 项会话 · 支持检索与恢复回看板",
+        itemArchiveVaultSubEmpty = "暂无已归档会话 · 左划归档或清空杂音后收录于此",
+        btnOpenArchiveVaultShort = "查看 ▸",
+        archiveVaultTitle = "历史归档库",
+        archiveVaultSubtitle = "共收纳 %1\$d 个会话（%2\$d 条消息）",
+        archiveVaultSubtitleEmpty = "安全留存每一条已处理通知，随时检索找回",
+        archiveSortByArchived = "按归档时间",
+        archiveSortByReceived = "按接收时间",
+        archiveSearchPlaceholder = "搜索归档记录…",
+        archiveTimeMetaTemplate = "归档 %1\$s · 接收 %2\$s",
+        archiveTimeReceivedOnlyTemplate = "接收于 %s",
+        archiveTimeJustNow = "刚刚",
+        archiveTimeTodayPrefix = "今天",
+        archiveTimeYesterdayPrefix = "昨天",
+        archiveBtnRestore = "↩ 恢复至看板",
+        archiveBtnRestoreShort = "↩ 恢复",
+        archiveToastRestored = "✓ 已将「%s」恢复至首页看板",
+        archiveEmptyTitle = "历史归档库暂无记录",
+        archiveEmptySubtitle = "在看板左划归档或点击一键清空杂音后，消息将安全收纳于此，可随时找回",
+        archiveNoMatchTitle = "未找到匹配的归档记录",
+        archiveNoMatchSubtitle = "请尝试更换关键词或切换上方的分类筛选胶囊"
+    ),
+    rules = RuleStrings(
+        itemPriorityRules = "黑白名单规则",
+        itemPriorityRulesSub = "已启用 %d 条自定义高亮或静默规则",
+        itemPriorityRulesSubEmpty = "管理常驻高优联系人、群组与静默关键词",
+        btnManageRulesShort = "管理 ▸",
+        sourceRuleLabelContact = "该联系人：",
+        sourceRuleLabelGroup = "该群组：",
+        sourceRuleLabelChannel = "该来源：",
+        sourceRuleBtnWhitelist = "★ 白名单",
+        sourceRuleBtnBlacklist = "🔕 静默",
+        sourceRuleToastWhitelisted = "★ 已将「%s」加入高优白名单",
+        sourceRuleToastBlacklisted = "🔕 已将「%s」设为静默黑名单",
+        sourceRuleToastRemoved = "已取消「%s」的常驻规则",
+        ruleManageTitle = "降噪规则与门槛",
+        ruleBtnAddToggle = "+ 添加",
+        ruleBtnCloseAdd = "收起",
+        ruleActionTabs = listOf("★ 高优白名单", "🔕 静默黑名单"),
+        ruleTargetTabs = listOf("联系人/群组", "关键词", "应用"),
+        ruleTargetShortBadges = listOf("会话", "词条", "应用"),
+        ruleInputPlaceholderContact = "输入联系人昵称或完整群聊名…",
+        ruleInputPlaceholderKeyword = "输入标题或正文包含的词条…",
+        ruleInputPlaceholderApp = "点选上方常用软件，或输入包名…",
+        ruleBtnSave = "保存",
+        ruleBtnDeleteShort = "删除",
+        ruleEmptyWhitelistTitle = "暂无高优白名单规则",
+        ruleEmptyWhitelistSub = "可在看板展开卡片点「★ 白名单」，或点击右上角添加",
+        ruleEmptyBlacklistTitle = "暂无静默黑名单规则",
+        ruleEmptyBlacklistSub = "可在看板展开卡片点「🔕 静默」，或添加促销屏蔽词",
+        ruleToastSaved = "✓ 规则已保存",
+        ruleToastDeleted = "已删除「%s」"
+    )
 )
 
 // ============================================================================
 // 🇬🇧 英文词典实例 (EnStrings)
 // ============================================================================
 val EnStrings = AppStrings(
-    navInbox = "Inbox",
-    navInsights = "Insights",
-    navSettings = "Settings",
-    placeholderSwipeHint = "👈 Swipe left/right or tap the floating pill bar below 👉",
-
-    settingsPageTitle = "Settings",
-    settingsPageSubtitle = "System shield, AI endpoints & calm preferences",
-    sectionService = "Service & Access",
-    summaryServiceLeft = "Live notification listener & local storage",
-    itemNotificationService = "Notification Listener",
-    itemNotificationServiceSub = "Intercept notifications into local secure database",
-    statusRunning = "● Active",
-    statusUnauthorized = "● Unauthorized",
-    btnGrantPermission = "Grant ▸",
-    btnSystemSettings = "System ▸",
-
-    sectionAiEngine = "AI Engine & Models",
-    summaryAiLeftOn = "Smart Triage Engine Active",
-    summaryAiLeftOff = "AI Disabled (Chronological)",
-    summaryAiRightBaseline = "Baseline Mode",
-    itemAiEngine = "Hybrid AI Urgency Engine",
-    itemAiEngineSubOn = "Enable LLM scoring, calm summaries & quick replies",
-    itemAiEngineSubOff = "AI disabled, sorted chronologically",
-    aiEndpointModeLabel = "Compute Source",
-    aiEndpointModeTabs = listOf("USB Tunnel", "LAN Host", "Cloud API"),
-    aiModeSummaryPrefix = listOf("Local", "LAN", "Cloud"),
-    aiChannelTabEmulator = "Emulator Direct",
-    aiChannelTabEmulatorShort = "Emulator",
-    aiChannelTabUsb = "USB Tunnel",
-    aiChannelTabUsbShort = "USB",
-    aiChannelTabLan = "LAN Host",
-    aiChannelTabCloud = "Cloud API",
-    aiWheelActiveBadge = "● Active",
-    aiChannelSubEmulator = "Host Direct",
-    aiChannelSubUsb = "Wired ADB",
-    aiChannelSubLan = "Wi-Fi LAN",
-    aiChannelSubCloud = "Cloud LLM",
-    aiLocalTunnelLabel = "Local Ollama Tunnel URL",
-    aiLocalTunnelBadge = "ADB Reverse",
-    aiLocalEmulatorBadge = "Emulator Direct",
-    aiLanUrlLabel = "LAN Server Base URL",
-    aiLanUrlPlaceholder = "http://192.168.1.100:11434/v1",
-    aiLanHostSelectLabel = "Discovered LAN Hosts",
-    aiLanBtnScan = "↻ Scan LAN",
-    aiLanBtnManualIp = "Manual IP",
-    aiLanBtnCollapseIp = "Hide",
-    aiLanBtnConnect = "Connect",
-    aiLanManualIpLabel = "Enter PC LAN IP (port 11434 auto-filled)",
-    aiLanManualIpPlaceholder = "e.g. 192.168.31.222",
-    aiLanStatusScanning = "⏳ Scanning Wi-Fi subnet for Ollama hosts…",
-    aiLanStatusConnected = "🟢 Connected %1\$s (%2\$dms) · %3\$d models",
-    aiLanStatusConnectedNoLatency = "🟢 Connected %1\$s · %2\$d models",
-    aiLanStatusEmpty = "🟠 Connected %s, no chat models found",
-    aiLanStatusNotFound = "⚪ No host found on subnet (enter PC IP below)",
-    aiLanStatusConnectFailed = "🔴 Connection failed (check IP, Ollama network toggle & firewall)",
-    aiCloudProviderLabel = "Cloud Provider",
-    aiCloudProviders = listOf(
-        "Google Gemini (AI Studio)",
-        "DeepSeek",
-        "Alibaba Qwen",
-        "SiliconFlow",
-        "OpenAI",
-        "Custom Compatible"
+    settingsBase = SettingsBaseStrings(
+        navInbox = "Inbox",
+        navInsights = "Insights",
+        navSettings = "Settings",
+        placeholderSwipeHint = "👈 Swipe left/right or tap the floating pill bar below 👉",
+        settingsPageTitle = "Settings",
+        settingsPageSubtitle = "System shield, AI endpoints & calm preferences",
+        sectionService = "Service & Access",
+        summaryServiceLeft = "Live notification listener & local storage",
+        itemNotificationService = "Notification Listener",
+        itemNotificationServiceSub = "Intercept notifications into local secure database",
+        statusRunning = "● Active",
+        statusUnauthorized = "● Unauthorized",
+        btnGrantPermission = "Grant ▸",
+        btnSystemSettings = "System ▸"
     ),
-    aiCloudUrlLabel = "Base URL",
-    aiCloudApiKeyLabel = "API Key",
-    aiCloudApiKeyPlaceholder = "%s (stored locally on device)",
-    aiCloudActiveProfileLabel = "Active Cloud Profile",
-    aiCloudBtnOpenConsole = "⚙ Manage",
-    aiCloudEmptyHint = "No verified Cloud API profiles added yet",
-    aiCloudBtnAddFirst = "+ Add Cloud API Profile",
-    aiHealthStatusOnline = "Online · %dms",
-    aiHealthStatusOnlineNoLatency = "Service Online",
-    aiHealthStatusChecking = "Checking endpoint health…",
-    aiHealthStatusRateLimited = "Online · Busy or rate-limited",
-    aiHealthStatusInsufficientBalance = "Insufficient account balance",
-    aiHealthStatusModelUnavailable = "Selected model unavailable or deprecated",
-    aiHealthStatusOffline = "Invalid key or unreachable",
-    aiHealthStatusIdle = "Health check pending",
-    aiBtnCheckHealth = "↻ Ping",
-    cloudConsoleTitle = "Cloud API Console",
-    cloudConsoleSubtitle = "Keys stay on device; verified profiles appear in selector",
-    cloudSectionSavedList = "VERIFIED CLOUD PROFILES",
-    cloudBadgeInUse = "Active",
-    cloudTierBadgePaid = "Paid",
-    cloudTierBadgeFree = "Free Paced",
-    cloudBtnAddAnother = "+ Add New Cloud API Service",
-    cloudEditorTitleAdd = "Add Cloud API Service",
-    cloudEditorTitleEdit = "Edit Cloud API Service",
-    cloudBtnCustomProxy = "Custom Proxy",
-    cloudBtnHideProxy = "Default URL",
-    cloudBtnManualModel = "Custom ID",
-    cloudBtnPresetModel = "Model List",
-    cloudBtnFetchModels = "↻ Fetch",
-    cloudBtnFetchingModels = "Fetching…",
-    cloudBtnVerifyAndSave = "⚡ Verify & Save Profile",
-    cloudBtnVerifying = "⏳ Verifying Endpoint…",
-    cloudBtnCancelEdit = "Cancel",
-    cloudVerifyHintMissingFields = "Please complete Base URL, API key and model name",
-    cloudVerifyHintUiPreviewSaved = "✓ Added to verified profiles",
-    cloudFetchHintMissingAuth = "Please enter a valid Base URL and API key first",
-    cloudFetchHintSuccess = "✓ Fetched %d available chat models",
-    cloudFetchHintEmpty = "Connected, no model list returned; enter model ID manually",
-    cloudVerifyErrorAuth = "✕ Auth failed: Invalid or unauthorized API key",
-    cloudVerifyErrorInsufficientBalance = "✕ Account balance is zero; please top up credits",
-    cloudVerifyErrorModelNotFound = "✕ Model [%s] not found; check ID or fetch models",
-    cloudVerifyErrorNetwork = "✕ Unreachable: Check Base URL or network connection",
-    cloudVerifyErrorGeneric = "✕ Request rejected; verify proxy URL & model compatibility",
-    cloudVerifySuccessSaved = "✓ Verified (%dms) & saved on device",
-    itemAiModel = "Active Chat Model",
-    itemAiModelSub = "Scan available Ollama models dynamically when connected",
-    aiBtnRefreshModels = "↻ Scan Models",
-    aiBtnRefreshingModels = "Scanning…",
-    aiLocalStatusScanning = "⏳ Scanning local Ollama models…",
-    aiLocalStatusConnected = "🟢 Local Ollama ready · %d chat models",
-    aiLocalStatusEmpty = "🟠 Connected to Ollama, no chat models found",
-    aiLocalStatusDisconnectedEmulator = "⚪ Host Ollama unreachable (ensure PC Ollama is running & allow local network)",
-    aiLocalStatusDisconnectedUsb = "⚪ USB tunnel offline (start PC Ollama & run USB tunnel script)",
-    aiLocalEmptyDropdownHint = "No models detected",
-    aiCustomModelPlaceholder = "Enter or pick model ID (e.g. deepseek-chat)",
-    aiConnectionStatusIdle = "⚪ Not tested yet",
-    aiConnectionStatusUiPreview = "✦ UI Preview Ready (live ping in next step)",
-    aiBtnTestConnection = "⚡ Test Link",
-    aiOfflineStrategyLabel = "Offline Fallback Strategy",
-    aiOfflineStrategySub = "Behavior when AI endpoint is unreachable",
-    aiOfflineStrategyOptions = listOf("Heuristic (~pts)", "Keep Pending"),
-
-    sectionFiltering = "Noise Filtering Rules",
-    summaryFilteringLeft = "Low-Priority Auto-Folding",
-    summaryFilteringOff = "Folding Off",
-    itemAutoFold = "Auto-Fold Low Priority Noise",
-    itemAutoFoldSub = "Silently tuck notifications below cutoff into bottom vault",
-    itemThreshold = "Noise Filter Cutoff",
-    itemThresholdSub = "Score threshold for folding low-priority items",
-    thresholdOptions = listOf("Lenient (20)", "Standard (40)", "Strict (60)"),
-
-    sectionAppearance = "Appearance & Accessibility",
-    summaryAppearanceLeft = "Language, Theme & Text Scale",
-    summaryThemeDark = "Dark",
-    summaryThemeLight = "Light",
-    itemLanguage = "App Language",
-    itemLanguageSub = "Switch UI & AI summary language (ZH / EN / SV)",
-    itemDarkMode = "Dark Mode",
-    itemDarkModeSub = "Enable low-glare dark interface",
-    itemFontScale = "Text Scale & Weight",
-    itemFontScaleSub = "Enlarge font size and weight to reduce eye strain",
-    fontScaleOptions = listOf("Standard (1.0x)", "Large Bold (1.2x)", "Extra Large (1.35x)"),
-    fontScaleShortLabels = listOf("1.0x", "1.2x", "1.35x"),
-    itemHaptic = "Global Haptic Feedback",
-    itemHapticSub = "Crisp tactile vibration on sliders and actions",
-
-    sectionData = "Study Data & Storage",
-    summaryDataLeft = "CSV Export & Database Maintenance",
-    summaryDataRight = "Data Tools",
-    summaryDataRightDebug = "Debug All",
-    itemDebugAllChannels = "Show All Endpoint Channels (Debug)",
-    itemDebugAllChannelsSub = "Bypass device filtering to expose Emulator, USB, LAN & Cloud modes",
-    itemExportCsv = "Export Interaction Logs (CSV)",
-    itemExportCsvSub = "Export anonymized urgency scores and latency logs",
-    toastExportPending = "CSV export will be connected with the Insights module",
-    itemClearDb = "Clear Local Message Database",
-    itemClearDbSub = "Permanently wipe all intercepted notification records",
-
-    dialogClearTitle = "Clear Local Database?",
-    dialogClearMessage = "This will permanently delete all intercepted notifications and AI scores in the 'messages' table. This action cannot be undone.\n\nPlease do not clear during an active User Study.",
-    dialogConfirm = "Clear All",
-    dialogCancel = "Cancel",
-    toastDbCleared = "✅ Local message database cleared",
-
-    insightSectionBaseMetrics = "BASE METRICS",
-    insightFoldRateTitle = "Noise Folded",
-    insightFoldRateSub = "%d low-priority msgs silenced",
-    insightTimeSavedTitle = "Focus Saved",
-    insightTimeSavedSub = "%d context switches avoided",
-
-    insightSectionComposition = "MESSAGE COMPOSITION",
-    insightTabOptions = listOf("By Urgency", "By Platform", "By Time"),
-    insightDonutSummaryLeft = listOf(
-        "By Urgency (%d msgs)",
-        "By Platform (%d types)",
-        "By Measured Time (%s)"
+    aiAndCloud = AiAndCloudStrings(
+        sectionAiEngine = "AI Engine & Models",
+        summaryAiLeftOn = "Smart Triage Engine Active",
+        summaryAiLeftOff = "AI Disabled (Chronological)",
+        summaryAiRightBaseline = "Baseline Mode",
+        itemAiEngine = "Hybrid AI Urgency Engine",
+        itemAiEngineSubOn = "Enable LLM scoring, calm summaries & quick replies",
+        itemAiEngineSubOff = "AI disabled, sorted chronologically",
+        aiEndpointModeLabel = "Compute Source",
+        aiEndpointModeTabs = listOf("USB Tunnel", "LAN Host", "Cloud API"),
+        aiModeSummaryPrefix = listOf("Local", "LAN", "Cloud"),
+        aiChannelTabEmulator = "Emulator Direct",
+        aiChannelTabEmulatorShort = "Emulator",
+        aiChannelTabUsb = "USB Tunnel",
+        aiChannelTabUsbShort = "USB",
+        aiChannelTabLan = "LAN Host",
+        aiChannelTabCloud = "Cloud API",
+        aiWheelActiveBadge = "● Active",
+        aiChannelSubEmulator = "Host Direct",
+        aiChannelSubUsb = "Wired ADB",
+        aiChannelSubLan = "Wi-Fi LAN",
+        aiChannelSubCloud = "Cloud LLM",
+        aiLocalTunnelLabel = "Local Ollama Tunnel URL",
+        aiLocalTunnelBadge = "ADB Reverse",
+        aiLocalEmulatorBadge = "Emulator Direct",
+        aiLanUrlLabel = "LAN Server Base URL",
+        aiLanUrlPlaceholder = "http://192.168.1.100:11434/v1",
+        aiLanHostSelectLabel = "Discovered LAN Hosts",
+        aiLanBtnScan = "↻ Scan LAN",
+        aiLanBtnManualIp = "Manual IP",
+        aiLanBtnCollapseIp = "Hide",
+        aiLanBtnConnect = "Connect",
+        aiLanManualIpLabel = "Enter PC LAN IP (port 11434 auto-filled)",
+        aiLanManualIpPlaceholder = "e.g. 192.168.31.222",
+        aiLanStatusScanning = "⏳ Scanning Wi-Fi subnet for Ollama hosts…",
+        aiLanStatusConnected = "🟢 Connected %1\$s (%2\$dms) · %3\$d models",
+        aiLanStatusConnectedNoLatency = "🟢 Connected %1\$s · %2\$d models",
+        aiLanStatusEmpty = "🟠 Connected %s, no chat models found",
+        aiLanStatusNotFound = "⚪ No host found on subnet (enter PC IP below)",
+        aiLanStatusConnectFailed = "🔴 Connection failed (check IP, Ollama network toggle & firewall)",
+        aiCloudProviderLabel = "Cloud Provider",
+        aiCloudProviders = listOf(
+            "Google Gemini (AI Studio)",
+            "DeepSeek",
+            "Alibaba Qwen",
+            "SiliconFlow",
+            "OpenAI",
+            "Custom Compatible"
+        ),
+        aiCloudUrlLabel = "Base URL",
+        aiCloudApiKeyLabel = "API Key",
+        aiCloudApiKeyPlaceholder = "%s (stored locally on device)",
+        aiCloudActiveProfileLabel = "Active Cloud Profile",
+        aiCloudBtnOpenConsole = "⚙ Manage",
+        aiCloudEmptyHint = "No verified Cloud API profiles added yet",
+        aiCloudBtnAddFirst = "+ Add Cloud API Profile",
+        aiHealthStatusOnline = "Online · %dms",
+        aiHealthStatusOnlineNoLatency = "Service Online",
+        aiHealthStatusChecking = "Checking endpoint health…",
+        aiHealthStatusRateLimited = "Online · Busy or rate-limited",
+        aiHealthStatusInsufficientBalance = "Insufficient account balance",
+        aiHealthStatusModelUnavailable = "Selected model unavailable or deprecated",
+        aiHealthStatusOffline = "Invalid key or unreachable",
+        aiHealthStatusIdle = "Health check pending",
+        aiBtnCheckHealth = "↻ Ping",
+        cloudConsoleTitle = "Cloud API Console",
+        cloudConsoleSubtitle = "Keys stay on device; verified profiles appear in selector",
+        cloudSectionSavedList = "VERIFIED CLOUD PROFILES",
+        cloudBadgeInUse = "Active",
+        cloudTierBadgePaid = "Paid",
+        cloudTierBadgeFree = "Free Paced",
+        cloudBtnAddAnother = "+ Add New Cloud API Service",
+        cloudEditorTitleAdd = "Add Cloud API Service",
+        cloudEditorTitleEdit = "Edit Cloud API Service",
+        cloudBtnCustomProxy = "Custom Proxy",
+        cloudBtnHideProxy = "Default URL",
+        cloudBtnManualModel = "Custom ID",
+        cloudBtnPresetModel = "Model List",
+        cloudBtnFetchModels = "↻ Fetch",
+        cloudBtnFetchingModels = "Fetching…",
+        cloudBtnVerifyAndSave = "⚡ Verify & Save Profile",
+        cloudBtnVerifying = "⏳ Verifying Endpoint…",
+        cloudBtnCancelEdit = "Cancel",
+        cloudVerifyHintMissingFields = "Please complete Base URL, API key and model name",
+        cloudVerifyHintUiPreviewSaved = "✓ Added to verified profiles",
+        cloudFetchHintMissingAuth = "Please enter a valid Base URL and API key first",
+        cloudFetchHintSuccess = "✓ Fetched %d available chat models",
+        cloudFetchHintEmpty = "Connected, no model list returned; enter model ID manually",
+        cloudVerifyErrorAuth = "✕ Auth failed: Invalid or unauthorized API key",
+        cloudVerifyErrorInsufficientBalance = "✕ Account balance is zero; please top up credits",
+        cloudVerifyErrorModelNotFound = "✕ Model [%s] not found; check ID or fetch models",
+        cloudVerifyErrorNetwork = "✕ Unreachable: Check Base URL or network connection",
+        cloudVerifyErrorGeneric = "✕ Request rejected; verify proxy URL & model compatibility",
+        cloudVerifySuccessSaved = "✓ Verified (%dms) & saved on device",
+        itemAiModel = "Active Chat Model",
+        itemAiModelSub = "Scan available Ollama models dynamically when connected",
+        aiBtnRefreshModels = "↻ Scan Models",
+        aiBtnRefreshingModels = "Scanning…",
+        aiLocalStatusScanning = "⏳ Scanning local Ollama models…",
+        aiLocalStatusConnected = "🟢 Local Ollama ready · %d chat models",
+        aiLocalStatusEmpty = "🟠 Connected to Ollama, no chat models found",
+        aiLocalStatusDisconnectedEmulator = "⚪ Host Ollama unreachable (ensure PC Ollama is running & allow local network)",
+        aiLocalStatusDisconnectedUsb = "⚪ USB tunnel offline (start PC Ollama & run USB tunnel script)",
+        aiLocalEmptyDropdownHint = "No models detected",
+        aiCustomModelPlaceholder = "Enter or pick model ID (e.g. deepseek-chat)",
+        aiConnectionStatusIdle = "⚪ Not tested yet",
+        aiConnectionStatusUiPreview = "✦ UI Preview Ready (live ping in next step)",
+        aiBtnTestConnection = "⚡ Test Link",
+        aiOfflineStrategyLabel = "Offline Fallback Strategy",
+        aiOfflineStrategySub = "Behavior when AI endpoint is unreachable",
+        aiOfflineStrategyOptions = listOf("Heuristic (~pts)", "Keep Pending")
     ),
-    insightDonutSummaryRight = listOf(
-        "Low noise %s",
-        "%1\$s %2\$s",
-        "%1\$s %2\$s"
+    prefsAndData = PrefsAndDataStrings(
+        sectionFiltering = "Noise Filtering Rules",
+        summaryFilteringLeft = "Low-Priority Auto-Folding",
+        summaryFilteringOff = "Folding Off",
+        itemAutoFold = "Auto-Fold Low Priority Noise",
+        itemAutoFoldSub = "Silently tuck notifications below cutoff into bottom vault",
+        itemThreshold = "Noise Filter Cutoff",
+        itemThresholdSub = "Score threshold for folding low-priority items",
+        thresholdOptions = listOf("Lenient (20)", "Standard (40)", "Strict (60)"),
+        sectionAppearance = "Appearance & Accessibility",
+        summaryAppearanceLeft = "Language, Theme & Text Scale",
+        summaryThemeDark = "Dark",
+        summaryThemeLight = "Light",
+        itemLanguage = "App Language",
+        itemLanguageSub = "Switch UI & AI summary language (ZH / EN / SV)",
+        itemDarkMode = "Dark Mode",
+        itemDarkModeSub = "Enable low-glare dark interface",
+        itemFontScale = "Text Scale & Weight",
+        itemFontScaleSub = "Enlarge font size and weight to reduce eye strain",
+        fontScaleOptions = listOf("Standard (1.0x)", "Large Bold (1.2x)", "Extra Large (1.35x)"),
+        fontScaleShortLabels = listOf("1.0x", "1.2x", "1.35x"),
+        itemHaptic = "Global Haptic Feedback",
+        itemHapticSub = "Crisp tactile vibration on sliders and actions",
+        sectionData = "Study Data & Storage",
+        summaryDataLeft = "CSV Export & Database Maintenance",
+        summaryDataRight = "Data Tools",
+        summaryDataRightDebug = "Debug All",
+        itemDebugAllChannels = "Show All Endpoint Channels (Debug)",
+        itemDebugAllChannelsSub = "Bypass device filtering to expose Emulator, USB, LAN & Cloud modes",
+        itemExportCsv = "Export Interaction Logs (CSV)",
+        itemExportCsvSub = "Export anonymized urgency scores and latency logs",
+        toastExportPending = "CSV export will be connected with the Insights module",
+        itemClearDb = "Clear Local Message Database",
+        itemClearDbSub = "Permanently wipe all intercepted notification records",
+        dialogClearTitle = "Clear Local Database?",
+        dialogClearMessage = "This will permanently delete all intercepted notifications and AI scores in the 'messages' table. This action cannot be undone.\n\nPlease do not clear during an active User Study.",
+        dialogConfirm = "Clear All",
+        dialogCancel = "Cancel",
+        toastDbCleared = "✅ Local message database cleared"
     ),
-    insightCenterTitleCount = "Evaluated",
-    insightCenterTitleTime = "Measured Time",
-    insightUnitCount = "msgs",
-    insightUnitMin = "min",
-    sliceHighUrgency = "High Priority",
-    sliceMedUrgency = "Normal Daily",
-    sliceLowUrgency = "Low Noise",
-    slicePlatformWeChat = "Messaging",
-    slicePlatformMail = "Work & Study",
-    slicePlatformSocial = "Social & Media",
-    slicePlatformSystem = "Service & System",
-    sliceTimeWeChat = "Messaging",
-    sliceTimeMail = "Work & Study",
-    sliceTimeOther = "Others",
-
-    insightSectionDailyTrend = "DAILY TIME TREND (7 DAYS)",
-    insightBarSummaryLeft = "7-day measured %s",
-    insightBarSummaryRight = "Avg %1\$s · Today %2\$s",
-    insightBarAvgPrefix = "Avg",
-    insightTodayShort = "Today",
-    insightEmptyHint = "No records yet; updates live as you triage notifications",
-    weekDaysShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-
-    // --- 8. Inbox / InboxScreen ---
-    inboxStatusAiActive = "● AI Shield Active",
-    inboxStatusBaseline = "● Baseline Mode",
-    inboxStatusThresholdPrefix = "Cutoff",
-    inboxBtnSimulate = "+ Simulate",
-
-    inboxCategoryTabs = listOf("All", "Chat", "Work", "Social", "Service"),
-    inboxGestureHint = "Tap: Peek · Double-Tap: Read · Swipe Left: Archive",
-
-    badgeAnalyzingShort = "✦ ...",
-    badgeUnitScore = "pts",
-    inboxSectionFocus = "FOCUS INBOX",
-    inboxSectionAllChrono = "ALL SESSIONS (BASELINE)",
-    inboxReplyPlaceholder = "Inline reply...",
-    inboxBtnSend = "Send",
-    inboxReplySentToast = "✓ Replied silently in background & archived",
-    inboxBtnArchive = "Archive",
-    inboxBtnMarkDone = "✓ Archive",
-    inboxBtnPromote = "↑ Move to Focus",
-    inboxBtnCopyCode = "📋 Copy",
-    inboxToastCodeCopied = "✓ Copied %s (marked as read)",
-    inboxBtnOpenSourceApp = "↗ Open App",
-    inboxToastAppUnavailable = "Target app not installed; marked as read",
-    badgeInstantExpired = "Expired",
-    inboxExpiredAuthTitle = "⏳ Expired Sign-in Verifications",
-    inboxExpiredAuthBtnClear = "🧹 Clear Expired",
-
-    feedbackPromptLabel = "AI Score:",
-    feedbackBtnAccurate = "✓ Accurate",
-    feedbackBtnInaccurate = "Wrong?",
-    feedbackStatusAccurate = "✓ Marked accurate",
-    feedbackStatusCorrectedPrefix = "✓ Set to: ",
-    feedbackSliderHintPrefix = "Slide tier: ",
-    feedbackHoldWhileOpenHint = "(moves on close)",
-    feedbackBtnReset = "↺ Reset",
-    feedbackTierLabels = listOf("Noise", "Low", "Med", "High", "Instant"),
-
-    inboxPendingSingular = "%d message to be processed",
-    inboxPendingPlural = "%d messages to be processed",
-    inboxVaultTitle = "📦 Low-Priority & Ads Vault",
-    inboxVaultFoldedPrefix = "Folded",
-    inboxVaultFoldedSuffix = "",
-    inboxVaultPeekPrefix = "Includes: ",
-    inboxVaultBtnClearAll = "🧹 Clear All Noise",
-    inboxEmptyTitle = "🎉 You've reached Inbox Zero",
-    inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!",
-
-    inboxBtnOpenArchiveVault = "🕘 Archive",
-    itemArchiveVault = "Archived History Vault",
-    itemArchiveVaultSub = "%d sessions stored · Search & restore to Inbox",
-    itemArchiveVaultSubEmpty = "No archived sessions yet · Archived items appear here",
-    btnOpenArchiveVaultShort = "Open ▸",
-    archiveVaultTitle = "Archive Vault",
-    archiveVaultSubtitle = "%1\$d sessions (%2\$d messages) archived",
-    archiveVaultSubtitleEmpty = "Every archived notification stays searchable & restorable",
-    archiveSortByArchived = "Archived Time",
-    archiveSortByReceived = "Received Time",
-    archiveSearchPlaceholder = "Search archive…",
-    archiveTimeMetaTemplate = "Archived %1\$s · Received %2\$s",
-    archiveTimeReceivedOnlyTemplate = "Received %s",
-    archiveTimeJustNow = "Just now",
-    archiveTimeTodayPrefix = "Today",
-    archiveTimeYesterdayPrefix = "Yesterday",
-    archiveBtnRestore = "↩ Restore to Inbox",
-    archiveBtnRestoreShort = "↩ Restore",
-    archiveToastRestored = "✓ Restored \"%s\" to Inbox",
-    archiveEmptyTitle = "No Archived Notifications Yet",
-    archiveEmptySubtitle = "Notifications you swipe-archive or clear from the noise vault are safely kept here",
-    archiveNoMatchTitle = "No Matching Archived Items",
-    archiveNoMatchSubtitle = "Try adjusting your search keywords or category filter above"
+    analytics = AnalyticsStrings(
+        insightSectionBaseMetrics = "BASE METRICS",
+        insightFoldRateTitle = "Noise Folded",
+        insightFoldRateSub = "%d low-priority msgs silenced",
+        insightTimeSavedTitle = "Focus Saved",
+        insightTimeSavedSub = "%d context switches avoided",
+        insightSectionComposition = "MESSAGE COMPOSITION",
+        insightTabOptions = listOf("By Urgency", "By Platform", "By Time"),
+        insightDonutSummaryLeft = listOf(
+            "By Urgency (%d msgs)",
+            "By Platform (%d types)",
+            "By Measured Time (%s)"
+        ),
+        insightDonutSummaryRight = listOf(
+            "Low noise %s",
+            "%1\$s %2\$s",
+            "%1\$s %2\$s"
+        ),
+        insightCenterTitleCount = "Evaluated",
+        insightCenterTitleTime = "Measured Time",
+        insightUnitCount = "msgs",
+        insightUnitMin = "min",
+        sliceHighUrgency = "High Priority",
+        sliceMedUrgency = "Normal Daily",
+        sliceLowUrgency = "Low Noise",
+        slicePlatformWeChat = "Messaging",
+        slicePlatformMail = "Work & Study",
+        slicePlatformSocial = "Social & Media",
+        slicePlatformSystem = "Service & System",
+        sliceTimeWeChat = "Messaging",
+        sliceTimeMail = "Work & Study",
+        sliceTimeOther = "Others",
+        insightSectionDailyTrend = "DAILY TIME TREND (7 DAYS)",
+        insightBarSummaryLeft = "7-day measured %s",
+        insightBarSummaryRight = "Avg %1\$s · Today %2\$s",
+        insightBarAvgPrefix = "Avg",
+        insightTodayShort = "Today",
+        insightEmptyHint = "No records yet; updates live as you triage notifications",
+        weekDaysShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    ),
+    inbox = InboxStrings(
+        inboxStatusAiActive = "● AI Shield Active",
+        inboxStatusBaseline = "● Baseline Mode",
+        inboxStatusThresholdPrefix = "Cutoff",
+        inboxBtnSimulate = "+ Simulate",
+        inboxCategoryTabs = listOf("All", "Chat", "Work", "Social", "Service"),
+        inboxGestureHint = "Tap: Peek · Double-Tap: Read · Swipe Left: Archive",
+        badgeAnalyzingShort = "✦ ...",
+        badgeUnitScore = "pts",
+        inboxSectionFocus = "FOCUS INBOX",
+        inboxSectionAllChrono = "ALL SESSIONS (BASELINE)",
+        inboxReplyPlaceholder = "Inline reply...",
+        inboxBtnSend = "Send",
+        inboxReplySentToast = "✓ Replied silently in background & archived",
+        inboxBtnArchive = "Archive",
+        inboxBtnMarkDone = "✓ Archive",
+        inboxBtnPromote = "↑ Move to Focus",
+        inboxBtnCopyCode = "📋 Copy",
+        inboxToastCodeCopied = "✓ Copied %s (marked as read)",
+        inboxBtnOpenSourceApp = "↗ Open App",
+        inboxToastAppUnavailable = "Target app not installed; marked as read",
+        badgeInstantExpired = "Expired",
+        inboxExpiredAuthTitle = "⏳ Expired Sign-in Verifications",
+        inboxExpiredAuthBtnClear = "🧹 Clear Expired",
+        feedbackPromptLabel = "AI Score:",
+        feedbackBtnAccurate = "✓ Accurate",
+        feedbackBtnInaccurate = "Wrong?",
+        feedbackStatusAccurate = "✓ Marked accurate",
+        feedbackStatusCorrectedPrefix = "✓ Set to: ",
+        feedbackSliderHintPrefix = "Slide tier: ",
+        feedbackHoldWhileOpenHint = "(moves on close)",
+        feedbackBtnReset = "↺ Reset",
+        feedbackTierLabels = listOf("Noise", "Low", "Med", "High", "Instant"),
+        inboxPendingSingular = "%d message to be processed",
+        inboxPendingPlural = "%d messages to be processed",
+        inboxVaultTitle = "📦 Low-Priority & Ads Vault",
+        inboxVaultFoldedPrefix = "Folded",
+        inboxVaultFoldedSuffix = "",
+        inboxVaultPeekPrefix = "Includes: ",
+        inboxVaultBtnClearAll = "🧹 Clear All Noise",
+        inboxEmptyTitle = "🎉 You've reached Inbox Zero",
+        inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!"
+    ),
+    archive = ArchiveStrings(
+        inboxTopPillAiPrefix = "AI Triage ",
+        inboxTopPillArchiveTemplate = "Archived: %d",
+        inboxBtnOpenArchiveVault = "Archive",
+        itemArchiveVault = "Archived History Vault",
+        itemArchiveVaultSub = "%d sessions stored · Search & restore to Inbox",
+        itemArchiveVaultSubEmpty = "No archived sessions yet · Archived items appear here",
+        btnOpenArchiveVaultShort = "Open ▸",
+        archiveVaultTitle = "Archive Vault",
+        archiveVaultSubtitle = "%1\$d sessions (%2\$d messages) archived",
+        archiveVaultSubtitleEmpty = "Every archived notification stays searchable & restorable",
+        archiveSortByArchived = "Archived Time",
+        archiveSortByReceived = "Received Time",
+        archiveSearchPlaceholder = "Search archive…",
+        archiveTimeMetaTemplate = "Archived %1\$s · Received %2\$s",
+        archiveTimeReceivedOnlyTemplate = "Received %s",
+        archiveTimeJustNow = "Just now",
+        archiveTimeTodayPrefix = "Today",
+        archiveTimeYesterdayPrefix = "Yesterday",
+        archiveBtnRestore = "↩ Restore to Inbox",
+        archiveBtnRestoreShort = "↩ Restore",
+        archiveToastRestored = "✓ Restored \"%s\" to Inbox",
+        archiveEmptyTitle = "No Archived Notifications Yet",
+        archiveEmptySubtitle = "Notifications you swipe-archive or clear from the noise vault are safely kept here",
+        archiveNoMatchTitle = "No Matching Archived Items",
+        archiveNoMatchSubtitle = "Try adjusting your search keywords or category filter above"
+    ),
+    rules = RuleStrings(
+        itemPriorityRules = "Priority & Mute Rules",
+        itemPriorityRulesSub = "%d custom highlight or mute rules active",
+        itemPriorityRulesSubEmpty = "Manage VIP contacts, groups & muted keywords",
+        btnManageRulesShort = "Manage ▸",
+        sourceRuleLabelContact = "Contact:",
+        sourceRuleLabelGroup = "Group:",
+        sourceRuleLabelChannel = "Source:",
+        sourceRuleBtnWhitelist = "★ VIP",
+        sourceRuleBtnBlacklist = "🔕 Mute",
+        sourceRuleToastWhitelisted = "★ Added \"%s\" to VIP Whitelist",
+        sourceRuleToastBlacklisted = "🔕 Muted \"%s\" via Blacklist",
+        sourceRuleToastRemoved = "Removed rule for \"%s\"",
+        ruleManageTitle = "Rules & Threshold",
+        ruleBtnAddToggle = "+ Add",
+        ruleBtnCloseAdd = "Close",
+        ruleActionTabs = listOf("★ VIP Whitelist", "🔕 Mute Blacklist"),
+        ruleTargetTabs = listOf("Contact / Group", "Keyword", "App"),
+        ruleTargetShortBadges = listOf("Chat", "Word", "App"),
+        ruleInputPlaceholderContact = "Enter contact or group name…",
+        ruleInputPlaceholderKeyword = "Enter title or body keyword…",
+        ruleInputPlaceholderApp = "Pick an app above or enter package name…",
+        ruleBtnSave = "Save",
+        ruleBtnDeleteShort = "Delete",
+        ruleEmptyWhitelistTitle = "No VIP Whitelist Rules",
+        ruleEmptyWhitelistSub = "Tap \"★ VIP\" inside any expanded card, or tap + Add above",
+        ruleEmptyBlacklistTitle = "No Mute Blacklist Rules",
+        ruleEmptyBlacklistSub = "Tap \"🔕 Mute\" inside any expanded card, or add promo keywords",
+        ruleToastSaved = "✓ Rule saved",
+        ruleToastDeleted = "Deleted \"%s\""
+    )
 )
 
 // ============================================================================
 // 🇸🇪 瑞典语词典实例 (SvStrings)
 // ============================================================================
 val SvStrings = AppStrings(
-    navInbox = "Inkorg",
-    navInsights = "Insikter",
-    navSettings = "Inställningar",
-    placeholderSwipeHint = "👈 Svep åt sidan eller tryck på menyn nedan 👉",
-
-    settingsPageTitle = "Inställningar",
-    settingsPageSubtitle = "Systemskydd, AI-anslutning & lugna val",
-    sectionService = "Tjänst & Åtkomst",
-    summaryServiceLeft = "Realtidslyssnare & lokal säker lagring",
-    itemNotificationService = "Aviseringstjänst",
-    itemNotificationServiceSub = "Fånga och spara aviseringar i lokal säker databas",
-    statusRunning = "● Aktiv",
-    statusUnauthorized = "● Ej behörig",
-    btnGrantPermission = "Tillåt ▸",
-    btnSystemSettings = "System ▸",
-
-    sectionAiEngine = "AI-motor & Modeller",
-    summaryAiLeftOn = "Smart prioriteringsmotor aktiv",
-    summaryAiLeftOff = "AI avstängd (Kronologisk)",
-    summaryAiRightBaseline = "Baslinjeläge",
-    itemAiEngine = "Hybrid AI-brådskemotor",
-    itemAiEngineSubOn = "Aktivera LLM-poäng, lugna sammanfattningar & snabbsvar",
-    itemAiEngineSubOff = "AI avstängd, kronologisk ordning",
-    aiEndpointModeLabel = "Beräkningskälla",
-    aiEndpointModeTabs = listOf("USB-tunnel", "LAN-värd", "Moln-API"),
-    aiModeSummaryPrefix = listOf("Lokal", "LAN", "Moln"),
-    aiChannelTabEmulator = "Emulator direkt",
-    aiChannelTabEmulatorShort = "Emulator",
-    aiChannelTabUsb = "USB-tunnel",
-    aiChannelTabUsbShort = "USB",
-    aiChannelTabLan = "LAN-värd",
-    aiChannelTabCloud = "Moln-API",
-    aiWheelActiveBadge = "● Aktiv",
-    aiChannelSubEmulator = "Värd direkt",
-    aiChannelSubUsb = "USB-kabel",
-    aiChannelSubLan = "Wi-Fi LAN",
-    aiChannelSubCloud = "Moln-LLM",
-    aiLocalTunnelLabel = "Lokal Ollama-adress",
-    aiLocalTunnelBadge = "ADB-tunnel",
-    aiLocalEmulatorBadge = "Emulator direkt",
-    aiLanUrlLabel = "LAN-serveradress (Base URL)",
-    aiLanUrlPlaceholder = "http://192.168.1.100:11434/v1",
-    aiLanHostSelectLabel = "Upptäckta LAN-värdar",
-    aiLanBtnScan = "↻ Skanna LAN",
-    aiLanBtnManualIp = "Manuell IP",
-    aiLanBtnCollapseIp = "Dölj",
-    aiLanBtnConnect = "Anslut",
-    aiLanManualIpLabel = "Ange datorns LAN-IP (port 11434 fylls i)",
-    aiLanManualIpPlaceholder = "t.ex. 192.168.31.222",
-    aiLanStatusScanning = "⏳ Söker efter Ollama-värdar på Wi-Fi…",
-    aiLanStatusConnected = "🟢 Ansluten %1\$s (%2\$dms) · %3\$d modeller",
-    aiLanStatusConnectedNoLatency = "🟢 Ansluten %1\$s · %2\$d modeller",
-    aiLanStatusEmpty = "🟠 Ansluten %s, inga chattmodeller",
-    aiLanStatusNotFound = "⚪ Ingen värd hittades (ange datorns IP nedan)",
-    aiLanStatusConnectFailed = "🔴 Anslutning misslyckades (kontrollera IP, Ollama & brandvägg)",
-    aiCloudProviderLabel = "Molnleverantör",
-    aiCloudProviders = listOf(
-        "Google Gemini (AI Studio)",
-        "DeepSeek",
-        "Alibaba Qwen",
-        "SiliconFlow",
-        "OpenAI",
-        "Anpassad kompatibel"
+    settingsBase = SettingsBaseStrings(
+        navInbox = "Inkorg",
+        navInsights = "Insikter",
+        navSettings = "Inställningar",
+        placeholderSwipeHint = "👈 Svep åt sidan eller tryck på menyn nedan 👉",
+        settingsPageTitle = "Inställningar",
+        settingsPageSubtitle = "Systemskydd, AI-anslutning & lugna val",
+        sectionService = "Tjänst & Åtkomst",
+        summaryServiceLeft = "Realtidslyssnare & lokal säker lagring",
+        itemNotificationService = "Aviseringstjänst",
+        itemNotificationServiceSub = "Fånga och spara aviseringar i lokal säker databas",
+        statusRunning = "● Aktiv",
+        statusUnauthorized = "● Ej behörig",
+        btnGrantPermission = "Tillåt ▸",
+        btnSystemSettings = "System ▸"
     ),
-    aiCloudUrlLabel = "Basadress (Base URL)",
-    aiCloudApiKeyLabel = "API-nyckel (API Key)",
-    aiCloudApiKeyPlaceholder = "%s (sparas endast lokalt)",
-    aiCloudActiveProfileLabel = "Aktiv molnprofil",
-    aiCloudBtnOpenConsole = "⚙ Hantera",
-    aiCloudEmptyHint = "Inga verifierade moln-API-profiler ännu",
-    aiCloudBtnAddFirst = "+ Lägg till moln-API",
-    aiHealthStatusOnline = "Online · %dms",
-    aiHealthStatusOnlineNoLatency = "Tjänst online",
-    aiHealthStatusChecking = "Kontrollerar status…",
-    aiHealthStatusRateLimited = "Online · Upptagen eller begränsad",
-    aiHealthStatusInsufficientBalance = "Otillräckligt kontosaldo",
-    aiHealthStatusModelUnavailable = "Vald modell ej tillgänglig",
-    aiHealthStatusOffline = "Ogiltig nyckel eller nås ej",
-    aiHealthStatusIdle = "Väntar på kontroll",
-    aiBtnCheckHealth = "↻ Testa",
-    cloudConsoleTitle = "Moln-API-konsol",
-    cloudConsoleSubtitle = "Nycklar sparas lokalt; verifierade profiler visas i listan",
-    cloudSectionSavedList = "VERIFIERADE MOLNPROFILER",
-    cloudBadgeInUse = "Aktiv",
-    cloudTierBadgePaid = "Betald",
-    cloudTierBadgeFree = "Gratis",
-    cloudBtnAddAnother = "+ Lägg till ny molntjänst",
-    cloudEditorTitleAdd = "Lägg till moln-API-tjänst",
-    cloudEditorTitleEdit = "Redigera moln-API-tjänst",
-    cloudBtnCustomProxy = "Egen URL",
-    cloudBtnHideProxy = "Standard-URL",
-    cloudBtnManualModel = "Ange ID",
-    cloudBtnPresetModel = "Modellista",
-    cloudBtnFetchModels = "↻ Hämta",
-    cloudBtnFetchingModels = "Hämtar…",
-    cloudBtnVerifyAndSave = "⚡ Verifiera & spara",
-    cloudBtnVerifying = "⏳ Verifierar…",
-    cloudBtnCancelEdit = "Avbryt",
-    cloudVerifyHintMissingFields = "Fyll i basadress, API-nyckel och modellnamn",
-    cloudVerifyHintUiPreviewSaved = "✓ Sparad i verifierade profiler",
-    cloudFetchHintMissingAuth = "Ange giltig basadress och API-nyckel först",
-    cloudFetchHintSuccess = "✓ Hämtade %d tillgängliga chattmodeller",
-    cloudFetchHintEmpty = "Ansluten men ingen lista; ange modell-ID manuellt",
-    cloudVerifyErrorAuth = "✕ Autentisering misslyckades: Ogiltig API-nyckel",
-    cloudVerifyErrorInsufficientBalance = "✕ Kontosaldot är noll; fyll på krediter",
-    cloudVerifyErrorModelNotFound = "✕ Modellen [%s] hittades inte",
-    cloudVerifyErrorNetwork = "✕ Nås ej: Kontrollera adress eller nätverk",
-    cloudVerifyErrorGeneric = "✕ Begäran avvisades; kontrollera adress & modell",
-    cloudVerifySuccessSaved = "✓ Verifierad (%dms) & sparad lokalt",
-    itemAiModel = "Aktiv chattmodell",
-    itemAiModelSub = "Sök tillgängliga Ollama-modeller dynamiskt",
-    aiBtnRefreshModels = "↻ Uppdatera",
-    aiBtnRefreshingModels = "Söker…",
-    aiLocalStatusScanning = "⏳ Söker lokala Ollama-modeller…",
-    aiLocalStatusConnected = "🟢 Lokal Ollama redo · %d modeller",
-    aiLocalStatusEmpty = "🟠 Ansluten till Ollama, inga chattmodeller",
-    aiLocalStatusDisconnectedEmulator = "⚪ Värd-Ollama nås ej (kontrollera Ollama & tillåt lokalt nätverk)",
-    aiLocalStatusDisconnectedUsb = "⚪ USB-tunnel frånkopplad (starta Ollama & kör USB-skript)",
-    aiLocalEmptyDropdownHint = "Inga modeller hittades",
-    aiCustomModelPlaceholder = "Ange eller välj modell-ID",
-    aiConnectionStatusIdle = "⚪ Ej testad ännu",
-    aiConnectionStatusUiPreview = "✦ UI-förhandsgranskning redo",
-    aiBtnTestConnection = "⚡ Testa länk",
-    aiOfflineStrategyLabel = "Offline-reservstrategi",
-    aiOfflineStrategySub = "Beteende när AI-servern inte kan nås",
-    aiOfflineStrategyOptions = listOf("Heuristik (~p)", "Behåll väntande"),
-
-    sectionFiltering = "Brusfiltrering",
-    summaryFilteringLeft = "Automatisk döljning av lågprio",
-    summaryFilteringOff = "Döljning av",
-    itemAutoFold = "Dölj lågprioriterat brus",
-    itemAutoFoldSub = "Samla tyst aviseringar under gränsvärdet i bottenvalvet",
-    itemThreshold = "Tröskelvärde för brusfilter",
-    itemThresholdSub = "Poänggräns för att dölja lågprioriterade notiser",
-    thresholdOptions = listOf("Mild (20p)", "Standard (40p)", "Strikt (60p)"),
-
-    sectionAppearance = "Utseende & Tillgänglighet",
-    summaryAppearanceLeft = "Språk, tema & textstorlek",
-    summaryThemeDark = "Mörkt",
-    summaryThemeLight = "Ljust",
-    itemLanguage = "Språk",
-    itemLanguageSub = "Byt språk för gränssnitt och AI-sammanfattning",
-    itemDarkMode = "Mörkt läge",
-    itemDarkModeSub = "Aktivera mörkt tema med låg bländning",
-    itemFontScale = "Textstorlek & fetstil",
-    itemFontScaleSub = "Förstora text och vikt för bekvämare läsning",
-    fontScaleOptions = listOf("Standard (1.0x)", "Stor fet (1.2x)", "Extra stor (1.35x)"),
-    fontScaleShortLabels = listOf("1.0x", "1.2x", "1.35x"),
-    itemHaptic = "Haptisk respons",
-    itemHapticSub = "Mjuk vibration vid reglage och knapptryck",
-
-    sectionData = "Studiedata & Lagring",
-    summaryDataLeft = "CSV-export & databasunderhåll",
-    summaryDataRight = "Dataverktyg",
-    summaryDataRightDebug = "Felsökning",
-    itemDebugAllChannels = "Visa alla anslutningskanaler (Felsökning)",
-    itemDebugAllChannelsSub = "Kringgå enhetsfilter och visa Emulator, USB, LAN & Moln samtidigt",
-    itemExportCsv = "Exportera interaktionsloggar (CSV)",
-    itemExportCsvSub = "Exportera anonymiserade poäng och svarstider",
-    toastExportPending = "CSV-export aktiveras när statistikmodulen är klar",
-    itemClearDb = "Rensa lokal meddelandedatabas",
-    itemClearDbSub = "Radera alla sparade aviseringar permanent (kan ej ångras)",
-
-    dialogClearTitle = "Rensa lokal databas?",
-    dialogClearMessage = "Detta raderar permanent alla sparade aviseringar och AI-poäng i tabellen 'messages'. Åtgärden kan inte ångras.\n\nRensa inte under pågående användarstudie.",
-    dialogConfirm = "Rensa allt",
-    dialogCancel = "Avbryt",
-    toastDbCleared = "✅ Den lokala databasen har rensats",
-
-    insightSectionBaseMetrics = "BASMÅTT (BASE METRICS)",
-    insightFoldRateTitle = "Brus filtrerat",
-    insightFoldRateSub = "%d lågprio-notiser tystade",
-    insightTimeSavedTitle = "Sparad fokustid",
-    insightTimeSavedSub = "%d avbrott undvikna",
-
-    insightSectionComposition = "MEDDELANDESAMMANSÄTTNING",
-    insightTabOptions = listOf("Brådska", "Plattform", "Tidsåtgång"),
-    insightDonutSummaryLeft = listOf(
-        "Efter brådska (%d st)",
-        "Efter plattform (%d typer)",
-        "Efter uppmätt tid (%s)"
+    aiAndCloud = AiAndCloudStrings(
+        sectionAiEngine = "AI-motor & Modeller",
+        summaryAiLeftOn = "Smart prioriteringsmotor aktiv",
+        summaryAiLeftOff = "AI avstängd (Kronologisk)",
+        summaryAiRightBaseline = "Baslinjeläge",
+        itemAiEngine = "Hybrid AI-brådskemotor",
+        itemAiEngineSubOn = "Aktivera LLM-poäng, lugna sammanfattningar & snabbsvar",
+        itemAiEngineSubOff = "AI avstängd, kronologisk ordning",
+        aiEndpointModeLabel = "Beräkningskälla",
+        aiEndpointModeTabs = listOf("USB-tunnel", "LAN-värd", "Moln-API"),
+        aiModeSummaryPrefix = listOf("Lokal", "LAN", "Moln"),
+        aiChannelTabEmulator = "Emulator direkt",
+        aiChannelTabEmulatorShort = "Emulator",
+        aiChannelTabUsb = "USB-tunnel",
+        aiChannelTabUsbShort = "USB",
+        aiChannelTabLan = "LAN-värd",
+        aiChannelTabCloud = "Moln-API",
+        aiWheelActiveBadge = "● Aktiv",
+        aiChannelSubEmulator = "Värd direkt",
+        aiChannelSubUsb = "USB-kabel",
+        aiChannelSubLan = "Wi-Fi LAN",
+        aiChannelSubCloud = "Moln-LLM",
+        aiLocalTunnelLabel = "Lokal Ollama-adress",
+        aiLocalTunnelBadge = "ADB-tunnel",
+        aiLocalEmulatorBadge = "Emulator direkt",
+        aiLanUrlLabel = "LAN-serveradress (Base URL)",
+        aiLanUrlPlaceholder = "http://192.168.1.100:11434/v1",
+        aiLanHostSelectLabel = "Upptäckta LAN-värdar",
+        aiLanBtnScan = "↻ Skanna LAN",
+        aiLanBtnManualIp = "Manuell IP",
+        aiLanBtnCollapseIp = "Dölj",
+        aiLanBtnConnect = "Anslut",
+        aiLanManualIpLabel = "Ange datorns LAN-IP (port 11434 fylls i)",
+        aiLanManualIpPlaceholder = "t.ex. 192.168.31.222",
+        aiLanStatusScanning = "⏳ Söker efter Ollama-värdar på Wi-Fi…",
+        aiLanStatusConnected = "🟢 Ansluten %1\$s (%2\$dms) · %3\$d modeller",
+        aiLanStatusConnectedNoLatency = "🟢 Ansluten %1\$s · %2\$d modeller",
+        aiLanStatusEmpty = "🟠 Ansluten %s, inga chattmodeller",
+        aiLanStatusNotFound = "⚪ Ingen värd hittades (ange datorns IP nedan)",
+        aiLanStatusConnectFailed = "🔴 Anslutning misslyckades (kontrollera IP, Ollama & brandvägg)",
+        aiCloudProviderLabel = "Molnleverantör",
+        aiCloudProviders = listOf(
+            "Google Gemini (AI Studio)",
+            "DeepSeek",
+            "Alibaba Qwen",
+            "SiliconFlow",
+            "OpenAI",
+            "Anpassad kompatibel"
+        ),
+        aiCloudUrlLabel = "Basadress (Base URL)",
+        aiCloudApiKeyLabel = "API-nyckel (API Key)",
+        aiCloudApiKeyPlaceholder = "%s (sparas endast lokalt)",
+        aiCloudActiveProfileLabel = "Aktiv molnprofil",
+        aiCloudBtnOpenConsole = "⚙ Hantera",
+        aiCloudEmptyHint = "Inga verifierade moln-API-profiler ännu",
+        aiCloudBtnAddFirst = "+ Lägg till moln-API",
+        aiHealthStatusOnline = "Online · %dms",
+        aiHealthStatusOnlineNoLatency = "Tjänst online",
+        aiHealthStatusChecking = "Kontrollerar status…",
+        aiHealthStatusRateLimited = "Online · Upptagen eller begränsad",
+        aiHealthStatusInsufficientBalance = "Otillräckligt kontosaldo",
+        aiHealthStatusModelUnavailable = "Vald modell ej tillgänglig",
+        aiHealthStatusOffline = "Ogiltig nyckel eller nås ej",
+        aiHealthStatusIdle = "Väntar på kontroll",
+        aiBtnCheckHealth = "↻ Testa",
+        cloudConsoleTitle = "Moln-API-konsol",
+        cloudConsoleSubtitle = "Nycklar sparas lokalt; verifierade profiler visas i listan",
+        cloudSectionSavedList = "VERIFIERADE MOLNPROFILER",
+        cloudBadgeInUse = "Aktiv",
+        cloudTierBadgePaid = "Betald",
+        cloudTierBadgeFree = "Gratis",
+        cloudBtnAddAnother = "+ Lägg till ny molntjänst",
+        cloudEditorTitleAdd = "Lägg till moln-API-tjänst",
+        cloudEditorTitleEdit = "Redigera moln-API-tjänst",
+        cloudBtnCustomProxy = "Egen URL",
+        cloudBtnHideProxy = "Standard-URL",
+        cloudBtnManualModel = "Ange ID",
+        cloudBtnPresetModel = "Modellista",
+        cloudBtnFetchModels = "↻ Hämta",
+        cloudBtnFetchingModels = "Hämtar…",
+        cloudBtnVerifyAndSave = "⚡ Verifiera & spara",
+        cloudBtnVerifying = "⏳ Verifierar…",
+        cloudBtnCancelEdit = "Avbryt",
+        cloudVerifyHintMissingFields = "Fyll i basadress, API-nyckel och modellnamn",
+        cloudVerifyHintUiPreviewSaved = "✓ Sparad i verifierade profiler",
+        cloudFetchHintMissingAuth = "Ange giltig basadress och API-nyckel först",
+        cloudFetchHintSuccess = "✓ Hämtade %d tillgängliga chattmodeller",
+        cloudFetchHintEmpty = "Ansluten men ingen lista; ange modell-ID manuellt",
+        cloudVerifyErrorAuth = "✕ Autentisering misslyckades: Ogiltig API-nyckel",
+        cloudVerifyErrorInsufficientBalance = "✕ Kontosaldot är noll; fyll på krediter",
+        cloudVerifyErrorModelNotFound = "✕ Modellen [%s] hittades inte",
+        cloudVerifyErrorNetwork = "✕ Nås ej: Kontrollera adress eller nätverk",
+        cloudVerifyErrorGeneric = "✕ Begäran avvisades; kontrollera adress & modell",
+        cloudVerifySuccessSaved = "✓ Verifierad (%dms) & sparad lokalt",
+        itemAiModel = "Aktiv chattmodell",
+        itemAiModelSub = "Sök tillgängliga Ollama-modeller dynamiskt",
+        aiBtnRefreshModels = "↻ Uppdatera",
+        aiBtnRefreshingModels = "Söker…",
+        aiLocalStatusScanning = "⏳ Söker lokala Ollama-modeller…",
+        aiLocalStatusConnected = "🟢 Lokal Ollama redo · %d modeller",
+        aiLocalStatusEmpty = "🟠 Ansluten till Ollama, inga chattmodeller",
+        aiLocalStatusDisconnectedEmulator = "⚪ Värd-Ollama nås ej (kontrollera Ollama & tillåt lokalt nätverk)",
+        aiLocalStatusDisconnectedUsb = "⚪ USB-tunnel frånkopplad (starta Ollama & kör USB-skript)",
+        aiLocalEmptyDropdownHint = "Inga modeller hittades",
+        aiCustomModelPlaceholder = "Ange eller välj modell-ID",
+        aiConnectionStatusIdle = "⚪ Ej testad ännu",
+        aiConnectionStatusUiPreview = "✦ UI-förhandsgranskning redo",
+        aiBtnTestConnection = "⚡ Testa länk",
+        aiOfflineStrategyLabel = "Offline-reservstrategi",
+        aiOfflineStrategySub = "Beteende när AI-servern inte kan nås",
+        aiOfflineStrategyOptions = listOf("Heuristik (~p)", "Behåll väntande")
     ),
-    insightDonutSummaryRight = listOf(
-        "Lågprio %s",
-        "%1\$s %2\$s",
-        "%1\$s %2\$s"
+    prefsAndData = PrefsAndDataStrings(
+        sectionFiltering = "Brusfiltrering",
+        summaryFilteringLeft = "Automatisk döljning av lågprio",
+        summaryFilteringOff = "Döljning av",
+        itemAutoFold = "Dölj lågprioriterat brus",
+        itemAutoFoldSub = "Samla tyst aviseringar under gränsvärdet i bottenvalvet",
+        itemThreshold = "Tröskelvärde för brusfilter",
+        itemThresholdSub = "Poänggräns för att dölja lågprioriterade notiser",
+        thresholdOptions = listOf("Mild (20p)", "Standard (40p)", "Strikt (60p)"),
+        sectionAppearance = "Utseende & Tillgänglighet",
+        summaryAppearanceLeft = "Språk, tema & textstorlek",
+        summaryThemeDark = "Mörkt",
+        summaryThemeLight = "Ljust",
+        itemLanguage = "Språk",
+        itemLanguageSub = "Byt språk för gränssnitt och AI-sammanfattning",
+        itemDarkMode = "Mörkt läge",
+        itemDarkModeSub = "Aktivera mörkt tema med låg bländning",
+        itemFontScale = "Textstorlek & fetstil",
+        itemFontScaleSub = "Förstora text och vikt för bekvämare läsning",
+        fontScaleOptions = listOf("Standard (1.0x)", "Stor fet (1.2x)", "Extra stor (1.35x)"),
+        fontScaleShortLabels = listOf("1.0x", "1.2x", "1.35x"),
+        itemHaptic = "Haptisk respons",
+        itemHapticSub = "Mjuk vibration vid reglage och knapptryck",
+        sectionData = "Studiedata & Lagring",
+        summaryDataLeft = "CSV-export & databasunderhåll",
+        summaryDataRight = "Dataverktyg",
+        summaryDataRightDebug = "Felsökning",
+        itemDebugAllChannels = "Visa alla anslutningskanaler (Felsökning)",
+        itemDebugAllChannelsSub = "Kringgå enhetsfilter och visa Emulator, USB, LAN & Moln samtidigt",
+        itemExportCsv = "Exportera interaktionsloggar (CSV)",
+        itemExportCsvSub = "Exportera anonymiserade poäng och svarstider",
+        toastExportPending = "CSV-export aktiveras när statistikmodulen är klar",
+        itemClearDb = "Rensa lokal meddelandedatabas",
+        itemClearDbSub = "Radera alla sparade aviseringar permanent (kan ej ångras)",
+        dialogClearTitle = "Rensa lokal databas?",
+        dialogClearMessage = "Detta raderar permanent alla sparade aviseringar och AI-poäng i tabellen 'messages'. Åtgärden kan inte ångras.\n\nRensa inte under pågående användarstudie.",
+        dialogConfirm = "Rensa allt",
+        dialogCancel = "Avbryt",
+        toastDbCleared = "✅ Den lokala databasen har rensats"
     ),
-    insightCenterTitleCount = "Utvärderade",
-    insightCenterTitleTime = "Uppmätt tid",
-    insightUnitCount = "st",
-    insightUnitMin = "min",
-    sliceHighUrgency = "Hög prioritet",
-    sliceMedUrgency = "Normal vardag",
-    sliceLowUrgency = "Lågprio brus",
-    slicePlatformWeChat = "Meddelanden",
-    slicePlatformMail = "Jobb & Studier",
-    slicePlatformSocial = "Sociala medier",
-    slicePlatformSystem = "Tjänst & System",
-    sliceTimeWeChat = "Meddelanden",
-    sliceTimeMail = "Jobb & Studier",
-    sliceTimeOther = "Övriga",
-
-    insightSectionDailyTrend = "DAGLIG TIDSTREND (7 DAGAR)",
-    insightBarSummaryLeft = "Uppmätt tid 7d %s",
-    insightBarSummaryRight = "Snitt %1\$s · Idag %2\$s",
-    insightBarAvgPrefix = "Snitt",
-    insightTodayShort = "Idag",
-    insightEmptyHint = "Inga poster ännu; uppdateras i realtid vid användning",
-    weekDaysShort = listOf("Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"),
-
-    // --- 8. Inkorg / InboxScreen ---
-    inboxStatusAiActive = "● AI-skydd aktivt",
-    inboxStatusBaseline = "● Baslinjeläge",
-    inboxStatusThresholdPrefix = "Gräns",
-    inboxBtnSimulate = "+ Simulera",
-
-    inboxCategoryTabs = listOf("Alla", "Chatt", "Jobb", "Socialt", "Tjänst"),
-    inboxGestureHint = "Tryck: Detalj · Dubbeltryck: Läst · Svep vänster: Arkivera",
-
-    badgeAnalyzingShort = "✦ ...",
-    badgeUnitScore = "p",
-    inboxSectionFocus = "FOKUSINKORG",
-    inboxSectionAllChrono = "ALLA CHATTAR (BASLINJE)",
-    inboxReplyPlaceholder = "Svara direkt...",
-    inboxBtnSend = "Skicka",
-    inboxReplySentToast = "✓ Svar skickat i bakgrunden & arkiverat",
-    inboxBtnArchive = "Arkivera",
-    inboxBtnMarkDone = "✓ Arkivera",
-    inboxBtnPromote = "↑ Flytta till fokus",
-    inboxBtnCopyCode = "📋 Kopiera",
-    inboxToastCodeCopied = "✓ Kopierade %s (markerad som läst)",
-    inboxBtnOpenSourceApp = "↗ Öppna app",
-    inboxToastAppUnavailable = "Appen är inte installerad; markerad som läst",
-    badgeInstantExpired = "Utgången",
-    inboxExpiredAuthTitle = "⏳ Utgångna inloggningsverifieringar",
-    inboxExpiredAuthBtnClear = "🧹 Rensa utgångna",
-
-    feedbackPromptLabel = "AI-poäng:",
-    feedbackBtnAccurate = "✓ Rätt",
-    feedbackBtnInaccurate = "Fel?",
-    feedbackStatusAccurate = "✓ Markerad rätt",
-    feedbackStatusCorrectedPrefix = "✓ Ändrad: ",
-    feedbackSliderHintPrefix = "Dra nivå: ",
-    feedbackHoldWhileOpenHint = "(flyttas vid stängning)",
-    feedbackBtnReset = "↺ Återställ",
-    feedbackTierLabels = listOf("Brus", "Låg", "Medel", "Hög", "Direkt"),
-
-    inboxPendingSingular = "%d meddelande att behandla",
-    inboxPendingPlural = "%d meddelanden att behandla",
-    inboxVaultTitle = "📦 Lågprio & Reklamvalv",
-    inboxVaultFoldedPrefix = "Dolda",
-    inboxVaultFoldedSuffix = "st",
-    inboxVaultPeekPrefix = "Innehåller: ",
-    inboxVaultBtnClearAll = "🧹 Rensa allt brus",
-    inboxEmptyTitle = "🎉 Inkorgen är tom (Inbox Zero)",
-    inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!",
-
-    inboxBtnOpenArchiveVault = "🕘 Arkiv",
-    itemArchiveVault = "Arkiverad meddelandehistorik",
-    itemArchiveVaultSub = "%d trådar lagrade · Sök & återställ till inkorg",
-    itemArchiveVaultSubEmpty = "Inga arkiverade trådar ännu",
-    btnOpenArchiveVaultShort = "Öppna ▸",
-    archiveVaultTitle = "Arkivvalv",
-    archiveVaultSubtitle = "%1\$d trådar (%2\$d meddelanden) arkiverade",
-    archiveVaultSubtitleEmpty = "Alla arkiverade aviseringar kan sökas och återställas",
-    archiveSortByArchived = "Arkivtid",
-    archiveSortByReceived = "Mottagen tid",
-    archiveSearchPlaceholder = "Sök i arkivet…",
-    archiveTimeMetaTemplate = "Arkiverad %1\$s · Mottagen %2\$s",
-    archiveTimeReceivedOnlyTemplate = "Mottagen %s",
-    archiveTimeJustNow = "Nyss",
-    archiveTimeTodayPrefix = "Idag",
-    archiveTimeYesterdayPrefix = "Igår",
-    archiveBtnRestore = "↩ Återställ till inkorg",
-    archiveBtnRestoreShort = "↩ Återställ",
-    archiveToastRestored = "✓ Återställde \"%s\" till inkorgen",
-    archiveEmptyTitle = "Inga arkiverade aviseringar ännu",
-    archiveEmptySubtitle = "Aviseringar som arkiveras sparas säkert här och kan alltid återställas",
-    archiveNoMatchTitle = "Inga matchande arkiverade objekt",
-    archiveNoMatchSubtitle = "Prova ett annat sökord eller byt kategorifilter ovan"
+    analytics = AnalyticsStrings(
+        insightSectionBaseMetrics = "BASMÅTT (BASE METRICS)",
+        insightFoldRateTitle = "Brus filtrerat",
+        insightFoldRateSub = "%d lågprio-notiser tystade",
+        insightTimeSavedTitle = "Sparad fokustid",
+        insightTimeSavedSub = "%d avbrott undvikna",
+        insightSectionComposition = "MEDDELANDESAMMANSÄTTNING",
+        insightTabOptions = listOf("Brådska", "Plattform", "Tidsåtgång"),
+        insightDonutSummaryLeft = listOf(
+            "Efter brådska (%d st)",
+            "Efter plattform (%d typer)",
+            "Efter uppmätt tid (%s)"
+        ),
+        insightDonutSummaryRight = listOf(
+            "Lågprio %s",
+            "%1\$s %2\$s",
+            "%1\$s %2\$s"
+        ),
+        insightCenterTitleCount = "Utvärderade",
+        insightCenterTitleTime = "Uppmätt tid",
+        insightUnitCount = "st",
+        insightUnitMin = "min",
+        sliceHighUrgency = "Hög prioritet",
+        sliceMedUrgency = "Normal vardag",
+        sliceLowUrgency = "Lågprio brus",
+        slicePlatformWeChat = "Meddelanden",
+        slicePlatformMail = "Jobb & Studier",
+        slicePlatformSocial = "Sociala medier",
+        slicePlatformSystem = "Tjänst & System",
+        sliceTimeWeChat = "Meddelanden",
+        sliceTimeMail = "Jobb & Studier",
+        sliceTimeOther = "Övriga",
+        insightSectionDailyTrend = "DAGLIG TIDSTREND (7 DAGAR)",
+        insightBarSummaryLeft = "Uppmätt tid 7d %s",
+        insightBarSummaryRight = "Snitt %1\$s · Idag %2\$s",
+        insightBarAvgPrefix = "Snitt",
+        insightTodayShort = "Idag",
+        insightEmptyHint = "Inga poster ännu; uppdateras i realtid vid användning",
+        weekDaysShort = listOf("Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön")
+    ),
+    inbox = InboxStrings(
+        inboxStatusAiActive = "● AI-skydd aktivt",
+        inboxStatusBaseline = "● Baslinjeläge",
+        inboxStatusThresholdPrefix = "Gräns",
+        inboxBtnSimulate = "+ Simulera",
+        inboxCategoryTabs = listOf("Alla", "Chatt", "Jobb", "Socialt", "Tjänst"),
+        inboxGestureHint = "Tryck: Detalj · Dubbeltryck: Läst · Svep vänster: Arkivera",
+        badgeAnalyzingShort = "✦ ...",
+        badgeUnitScore = "p",
+        inboxSectionFocus = "FOKUSINKORG",
+        inboxSectionAllChrono = "ALLA CHATTAR (BASLINJE)",
+        inboxReplyPlaceholder = "Svara direkt...",
+        inboxBtnSend = "Skicka",
+        inboxReplySentToast = "✓ Svar skickat i bakgrunden & arkiverat",
+        inboxBtnArchive = "Arkivera",
+        inboxBtnMarkDone = "✓ Arkivera",
+        inboxBtnPromote = "↑ Flytta till fokus",
+        inboxBtnCopyCode = "📋 Kopiera",
+        inboxToastCodeCopied = "✓ Kopierade %s (markerad som läst)",
+        inboxBtnOpenSourceApp = "↗ Öppna app",
+        inboxToastAppUnavailable = "Appen är inte installerad; markerad som läst",
+        badgeInstantExpired = "Utgången",
+        inboxExpiredAuthTitle = "⏳ Utgångna inloggningsverifieringar",
+        inboxExpiredAuthBtnClear = "🧹 Rensa utgångna",
+        feedbackPromptLabel = "AI-poäng:",
+        feedbackBtnAccurate = "✓ Rätt",
+        feedbackBtnInaccurate = "Fel?",
+        feedbackStatusAccurate = "✓ Markerad rätt",
+        feedbackStatusCorrectedPrefix = "✓ Ändrad: ",
+        feedbackSliderHintPrefix = "Dra nivå: ",
+        feedbackHoldWhileOpenHint = "(flyttas vid stängning)",
+        feedbackBtnReset = "↺ Återställ",
+        feedbackTierLabels = listOf("Brus", "Låg", "Medel", "Hög", "Direkt"),
+        inboxPendingSingular = "%d meddelande att behandla",
+        inboxPendingPlural = "%d meddelanden att behandla",
+        inboxVaultTitle = "📦 Lågprio & Reklamvalv",
+        inboxVaultFoldedPrefix = "Dolda",
+        inboxVaultFoldedSuffix = "st",
+        inboxVaultPeekPrefix = "Innehåller: ",
+        inboxVaultBtnClearAll = "🧹 Rensa allt brus",
+        inboxEmptyTitle = "🎉 Inkorgen är tom (Inbox Zero)",
+        inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!"
+    ),
+    archive = ArchiveStrings(
+        inboxTopPillAiPrefix = "AI-filter ",
+        inboxTopPillArchiveTemplate = "Arkiverade: %d",
+        inboxBtnOpenArchiveVault = "Arkiv",
+        itemArchiveVault = "Arkiverad meddelandehistorik",
+        itemArchiveVaultSub = "%d trådar lagrade · Sök & återställ till inkorg",
+        itemArchiveVaultSubEmpty = "Inga arkiverade trådar ännu",
+        btnOpenArchiveVaultShort = "Öppna ▸",
+        archiveVaultTitle = "Arkivvalv",
+        archiveVaultSubtitle = "%1\$d trådar (%2\$d meddelanden) arkiverade",
+        archiveVaultSubtitleEmpty = "Alla arkiverade aviseringar kan sökas och återställas",
+        archiveSortByArchived = "Arkivtid",
+        archiveSortByReceived = "Mottagen tid",
+        archiveSearchPlaceholder = "Sök i arkivet…",
+        archiveTimeMetaTemplate = "Arkiverad %1\$s · Mottagen %2\$s",
+        archiveTimeReceivedOnlyTemplate = "Mottagen %s",
+        archiveTimeJustNow = "Nyss",
+        archiveTimeTodayPrefix = "Idag",
+        archiveTimeYesterdayPrefix = "Igår",
+        archiveBtnRestore = "↩ Återställ till inkorg",
+        archiveBtnRestoreShort = "↩ Återställ",
+        archiveToastRestored = "✓ Återställde \"%s\" till inkorgen",
+        archiveEmptyTitle = "Inga arkiverade aviseringar ännu",
+        archiveEmptySubtitle = "Aviseringar som arkiveras sparas säkert här och kan alltid återställas",
+        archiveNoMatchTitle = "Inga matchande arkiverade objekt",
+        archiveNoMatchSubtitle = "Prova ett annat sökord eller byt kategorifilter ovan"
+    ),
+    rules = RuleStrings(
+        itemPriorityRules = "Prioritets- & tystnadsregler",
+        itemPriorityRulesSub = "%d aktiva anpassade regler",
+        itemPriorityRulesSubEmpty = "Hantera VIP-kontakter, grupper & tystade ord",
+        btnManageRulesShort = "Hantera ▸",
+        sourceRuleLabelContact = "Kontakt:",
+        sourceRuleLabelGroup = "Grupp:",
+        sourceRuleLabelChannel = "Källa:",
+        sourceRuleBtnWhitelist = "★ VIP",
+        sourceRuleBtnBlacklist = "🔕 Tysta",
+        sourceRuleToastWhitelisted = "★ Lade till \"%s\" i VIP-listan",
+        sourceRuleToastBlacklisted = "🔕 Tystade \"%s\" via svartlistan",
+        sourceRuleToastRemoved = "Tog bort regel för \"%s\"",
+        ruleManageTitle = "Regler & gräns",
+        ruleBtnAddToggle = "+ Lägg till",
+        ruleBtnCloseAdd = "Stäng",
+        ruleActionTabs = listOf("★ VIP-vitlista", "🔕 Tyst svartlista"),
+        ruleTargetTabs = listOf("Kontakt / Grupp", "Nyckelord", "App"),
+        ruleTargetShortBadges = listOf("Chatt", "Ord", "App"),
+        ruleInputPlaceholderContact = "Ange kontakt- eller gruppnamn…",
+        ruleInputPlaceholderKeyword = "Ange nyckelord…",
+        ruleInputPlaceholderApp = "Välj app ovan eller ange paketnamn…",
+        ruleBtnSave = "Spara",
+        ruleBtnDeleteShort = "Ta bort",
+        ruleEmptyWhitelistTitle = "Inga VIP-regler ännu",
+        ruleEmptyWhitelistSub = "Tryck \"★ VIP\" på ett kort eller + Lägg till ovan",
+        ruleEmptyBlacklistTitle = "Inga tystnadsregler ännu",
+        ruleEmptyBlacklistSub = "Tryck \"🔕 Tysta\" på ett kort eller lägg till nyckelord",
+        ruleToastSaved = "✓ Regel sparad",
+        ruleToastDeleted = "Tog bort \"%s\""
+    )
 )
 
 val LocalAppStrings = staticCompositionLocalOf { ZhStrings }

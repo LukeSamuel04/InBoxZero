@@ -1,4 +1,177 @@
 package com.example.inboxzero.data.repository
 
-class RuleRepository {
+import com.example.inboxzero.data.local.rules.InterceptRuleEntity
+import com.example.inboxzero.data.local.rules.RuleDao
+import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.RuleActionType
+import com.example.inboxzero.data.model.RuleTargetType
+import com.example.inboxzero.data.model.InterceptRule
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.util.Locale
+
+/**
+ * 黑白名单规则数据仓库：
+ * 提供管理界面的增删改查，以及首页看板卡片一键切换“★ 高优白名单 / 🔕 静默此来源”的状态同步。
+ */
+class RuleRepository(
+    private val ruleDao: RuleDao
+) {
+
+    fun getAllRulesFlow(): Flow<List<InterceptRule>> {
+        return ruleDao.getAllRulesFlow().map { list ->
+            list.map { it.toDomainModel() }
+        }
+    }
+
+    fun getEnabledRuleCountFlow(): Flow<Int> {
+        return ruleDao.getEnabledRuleCountFlow()
+    }
+
+    suspend fun addOrUpdateRule(
+        actionType: RuleActionType,
+        targetType: RuleTargetType,
+        rawMatchValue: String,
+        displayLabel: String = rawMatchValue,
+        scopePackageName: String? = null
+    ): Boolean {
+        val cleanMatch = rawMatchValue.trim()
+        if (cleanMatch.isEmpty()) return false
+
+        val normalizedKey = normalizeMatchKey(cleanMatch)
+        val existing = ruleDao.findRuleByTargetAndKey(
+            targetType = targetType.code,
+            normalizedKey = normalizedKey
+        )
+
+        val entity = InterceptRuleEntity(
+            id = existing?.id ?: 0L,
+            actionType = actionType.code,
+            targetType = targetType.code,
+            matchValue = cleanMatch,
+            normalizedMatchKey = normalizedKey,
+            displayLabel = displayLabel.trim().ifEmpty { cleanMatch },
+            scopePackageName = scopePackageName ?: existing?.scopePackageName,
+            isEnabled = true,
+            createdAt = System.currentTimeMillis()
+        )
+        ruleDao.upsertRule(entity)
+        return true
+    }
+
+    /**
+     * 首页看板卡片展开态一键切换联系人/群组的白名单或静默状态：
+     * - 若当前已处于启用态的同一 [targetAction]，再次点击则移除该规则（取消加白/取消静默）；
+     * - 否则写入或切换为目标 [targetAction]（例如从无规则设为白名单，或从静默直接改设为白名单）。
+     *
+     * @return 切换完成后的生效动作（null 表示已取消规则）
+     */
+    suspend fun toggleSessionSourceRule(
+        sourceTitle: String,
+        packageName: String,
+        targetAction: RuleActionType
+    ): RuleActionType? {
+        val cleanTitle = sourceTitle.trim()
+        if (cleanTitle.isEmpty()) return null
+
+        val normalizedKey = normalizeMatchKey(cleanTitle)
+        val existing = ruleDao.findRuleByTargetAndKey(
+            targetType = RuleTargetType.SESSION_SOURCE.code,
+            normalizedKey = normalizedKey
+        )
+
+        if (existing != null && existing.isEnabled && existing.actionType == targetAction.code) {
+            ruleDao.deleteRuleById(existing.id)
+            return null
+        }
+
+        val updated = InterceptRuleEntity(
+            id = existing?.id ?: 0L,
+            actionType = targetAction.code,
+            targetType = RuleTargetType.SESSION_SOURCE.code,
+            matchValue = cleanTitle,
+            normalizedMatchKey = normalizedKey,
+            displayLabel = cleanTitle,
+            scopePackageName = packageName,
+            isEnabled = true,
+            createdAt = System.currentTimeMillis()
+        )
+        ruleDao.upsertRule(updated)
+        return targetAction
+    }
+
+    suspend fun setRuleEnabled(ruleId: Long, enabled: Boolean) {
+        ruleDao.setRuleEnabled(ruleId, enabled)
+    }
+
+    suspend fun deleteRule(ruleId: Long) {
+        ruleDao.deleteRuleById(ruleId)
+    }
+
+    companion object {
+        fun normalizeMatchKey(raw: String): String {
+            return raw.trim().lowercase(Locale.ROOT)
+        }
+
+        /**
+         * 纯函数计算某个会话当前命中的【显式联系人/群组或整包应用】规则状态（用于看板卡片展开态胶囊高亮与标题星标展示）
+         */
+        fun resolveSessionSourceRuleAction(
+            session: InboxSession,
+            enabledRules: List<InterceptRule>
+        ): RuleActionType? {
+            if (enabledRules.isEmpty()) return null
+
+            val displayTitle = if (session.messageType == 2 && !session.groupName.isNullOrBlank()) {
+                session.groupName
+            } else {
+                session.senderName
+            }
+            val normalizedTitle = normalizeMatchKey(displayTitle)
+            val normalizedSender = normalizeMatchKey(session.senderName)
+            val normalizedPkg = normalizeMatchKey(session.packageName)
+
+            // 优先级 1：精确匹配联系人或群组名称（若同时存在白名单与黑名单，白名单优先）
+            val sourceHits = enabledRules.filter { rule ->
+                rule.isEnabled &&
+                    rule.targetType == RuleTargetType.SESSION_SOURCE &&
+                    (normalizeMatchKey(rule.matchValue) == normalizedTitle ||
+                        normalizeMatchKey(rule.matchValue) == normalizedSender)
+            }
+            if (sourceHits.any { it.actionType == RuleActionType.WHITELIST }) {
+                return RuleActionType.WHITELIST
+            }
+            if (sourceHits.any { it.actionType == RuleActionType.BLACKLIST }) {
+                return RuleActionType.BLACKLIST
+            }
+
+            // 优先级 2：整款应用级规则
+            val appHits = enabledRules.filter { rule ->
+                rule.isEnabled &&
+                    rule.targetType == RuleTargetType.APP_PACKAGE &&
+                    normalizeMatchKey(rule.matchValue) == normalizedPkg
+            }
+            if (appHits.any { it.actionType == RuleActionType.WHITELIST }) {
+                return RuleActionType.WHITELIST
+            }
+            if (appHits.any { it.actionType == RuleActionType.BLACKLIST }) {
+                return RuleActionType.BLACKLIST
+            }
+
+            return null
+        }
+
+        private fun InterceptRuleEntity.toDomainModel(): InterceptRule {
+            return InterceptRule(
+                id = id,
+                actionType = RuleActionType.fromCode(actionType),
+                targetType = RuleTargetType.fromCode(targetType),
+                matchValue = matchValue,
+                displayLabel = displayLabel,
+                scopePackageName = scopePackageName,
+                isEnabled = isEnabled,
+                createdAt = createdAt
+            )
+        }
+    }
 }
