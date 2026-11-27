@@ -38,6 +38,8 @@ fun InboxStatusHeader(
     isAiEngineEnabled: Boolean,
     currentThreshold: Int,
     modifier: Modifier = Modifier,
+    archivedSessionCount: Int = 0,
+    onOpenArchiveVault: (() -> Unit)? = null,
     onSimulateMessageClick: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
@@ -73,7 +75,38 @@ fun InboxStatusHeader(
                 modifier = Modifier.weight(1f, fill = false)
             )
 
-            if (onSimulateMessageClick != null) {
+            if (onOpenArchiveVault != null) {
+                val archivePillLabel = if (archivedSessionCount > 0) {
+                    "${strings.inboxBtnOpenArchiveVault} · $archivedSessionCount"
+                } else {
+                    strings.inboxBtnOpenArchiveVault
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.09f))
+                        .border(
+                            width = 0.8.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                            shape = CircleShape
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onOpenArchiveVault
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = archivePillLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                }
+            } else if (onSimulateMessageClick != null) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

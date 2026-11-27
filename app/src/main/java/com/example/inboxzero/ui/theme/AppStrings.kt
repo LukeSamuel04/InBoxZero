@@ -288,7 +288,34 @@ data class AppStrings(
     val inboxVaultPeekPrefix: String,
     val inboxVaultBtnClearAll: String,
     val inboxEmptyTitle: String,
-    val inboxEmptySubtitle: String
+    val inboxEmptySubtitle: String,
+
+    // ==========================================
+    // 9. 历史归档消息库 (ArchiveVaultScreen)
+    // ==========================================
+    val inboxBtnOpenArchiveVault: String,
+    val itemArchiveVault: String,
+    val itemArchiveVaultSub: String,
+    val itemArchiveVaultSubEmpty: String,
+    val btnOpenArchiveVaultShort: String,
+    val archiveVaultTitle: String,
+    val archiveVaultSubtitle: String,
+    val archiveVaultSubtitleEmpty: String,
+    val archiveSortByArchived: String,
+    val archiveSortByReceived: String,
+    val archiveSearchPlaceholder: String,
+    val archiveTimeMetaTemplate: String,
+    val archiveTimeReceivedOnlyTemplate: String,
+    val archiveTimeJustNow: String,
+    val archiveTimeTodayPrefix: String,
+    val archiveTimeYesterdayPrefix: String,
+    val archiveBtnRestore: String,
+    val archiveBtnRestoreShort: String,
+    val archiveToastRestored: String,
+    val archiveEmptyTitle: String,
+    val archiveEmptySubtitle: String,
+    val archiveNoMatchTitle: String,
+    val archiveNoMatchSubtitle: String
 ) {
     fun formatPendingMessagesCount(count: Int): String {
         val template = if (count == 1) inboxPendingSingular else inboxPendingPlural
@@ -555,7 +582,31 @@ val ZhStrings = AppStrings(
     inboxVaultPeekPrefix = "包含：",
     inboxVaultBtnClearAll = "🧹 一键清空杂音",
     inboxEmptyTitle = "🎉 收件箱已清零 (Inbox Zero)",
-    inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧"
+    inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧",
+
+    inboxBtnOpenArchiveVault = "🕘 归档",
+    itemArchiveVault = "历史归档消息库",
+    itemArchiveVaultSub = "已收纳 %d 项会话 · 支持检索与恢复回看板",
+    itemArchiveVaultSubEmpty = "暂无已归档会话 · 左划归档或清空杂音后收录于此",
+    btnOpenArchiveVaultShort = "查看 ▸",
+    archiveVaultTitle = "历史归档库",
+    archiveVaultSubtitle = "共收纳 %1\$d 个会话（%2\$d 条消息）",
+    archiveVaultSubtitleEmpty = "安全留存每一条已处理通知，随时检索找回",
+    archiveSortByArchived = "按归档时间",
+    archiveSortByReceived = "按接收时间",
+    archiveSearchPlaceholder = "搜索归档记录…",
+    archiveTimeMetaTemplate = "归档 %1\$s · 接收 %2\$s",
+    archiveTimeReceivedOnlyTemplate = "接收于 %s",
+    archiveTimeJustNow = "刚刚",
+    archiveTimeTodayPrefix = "今天",
+    archiveTimeYesterdayPrefix = "昨天",
+    archiveBtnRestore = "↩ 恢复至看板",
+    archiveBtnRestoreShort = "↩ 恢复",
+    archiveToastRestored = "✓ 已将「%s」恢复至首页看板",
+    archiveEmptyTitle = "历史归档库暂无记录",
+    archiveEmptySubtitle = "在看板左划归档或点击一键清空杂音后，消息将安全收纳于此，可随时找回",
+    archiveNoMatchTitle = "未找到匹配的归档记录",
+    archiveNoMatchSubtitle = "请尝试更换关键词或切换上方的分类筛选胶囊"
 )
 
 // ============================================================================
@@ -817,7 +868,31 @@ val EnStrings = AppStrings(
     inboxVaultPeekPrefix = "Includes: ",
     inboxVaultBtnClearAll = "🧹 Clear All Noise",
     inboxEmptyTitle = "🎉 You've reached Inbox Zero",
-    inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!"
+    inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!",
+
+    inboxBtnOpenArchiveVault = "🕘 Archive",
+    itemArchiveVault = "Archived History Vault",
+    itemArchiveVaultSub = "%d sessions stored · Search & restore to Inbox",
+    itemArchiveVaultSubEmpty = "No archived sessions yet · Archived items appear here",
+    btnOpenArchiveVaultShort = "Open ▸",
+    archiveVaultTitle = "Archive Vault",
+    archiveVaultSubtitle = "%1\$d sessions (%2\$d messages) archived",
+    archiveVaultSubtitleEmpty = "Every archived notification stays searchable & restorable",
+    archiveSortByArchived = "Archived Time",
+    archiveSortByReceived = "Received Time",
+    archiveSearchPlaceholder = "Search archive…",
+    archiveTimeMetaTemplate = "Archived %1\$s · Received %2\$s",
+    archiveTimeReceivedOnlyTemplate = "Received %s",
+    archiveTimeJustNow = "Just now",
+    archiveTimeTodayPrefix = "Today",
+    archiveTimeYesterdayPrefix = "Yesterday",
+    archiveBtnRestore = "↩ Restore to Inbox",
+    archiveBtnRestoreShort = "↩ Restore",
+    archiveToastRestored = "✓ Restored \"%s\" to Inbox",
+    archiveEmptyTitle = "No Archived Notifications Yet",
+    archiveEmptySubtitle = "Notifications you swipe-archive or clear from the noise vault are safely kept here",
+    archiveNoMatchTitle = "No Matching Archived Items",
+    archiveNoMatchSubtitle = "Try adjusting your search keywords or category filter above"
 )
 
 // ============================================================================
@@ -1079,7 +1154,31 @@ val SvStrings = AppStrings(
     inboxVaultPeekPrefix = "Innehåller: ",
     inboxVaultBtnClearAll = "🧹 Rensa allt brus",
     inboxEmptyTitle = "🎉 Inkorgen är tom (Inbox Zero)",
-    inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!"
+    inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!",
+
+    inboxBtnOpenArchiveVault = "🕘 Arkiv",
+    itemArchiveVault = "Arkiverad meddelandehistorik",
+    itemArchiveVaultSub = "%d trådar lagrade · Sök & återställ till inkorg",
+    itemArchiveVaultSubEmpty = "Inga arkiverade trådar ännu",
+    btnOpenArchiveVaultShort = "Öppna ▸",
+    archiveVaultTitle = "Arkivvalv",
+    archiveVaultSubtitle = "%1\$d trådar (%2\$d meddelanden) arkiverade",
+    archiveVaultSubtitleEmpty = "Alla arkiverade aviseringar kan sökas och återställas",
+    archiveSortByArchived = "Arkivtid",
+    archiveSortByReceived = "Mottagen tid",
+    archiveSearchPlaceholder = "Sök i arkivet…",
+    archiveTimeMetaTemplate = "Arkiverad %1\$s · Mottagen %2\$s",
+    archiveTimeReceivedOnlyTemplate = "Mottagen %s",
+    archiveTimeJustNow = "Nyss",
+    archiveTimeTodayPrefix = "Idag",
+    archiveTimeYesterdayPrefix = "Igår",
+    archiveBtnRestore = "↩ Återställ till inkorg",
+    archiveBtnRestoreShort = "↩ Återställ",
+    archiveToastRestored = "✓ Återställde \"%s\" till inkorgen",
+    archiveEmptyTitle = "Inga arkiverade aviseringar ännu",
+    archiveEmptySubtitle = "Aviseringar som arkiveras sparas säkert här och kan alltid återställas",
+    archiveNoMatchTitle = "Inga matchande arkiverade objekt",
+    archiveNoMatchSubtitle = "Prova ett annat sökord eller byt kategorifilter ovan"
 )
 
 val LocalAppStrings = staticCompositionLocalOf { ZhStrings }

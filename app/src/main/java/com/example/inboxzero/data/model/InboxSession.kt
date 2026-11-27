@@ -10,6 +10,7 @@ data class InboxSession(
     val appDisplayName: String,
     val appCategory: AppCategory = AppCategory.fromPackageName(packageName),
     val latestPostTime: Long,
+    val latestArchivedAt: Long? = null,
 
     // 2. 发送者与群组信息
     val messageType: Int = 1,         // 1 = 单聊, 2 = 群聊, 3 = 系统/服务通知

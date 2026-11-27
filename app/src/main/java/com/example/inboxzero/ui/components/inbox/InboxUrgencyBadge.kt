@@ -49,10 +49,30 @@ fun InboxUrgencyBadge(
     isDegradedFallback: Boolean = false,
     isInstantActive: Boolean = false,
     isInstantExpired: Boolean = false,
+    isStaticInstantGold: Boolean = false,
     remainingSeconds: Int? = null
 ) {
     val strings = LocalAppStrings.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    if (isStaticInstantGold) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .clip(CircleShape)
+                .background(MorandiGold.copy(alpha = if (isDark) 0.24f else 0.28f))
+                .border(0.9.dp, MorandiGoldDeep.copy(alpha = 0.50f), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = if (isRead) "✓ 100" else "100",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
+            )
+        }
+        return
+    }
 
     if (isInstantActive && remainingSeconds != null) {
         if (isRead) {

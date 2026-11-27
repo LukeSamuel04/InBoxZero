@@ -92,6 +92,8 @@ import kotlin.math.abs
 fun InboxScreen(
     viewModel: InboxViewModel,
     isInboxVisible: Boolean = true,
+    archivedSessionCount: Int = 0,
+    onOpenArchiveVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -415,30 +417,71 @@ fun InboxScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                isStatusExpanded = true
-                                isFilterBarVisible = true
-                                statusInteractionTick++
-                            }
-                        )
                         .padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = if (onOpenArchiveVault != null) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.Center
+                    },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f),
-                        shape = CircleShape
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    isStatusExpanded = true
+                                    isFilterBarVisible = true
+                                    statusInteractionTick++
+                                }
+                            )
                     ) {
                         Text(
                             text = "▾ ${if (uiState.isAiEnabled) strings.inboxStatusAiActive else strings.inboxStatusBaseline}$activeFilterSuffix",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         )
+                    }
+
+                    if (onOpenArchiveVault != null) {
+                        val archivePillText = if (archivedSessionCount > 0) {
+                            "${strings.inboxBtnOpenArchiveVault} · $archivedSessionCount"
+                        } else {
+                            strings.inboxBtnOpenArchiveVault
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        triggerHaptic()
+                                        flushPendingDwellToDb()
+                                        onOpenArchiveVault()
+                                    }
+                                )
+                        ) {
+                            Text(
+                                text = archivePillText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -450,7 +493,17 @@ fun InboxScreen(
             ) {
                 InboxStatusHeader(
                     isAiEngineEnabled = uiState.isAiEnabled,
-                    currentThreshold = uiState.thresholdScore
+                    currentThreshold = uiState.thresholdScore,
+                    archivedSessionCount = archivedSessionCount,
+                    onOpenArchiveVault = if (onOpenArchiveVault != null) {
+                        {
+                            triggerHaptic()
+                            flushPendingDwellToDb()
+                            onOpenArchiveVault()
+                        }
+                    } else {
+                        null
+                    }
                 )
             }
 
