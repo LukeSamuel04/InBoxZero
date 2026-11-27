@@ -37,6 +37,8 @@ import com.example.inboxzero.ui.screens.inbox.InboxViewModel
 import com.example.inboxzero.ui.screens.settings.CloudApiConsoleScreen
 import com.example.inboxzero.ui.screens.settings.SettingsScreen
 import com.example.inboxzero.ui.screens.settings.SettingsViewModel
+import com.example.inboxzero.ui.screens.settings.rules.RuleManageScreen
+import com.example.inboxzero.ui.screens.settings.rules.RuleManageViewModel
 import com.example.inboxzero.ui.theme.InboxZeroTheme
 
 class MainActivity : ComponentActivity() {
@@ -45,7 +47,8 @@ class MainActivity : ComponentActivity() {
         val app = application as InboxZeroApplication
         InboxViewModel.provideFactory(
             repository = app.repository,
-            userPreferenceSettings = app.userPreferenceSettings
+            userPreferenceSettings = app.userPreferenceSettings,
+            ruleRepository = app.ruleRepository
         )
     }
 
@@ -61,6 +64,14 @@ class MainActivity : ComponentActivity() {
         val app = application as InboxZeroApplication
         ArchiveVaultViewModel.provideFactory(
             repository = app.repository,
+            userPreferenceSettings = app.userPreferenceSettings
+        )
+    }
+
+    private val ruleManageViewModel: RuleManageViewModel by viewModels {
+        val app = application as InboxZeroApplication
+        RuleManageViewModel.provideFactory(
+            ruleRepository = app.ruleRepository,
             userPreferenceSettings = app.userPreferenceSettings
         )
     }
@@ -90,9 +101,11 @@ class MainActivity : ComponentActivity() {
             val selectedChannel by userPreferenceSettings.selectedEndpointChannel.collectAsState()
             val settingsAiUiState by settingsViewModel.aiUiState.collectAsState()
             val archiveUiState by archiveVaultViewModel.uiState.collectAsState()
+            val ruleManageUiState by ruleManageViewModel.uiState.collectAsState()
 
             var isCloudConsoleOpen by rememberSaveable { mutableStateOf(false) }
             var isArchiveVaultOpen by rememberSaveable { mutableStateOf(false) }
+            var isRuleManageOpen by rememberSaveable { mutableStateOf(false) }
 
             // Android 17 (API 37+) 模拟器直连 10.0.2.2 与局域网 Wi-Fi 扫描需要申请本地网络运行时权限
             val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
@@ -141,7 +154,10 @@ class MainActivity : ComponentActivity() {
                             inboxPageContent = { isInboxPageCurrent ->
                                 InboxScreen(
                                     viewModel = inboxViewModel,
-                                    isInboxVisible = isInboxPageCurrent && !isCloudConsoleOpen && !isArchiveVaultOpen,
+                                    isInboxVisible = isInboxPageCurrent &&
+                                        !isCloudConsoleOpen &&
+                                        !isArchiveVaultOpen &&
+                                        !isRuleManageOpen,
                                     archivedSessionCount = archiveUiState.totalArchivedSessions,
                                     onOpenArchiveVault = { isArchiveVaultOpen = true }
                                 )
@@ -155,11 +171,32 @@ class MainActivity : ComponentActivity() {
                                     userPreferenceSettings = userPreferenceSettings,
                                     isDarkModeEffective = isDarkModeEffective,
                                     archivedSessionCount = archiveUiState.totalArchivedSessions,
+                                    enabledRuleCount = ruleManageUiState.enabledTotalCount,
                                     onOpenArchiveVault = { isArchiveVaultOpen = true },
+                                    onOpenRuleManage = { isRuleManageOpen = true },
                                     onOpenCloudConsole = { isCloudConsoleOpen = true }
                                 )
                             }
                         )
+
+                        // 独立二级全屏页面：黑白名单规则管理
+                        AnimatedVisibility(
+                            visible = isRuleManageOpen,
+                            enter = slideInHorizontally(
+                                initialOffsetX = { fullWidth -> fullWidth / 4 },
+                                animationSpec = tween(durationMillis = 220)
+                            ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                            exit = slideOutHorizontally(
+                                targetOffsetX = { fullWidth -> fullWidth / 4 },
+                                animationSpec = tween(durationMillis = 200)
+                            ) + fadeOut(animationSpec = tween(durationMillis = 160))
+                        ) {
+                            RuleManageScreen(
+                                viewModel = ruleManageViewModel,
+                                currentLanguage = currentLanguage,
+                                onNavigateBack = { isRuleManageOpen = false }
+                            )
+                        }
 
                         // 独立二级全屏页面：历史归档消息库
                         AnimatedVisibility(

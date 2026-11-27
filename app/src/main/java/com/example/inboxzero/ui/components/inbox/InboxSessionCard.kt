@@ -73,6 +73,7 @@ import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
 import com.example.inboxzero.ui.theme.LocalAppStrings
@@ -141,7 +142,9 @@ fun InboxSessionCard(
     onOpenInstantApp: (() -> Unit)? = null,
     onConfirmFeedbackAccurate: (() -> Unit)? = null,
     onSelectFeedbackTier: ((tier: FeedbackRatingTier) -> Unit)? = null,
-    onResetFeedback: (() -> Unit)? = null
+    onResetFeedback: (() -> Unit)? = null,
+    activeSourceRuleAction: RuleActionType? = null,
+    onToggleSourceRule: ((RuleActionType) -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
@@ -620,6 +623,20 @@ fun InboxSessionCard(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
 
+                            if (!isBaselineMode && activeSourceRuleAction != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (activeSourceRuleAction == RuleActionType.WHITELIST) "★" else "🔕",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (activeSourceRuleAction == RuleActionType.WHITELIST) {
+                                        MorandiRed
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                    }
+                                )
+                            }
+
                             if (session.isMentioned && !session.isRead) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Box(
@@ -951,6 +968,16 @@ fun InboxSessionCard(
                                     onPreviewTierChange = { preview ->
                                         livePreviewTier = preview
                                     }
+                                )
+                            }
+
+                            if (!isBaselineMode && onToggleSourceRule != null) {
+                                Spacer(modifier = Modifier.height(7.dp))
+                                InboxSourceRuleBar(
+                                    messageType = session.messageType,
+                                    activeRuleAction = activeSourceRuleAction,
+                                    isHapticEnabled = isHapticEnabled,
+                                    onToggleRuleAction = onToggleSourceRule
                                 )
                             }
                         }

@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
 import com.example.inboxzero.ui.components.inbox.InboxStatusHeader
@@ -345,6 +346,27 @@ fun InboxScreen(
                 } else null,
                 onResetFeedback = if (!isFromPending && uiState.isAiEnabled) {
                     { viewModel.resetSessionFeedback(session.sessionId) }
+                } else null,
+                activeSourceRuleAction = uiState.sessionRuleActions[session.sessionId],
+                onToggleSourceRule = if (uiState.isAiEnabled) {
+                    { targetAction ->
+                        val label = session.uiDisplayTitle
+                        viewModel.toggleSessionSourceRule(
+                            session = session,
+                            targetAction = targetAction
+                        ) { resultingAction ->
+                            val toastTemplate = when (resultingAction) {
+                                RuleActionType.WHITELIST -> strings.sourceRuleToastWhitelisted
+                                RuleActionType.BLACKLIST -> strings.sourceRuleToastBlacklisted
+                                null -> strings.sourceRuleToastRemoved
+                            }
+                            Toast.makeText(
+                                context,
+                                toastTemplate.replace("%s", label),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 } else null
             )
         }

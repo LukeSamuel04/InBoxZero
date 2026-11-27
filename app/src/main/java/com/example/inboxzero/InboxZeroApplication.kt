@@ -7,6 +7,7 @@ import com.example.inboxzero.core.notificationlistening.scheduler.NotificationPr
 import com.example.inboxzero.data.local.AppDatabase
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.repository.MessageRepository
+import com.example.inboxzero.data.repository.RuleRepository
 
 class InboxZeroApplication : Application() {
 
@@ -19,6 +20,9 @@ class InboxZeroApplication : Application() {
             userPreferenceSettings = userPreferenceSettings,
             appContext = this
         )
+    }
+    val ruleRepository: RuleRepository by lazy {
+        RuleRepository(ruleDao = database.ruleDao())
     }
 
     val aiConfigProvider: AiConfigProvider by lazy {

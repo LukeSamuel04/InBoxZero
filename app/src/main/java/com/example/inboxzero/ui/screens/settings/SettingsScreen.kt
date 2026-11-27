@@ -89,7 +89,9 @@ fun SettingsScreen(
     userPreferenceSettings: UserPreferenceSettings,
     isDarkModeEffective: Boolean,
     archivedSessionCount: Int = 0,
+    enabledRuleCount: Int = 0,
     onOpenArchiveVault: () -> Unit = {},
+    onOpenRuleManage: () -> Unit = {},
     onOpenCloudConsole: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -396,6 +398,41 @@ fun SettingsScreen(
                                 }
                             }
                         )
+                    }
+                )
+
+                SettingItemDivider()
+
+                val ruleSubText = if (enabledRuleCount > 0) {
+                    strings.itemPriorityRulesSub.replace("%d", enabledRuleCount.toString())
+                } else {
+                    strings.itemPriorityRulesSubEmpty
+                }
+
+                SettingItemBase(
+                    title = strings.itemPriorityRules,
+                    subtitle = ruleSubText,
+                    enabled = isAiEngineEnabled,
+                    onClick = onOpenRuleManage,
+                    trailingContent = {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.07f))
+                                .border(
+                                    0.8.dp,
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = strings.btnManageRulesShort,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 )
             }
