@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
                                         !isArchiveVaultOpen &&
                                         !isRuleManageOpen,
                                     archivedSessionCount = archiveUiState.totalArchivedSessions,
+                                    onOpenRuleManage = { isRuleManageOpen = true },
                                     onOpenArchiveVault = { isArchiveVaultOpen = true }
                                 )
                             },

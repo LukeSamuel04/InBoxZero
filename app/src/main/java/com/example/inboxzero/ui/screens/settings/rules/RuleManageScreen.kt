@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tag
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -232,7 +233,7 @@ fun RuleManageScreen(
         }
 
         // =====================================================================
-        // 2. 双栏切换胶囊（★ 高优白名单 vs 🔕 静默黑名单）+ 可收折快速添加卡
+        // 2. 全局折叠门槛速调卡 + 双栏切换胶囊（★ 高优白名单 vs 🔕 静默黑名单）+ 可收折添加卡
         // =====================================================================
         Column(
             modifier = Modifier
@@ -240,6 +241,19 @@ fun RuleManageScreen(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            ThresholdQuickCard(
+                isAutoFoldNoise = uiState.isAutoFoldNoise,
+                thresholdIndex = uiState.thresholdIndex,
+                onAutoFoldChange = { enabled ->
+                    triggerHaptic()
+                    viewModel.setAutoFoldNoise(enabled)
+                },
+                onThresholdIndexChange = { index ->
+                    triggerHaptic()
+                    viewModel.setThresholdIndex(index)
+                }
+            )
+
             SegmentedPillRow(
                 options = strings.ruleActionTabs,
                 selectedIndex = uiState.selectedActionTab,
@@ -366,6 +380,76 @@ fun RuleManageScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ThresholdQuickCard(
+    isAutoFoldNoise: Boolean,
+    thresholdIndex: Int,
+    onAutoFoldChange: (Boolean) -> Unit,
+    onThresholdIndexChange: (Int) -> Unit
+) {
+    val strings = LocalAppStrings.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = 0.8.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(14.dp)
+            )
+            .padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = null,
+                    tint = if (isAutoFoldNoise) MorandiGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f),
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.itemAutoFold,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.8.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            SecondarySwitch(
+                checked = isAutoFoldNoise,
+                onCheckedChange = onAutoFoldChange,
+                modifier = Modifier.scale(0.80f)
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isAutoFoldNoise,
+            enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+            exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+        ) {
+            SegmentedPillRow(
+                options = strings.thresholdOptions,
+                selectedIndex = thresholdIndex.coerceIn(0, 2),
+                onOptionSelected = onThresholdIndexChange,
+                optionColors = listOf(MorandiGreen, MorandiBlue, MorandiAmber)
+            )
         }
     }
 }

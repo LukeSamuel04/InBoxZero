@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 data class RuleManageUiState(
     val isLoading: Boolean = true,
     val isHapticEnabled: Boolean = true,
+    val isAutoFoldNoise: Boolean = true,
+    val thresholdIndex: Int = 1,
     val selectedActionTab: Int = 0, // 0 = WHITELIST, 1 = BLACKLIST
     val enabledTotalCount: Int = 0,
     val whitelistRules: List<InterceptRule> = emptyList(),
@@ -30,22 +32,42 @@ data class RuleManageUiState(
         get() = if (selectedActionTab == 0) whitelistRules else blacklistRules
 }
 
+private data class ThresholdPrefsSnapshot(
+    val isAutoFoldNoise: Boolean,
+    val thresholdIndex: Int,
+    val isHapticEnabled: Boolean
+)
+
 class RuleManageViewModel(
     private val ruleRepository: RuleRepository,
-    userPreferenceSettings: UserPreferenceSettings
+    private val userPreferenceSettings: UserPreferenceSettings
 ) : ViewModel() {
 
     private val _selectedActionTab = MutableStateFlow(0)
 
+    private val thresholdPrefsFlow = combine(
+        userPreferenceSettings.isAutoFoldNoise,
+        userPreferenceSettings.thresholdIndex,
+        userPreferenceSettings.isHapticEnabled
+    ) { isAutoFold, thresholdIndex, isHaptic ->
+        ThresholdPrefsSnapshot(
+            isAutoFoldNoise = isAutoFold,
+            thresholdIndex = thresholdIndex,
+            isHapticEnabled = isHaptic
+        )
+    }
+
     val uiState: StateFlow<RuleManageUiState> = combine(
         ruleRepository.getAllRulesFlow(),
         _selectedActionTab,
-        userPreferenceSettings.isHapticEnabled
-    ) { allRules, selectedTab, isHapticEnabled ->
+        thresholdPrefsFlow
+    ) { allRules, selectedTab, prefs ->
         val partitioned = partitionRulesByAction(allRules)
         RuleManageUiState(
             isLoading = false,
-            isHapticEnabled = isHapticEnabled,
+            isHapticEnabled = prefs.isHapticEnabled,
+            isAutoFoldNoise = prefs.isAutoFoldNoise,
+            thresholdIndex = prefs.thresholdIndex,
             selectedActionTab = selectedTab,
             enabledTotalCount = allRules.count { it.isEnabled },
             whitelistRules = partitioned.first,
@@ -59,6 +81,14 @@ class RuleManageViewModel(
 
     fun selectActionTab(tabIndex: Int) {
         _selectedActionTab.value = tabIndex.coerceIn(0, 1)
+    }
+
+    fun setAutoFoldNoise(enabled: Boolean) {
+        userPreferenceSettings.setAutoFoldNoise(enabled)
+    }
+
+    fun setThresholdIndex(index: Int) {
+        userPreferenceSettings.setThresholdIndex(index.coerceIn(0, 2))
     }
 
     fun addRule(

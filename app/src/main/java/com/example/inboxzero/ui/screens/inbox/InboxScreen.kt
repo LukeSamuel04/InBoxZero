@@ -25,12 +25,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +66,6 @@ import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
-import com.example.inboxzero.ui.components.inbox.InboxStatusHeader
 import com.example.inboxzero.ui.components.inbox.uiDisplayTitle
 import com.example.inboxzero.ui.components.shared.containers.CollapsibleContainer
 import com.example.inboxzero.ui.components.shared.containers.SecondaryContainer
@@ -94,6 +93,7 @@ fun InboxScreen(
     viewModel: InboxViewModel,
     isInboxVisible: Boolean = true,
     archivedSessionCount: Int = 0,
+    onOpenRuleManage: (() -> Unit)? = null,
     onOpenArchiveVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -103,8 +103,6 @@ fun InboxScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
 
-    var isStatusExpanded by rememberSaveable { mutableStateOf(false) }
-    var statusInteractionTick by remember { mutableIntStateOf(0) }
     var isFilterBarVisible by rememberSaveable { mutableStateOf(true) }
 
     var revealedArchiveCardKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -213,13 +211,6 @@ fun InboxScreen(
                 viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
                 pendingDwellMap.clear()
             }
-        }
-    }
-
-    LaunchedEffect(isStatusExpanded, statusInteractionTick) {
-        if (isStatusExpanded) {
-            delay(4000L)
-            isStatusExpanded = false
         }
     }
 
@@ -401,9 +392,6 @@ fun InboxScreen(
                                     if (isFilterBarVisible) {
                                         isFilterBarVisible = false
                                     }
-                                    if (isStatusExpanded) {
-                                        isStatusExpanded = false
-                                    }
                                     verticalAccumulator = 0f
                                 }
                             }
@@ -422,136 +410,158 @@ fun InboxScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // =================================================================
-            // 第一层：状态条区域
-            // =================================================================
-            AnimatedVisibility(
-                visible = !isStatusExpanded,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                val activeFilterSuffix = if (!isFilterBarVisible && uiState.selectedCategoryTab > 0) {
-                    val tabName = strings.inboxCategoryTabs.getOrNull(uiState.selectedCategoryTab) ?: ""
-                    if (tabName.isNotBlank()) " · $tabName" else ""
-                } else {
-                    ""
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    horizontalArrangement = if (onOpenArchiveVault != null) {
-                        Arrangement.SpaceBetween
-                    } else {
-                        Arrangement.Center
-                    },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f),
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    isStatusExpanded = true
-                                    isFilterBarVisible = true
-                                    statusInteractionTick++
-                                }
-                            )
-                    ) {
-                        Text(
-                            text = "▾ ${if (uiState.isAiEnabled) strings.inboxStatusAiActive else strings.inboxStatusBaseline}$activeFilterSuffix",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    if (onOpenArchiveVault != null) {
-                        val archivePillText = if (archivedSessionCount > 0) {
-                            "${strings.inboxBtnOpenArchiveVault} · $archivedSessionCount"
-                        } else {
-                            strings.inboxBtnOpenArchiveVault
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        triggerHaptic()
-                                        flushPendingDwellToDb()
-                                        onOpenArchiveVault()
-                                    }
-                                )
-                        ) {
-                            Text(
-                                text = archivePillText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = isStatusExpanded,
-                enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
-            ) {
-                InboxStatusHeader(
-                    isAiEngineEnabled = uiState.isAiEnabled,
-                    currentThreshold = uiState.thresholdScore,
-                    archivedSessionCount = archivedSessionCount,
-                    onOpenArchiveVault = if (onOpenArchiveVault != null) {
-                        {
-                            triggerHaptic()
-                            flushPendingDwellToDb()
-                            onOpenArchiveVault()
-                        }
-                    } else {
-                        null
-                    }
-                )
-            }
-
-            // =================================================================
-            // 第二层：四大软件性质筛选栏
+            // 顶部控制抽屉（上划沉浸收起 / 下拉丝滑呼出）：
+            // 1. 居中莫兰迪“灵动岛”一体式柔雾胶囊（左：AI 降噪与规则 › | 右：归档记录 ›）
+            // 2. 五大软件性质筛选栏 (SegmentedPillRow)
             // =================================================================
             AnimatedVisibility(
                 visible = isFilterBarVisible,
                 enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
                 exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
             ) {
-                SegmentedPillRow(
-                    options = strings.inboxCategoryTabs,
-                    selectedIndex = uiState.selectedCategoryTab,
-                    onOptionSelected = { index ->
-                        viewModel.selectCategoryTab(index)
-                        revealedArchiveCardKey = null
-                    },
-                    optionColors = listOf(
-                        null,
-                        MorandiGreen,
-                        MorandiBlue,
-                        MorandiPurple,
-                        MorandiAmber
-                    )
+                val canOpenRuleConfig = uiState.isAiEnabled && onOpenRuleManage != null
+                val leftPillText = if (uiState.isAiEnabled) {
+                    val thresholdShort = if (uiState.isAutoFoldEnabled) {
+                        "${uiState.thresholdScore}${strings.badgeUnitScore}"
+                    } else {
+                        strings.summaryFilteringOff
+                    }
+                    "${strings.inboxTopPillAiPrefix}$thresholdShort"
+                } else {
+                    strings.inboxStatusBaseline.removePrefix("●").trim()
+                }
+
+                val archivePillText = strings.inboxTopPillArchiveTemplate.replace(
+                    "%d",
+                    archivedSessionCount.toString()
                 )
+                val islandTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+                val islandTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                val islandMicroArrowColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // 第一层：复刻原版纤细低对比度质感的居中微胶囊（左：AI 降噪 | 右：归档）
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(islandTrackColor)
+                        ) {
+                            // 左半边：AI 降噪门槛
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (canOpenRuleConfig) {
+                                            Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {
+                                                    triggerHaptic()
+                                                    flushPendingDwellToDb()
+                                                    onOpenRuleManage?.invoke()
+                                                }
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(
+                                        start = 10.5.dp,
+                                        end = if (canOpenRuleConfig) 9.5.dp else 10.5.dp,
+                                        top = 3.5.dp,
+                                        bottom = 3.5.dp
+                                    )
+                            ) {
+                                Text(
+                                    text = leftPillText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = islandTextColor,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                if (canOpenRuleConfig) {
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = islandMicroArrowColor,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            // 极淡中分细竖线 + 右半边：归档记录
+                            if (onOpenArchiveVault != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.6.dp)
+                                        .height(10.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+                                        )
+                                )
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                triggerHaptic()
+                                                flushPendingDwellToDb()
+                                                onOpenArchiveVault()
+                                            }
+                                        )
+                                        .padding(start = 9.5.dp, end = 10.5.dp, top = 3.5.dp, bottom = 3.5.dp)
+                                ) {
+                                    Text(
+                                        text = archivePillText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                        color = islandTextColor,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "▸",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = islandMicroArrowColor,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 第二层：四大软件性质筛选栏
+                    SegmentedPillRow(
+                        options = strings.inboxCategoryTabs,
+                        selectedIndex = uiState.selectedCategoryTab,
+                        onOptionSelected = { index ->
+                            viewModel.selectCategoryTab(index)
+                            revealedArchiveCardKey = null
+                        },
+                        optionColors = listOf(
+                            null,
+                            MorandiGreen,
+                            MorandiBlue,
+                            MorandiPurple,
+                            MorandiAmber
+                        )
+                    )
+                }
             }
 
             if (!uiState.isLoading) {

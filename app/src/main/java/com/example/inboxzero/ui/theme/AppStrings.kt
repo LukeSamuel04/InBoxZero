@@ -259,6 +259,8 @@ data class InboxStrings(
 )
 
 data class ArchiveStrings(
+    val inboxTopPillAiPrefix: String,
+    val inboxTopPillArchiveTemplate: String,
     val inboxBtnOpenArchiveVault: String,
     val itemArchiveVault: String,
     val itemArchiveVaultSub: String,
@@ -557,6 +559,8 @@ data class AppStrings(
     val inboxVaultBtnClearAll: String get() = inbox.inboxVaultBtnClearAll
     val inboxEmptyTitle: String get() = inbox.inboxEmptyTitle
     val inboxEmptySubtitle: String get() = inbox.inboxEmptySubtitle
+    val inboxTopPillAiPrefix: String get() = archive.inboxTopPillAiPrefix
+    val inboxTopPillArchiveTemplate: String get() = archive.inboxTopPillArchiveTemplate
     val inboxBtnOpenArchiveVault: String get() = archive.inboxBtnOpenArchiveVault
     val itemArchiveVault: String get() = archive.itemArchiveVault
     val itemArchiveVaultSub: String get() = archive.itemArchiveVaultSub
@@ -872,7 +876,9 @@ val ZhStrings = AppStrings(
         inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧"
     ),
     archive = ArchiveStrings(
-        inboxBtnOpenArchiveVault = "🕘 归档",
+        inboxTopPillAiPrefix = "AI 降噪 ",
+        inboxTopPillArchiveTemplate = "归档记录：%d项",
+        inboxBtnOpenArchiveVault = "归档",
         itemArchiveVault = "历史归档消息库",
         itemArchiveVaultSub = "已收纳 %d 项会话 · 支持检索与恢复回看板",
         itemArchiveVaultSubEmpty = "暂无已归档会话 · 左划归档或清空杂音后收录于此",
@@ -909,7 +915,7 @@ val ZhStrings = AppStrings(
         sourceRuleToastWhitelisted = "★ 已将「%s」加入高优白名单",
         sourceRuleToastBlacklisted = "🔕 已将「%s」设为静默黑名单",
         sourceRuleToastRemoved = "已取消「%s」的常驻规则",
-        ruleManageTitle = "黑白名单规则",
+        ruleManageTitle = "降噪规则与门槛",
         ruleBtnAddToggle = "+ 添加",
         ruleBtnCloseAdd = "收起",
         ruleActionTabs = listOf("★ 高优白名单", "🔕 静默黑名单"),
@@ -1185,7 +1191,9 @@ val EnStrings = AppStrings(
         inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!"
     ),
     archive = ArchiveStrings(
-        inboxBtnOpenArchiveVault = "🕘 Archive",
+        inboxTopPillAiPrefix = "AI Triage ",
+        inboxTopPillArchiveTemplate = "Archived: %d",
+        inboxBtnOpenArchiveVault = "Archive",
         itemArchiveVault = "Archived History Vault",
         itemArchiveVaultSub = "%d sessions stored · Search & restore to Inbox",
         itemArchiveVaultSubEmpty = "No archived sessions yet · Archived items appear here",
@@ -1222,7 +1230,7 @@ val EnStrings = AppStrings(
         sourceRuleToastWhitelisted = "★ Added \"%s\" to VIP Whitelist",
         sourceRuleToastBlacklisted = "🔕 Muted \"%s\" via Blacklist",
         sourceRuleToastRemoved = "Removed rule for \"%s\"",
-        ruleManageTitle = "Priority & Mute Rules",
+        ruleManageTitle = "Rules & Threshold",
         ruleBtnAddToggle = "+ Add",
         ruleBtnCloseAdd = "Close",
         ruleActionTabs = listOf("★ VIP Whitelist", "🔕 Mute Blacklist"),
@@ -1498,7 +1506,9 @@ val SvStrings = AppStrings(
         inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!"
     ),
     archive = ArchiveStrings(
-        inboxBtnOpenArchiveVault = "🕘 Arkiv",
+        inboxTopPillAiPrefix = "AI-filter ",
+        inboxTopPillArchiveTemplate = "Arkiverade: %d",
+        inboxBtnOpenArchiveVault = "Arkiv",
         itemArchiveVault = "Arkiverad meddelandehistorik",
         itemArchiveVaultSub = "%d trådar lagrade · Sök & återställ till inkorg",
         itemArchiveVaultSubEmpty = "Inga arkiverade trådar ännu",
@@ -1535,7 +1545,7 @@ val SvStrings = AppStrings(
         sourceRuleToastWhitelisted = "★ Lade till \"%s\" i VIP-listan",
         sourceRuleToastBlacklisted = "🔕 Tystade \"%s\" via svartlistan",
         sourceRuleToastRemoved = "Tog bort regel för \"%s\"",
-        ruleManageTitle = "Regelhantering",
+        ruleManageTitle = "Regler & gräns",
         ruleBtnAddToggle = "+ Lägg till",
         ruleBtnCloseAdd = "Stäng",
         ruleActionTabs = listOf("★ VIP-vitlista", "🔕 Tyst svartlista"),
