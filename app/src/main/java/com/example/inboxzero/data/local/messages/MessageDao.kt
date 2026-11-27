@@ -38,6 +38,12 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE isArchived = 0 ORDER BY postTime DESC")
     fun getAllActiveMessages(): Flow<List<MessageEntity>>
 
+    @Query("SELECT * FROM messages WHERE isArchived = 1 ORDER BY COALESCE(archivedAt, postTime) DESC, postTime DESC")
+    fun getAllArchivedMessages(): Flow<List<MessageEntity>>
+
+    @Query("SELECT COUNT(DISTINCT sessionId) FROM messages WHERE isArchived = 1")
+    fun getArchivedSessionCount(): Flow<Int>
+
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND isArchived = 0 ORDER BY postTime ASC")
     fun getSessionMessagesFlow(sessionId: String): Flow<List<MessageEntity>>
 
@@ -86,6 +92,113 @@ interface MessageDao {
 
     @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId IN (:sessionIds) AND isArchived = 0 AND aiProcessStatus != 0")
     suspend fun archiveEvaluatedSessions(sessionIds: List<String>, archivedAt: Long = System.currentTimeMillis())
+
+    /**
+     * 取消归档并将会话恢复至首页看板：
+     * - 重置 `isArchived = 0, archivedAt = NULL` 并保持已读态，无缝并回首页同 sessionId 会话；
+     * - 若恢复的是早已过期的短效验证码金卡，安全归入“已过期的登录验证”折叠栏；
+     * - 若用户在归档库内刚刚手动将其改判为“即时 (tier=4)”，赋予满额 30s 置顶倒计时。
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET isArchived = 0,
+            archivedAt = NULL,
+            isRead = 1,
+            readAt = COALESCE(readAt, :now),
+            expireAt = CASE
+                WHEN userFeedbackState = 2 AND userTargetTier = 4 THEN :freshInstantExpireAt
+                ELSE expireAt
+            END,
+            isExpiredDemoted = CASE
+                WHEN userFeedbackState = 2 AND userTargetTier = 4 THEN 0
+                WHEN isTimeSensitive = 1 AND (expireAt IS NULL OR expireAt <= :now) THEN 1
+                ELSE isExpiredDemoted
+            END,
+            urgencyScore = CASE
+                WHEN userFeedbackState = 2 AND userTargetTier = 4 THEN 100
+                WHEN isTimeSensitive = 1 AND (expireAt IS NULL OR expireAt <= :now) AND userFeedbackState != 2 THEN :expiredDemotedScore
+                ELSE urgencyScore
+            END
+        WHERE sessionId = :sessionId AND isArchived = 1
+        """
+    )
+    suspend fun restoreArchivedSession(
+        sessionId: String,
+        now: Long = System.currentTimeMillis(),
+        freshInstantExpireAt: Long = now + 30_000L,
+        expiredDemotedScore: Int = 15
+    )
+
+    @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND isArchived = 1 ORDER BY postTime DESC LIMIT :limit")
+    suspend fun getRecentArchivedSessionMessages(sessionId: String, limit: Int = 10): List<MessageEntity>
+
+    @Query(
+        """
+        UPDATE messages
+        SET userFeedbackState = 1,
+            userTargetTier = NULL,
+            feedbackAt = :now,
+            isUserPromoted = 0,
+            urgencyScore = COALESCE(aiScore, urgencyScore),
+            isTimeSensitive = aiInitialIsAuth,
+            isExpiredDemoted = CASE
+                WHEN aiInitialIsAuth = 1 AND (expireAt IS NULL OR expireAt <= :now) THEN 1
+                ELSE 0
+            END
+        WHERE sessionId = :sessionId AND isArchived = 1 AND aiProcessStatus != 0
+        """
+    )
+    suspend fun confirmArchivedSessionAiAccurate(
+        sessionId: String,
+        now: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        """
+        UPDATE messages
+        SET userFeedbackState = 2,
+            userTargetTier = :targetTier,
+            feedbackAt = :now,
+            urgencyScore = :targetScore,
+            isUserPromoted = CASE WHEN :targetTier >= 2 THEN 1 ELSE 0 END,
+            isTimeSensitive = :isInstantTier,
+            expireAt = :expireAt,
+            isExpiredDemoted = 0,
+            extractedCode = COALESCE(:extractedCode, extractedCode)
+        WHERE sessionId = :sessionId AND isArchived = 1 AND aiProcessStatus != 0
+        """
+    )
+    suspend fun applyArchivedSessionTierCorrection(
+        sessionId: String,
+        targetTier: Int,
+        targetScore: Int,
+        isInstantTier: Boolean,
+        expireAt: Long?,
+        extractedCode: String?,
+        now: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        """
+        UPDATE messages
+        SET userFeedbackState = 0,
+            userTargetTier = NULL,
+            feedbackAt = NULL,
+            isUserPromoted = 0,
+            urgencyScore = COALESCE(aiScore, urgencyScore, 50),
+            isTimeSensitive = aiInitialIsAuth,
+            isExpiredDemoted = CASE
+                WHEN aiInitialIsAuth = 1 AND (expireAt IS NULL OR expireAt <= :now) THEN 1
+                ELSE 0
+            END
+        WHERE sessionId = :sessionId AND isArchived = 1 AND aiProcessStatus != 0
+        """
+    )
+    suspend fun resetArchivedSessionFeedback(
+        sessionId: String,
+        now: Long = System.currentTimeMillis()
+    )
 
     @Query(
         """

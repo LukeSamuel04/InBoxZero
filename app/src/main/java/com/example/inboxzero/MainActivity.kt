@@ -30,6 +30,8 @@ import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
 import com.example.inboxzero.ui.screens.analytics.AnalyticsViewModel
+import com.example.inboxzero.ui.screens.archive.ArchiveVaultScreen
+import com.example.inboxzero.ui.screens.archive.ArchiveVaultViewModel
 import com.example.inboxzero.ui.screens.inbox.InboxScreen
 import com.example.inboxzero.ui.screens.inbox.InboxViewModel
 import com.example.inboxzero.ui.screens.settings.CloudApiConsoleScreen
@@ -50,6 +52,14 @@ class MainActivity : ComponentActivity() {
     private val analyticsViewModel: AnalyticsViewModel by viewModels {
         val app = application as InboxZeroApplication
         AnalyticsViewModel.provideFactory(
+            repository = app.repository,
+            userPreferenceSettings = app.userPreferenceSettings
+        )
+    }
+
+    private val archiveVaultViewModel: ArchiveVaultViewModel by viewModels {
+        val app = application as InboxZeroApplication
+        ArchiveVaultViewModel.provideFactory(
             repository = app.repository,
             userPreferenceSettings = app.userPreferenceSettings
         )
@@ -79,8 +89,10 @@ class MainActivity : ComponentActivity() {
             val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
             val selectedChannel by userPreferenceSettings.selectedEndpointChannel.collectAsState()
             val settingsAiUiState by settingsViewModel.aiUiState.collectAsState()
+            val archiveUiState by archiveVaultViewModel.uiState.collectAsState()
 
             var isCloudConsoleOpen by rememberSaveable { mutableStateOf(false) }
+            var isArchiveVaultOpen by rememberSaveable { mutableStateOf(false) }
 
             // Android 17 (API 37+) 模拟器直连 10.0.2.2 与局域网 Wi-Fi 扫描需要申请本地网络运行时权限
             val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
@@ -129,7 +141,9 @@ class MainActivity : ComponentActivity() {
                             inboxPageContent = { isInboxPageCurrent ->
                                 InboxScreen(
                                     viewModel = inboxViewModel,
-                                    isInboxVisible = isInboxPageCurrent && !isCloudConsoleOpen
+                                    isInboxVisible = isInboxPageCurrent && !isCloudConsoleOpen && !isArchiveVaultOpen,
+                                    archivedSessionCount = archiveUiState.totalArchivedSessions,
+                                    onOpenArchiveVault = { isArchiveVaultOpen = true }
                                 )
                             },
                             analyticsPageContent = {
@@ -140,10 +154,30 @@ class MainActivity : ComponentActivity() {
                                     viewModel = settingsViewModel,
                                     userPreferenceSettings = userPreferenceSettings,
                                     isDarkModeEffective = isDarkModeEffective,
+                                    archivedSessionCount = archiveUiState.totalArchivedSessions,
+                                    onOpenArchiveVault = { isArchiveVaultOpen = true },
                                     onOpenCloudConsole = { isCloudConsoleOpen = true }
                                 )
                             }
                         )
+
+                        // 独立二级全屏页面：历史归档消息库
+                        AnimatedVisibility(
+                            visible = isArchiveVaultOpen,
+                            enter = slideInHorizontally(
+                                initialOffsetX = { fullWidth -> fullWidth / 4 },
+                                animationSpec = tween(durationMillis = 220)
+                            ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                            exit = slideOutHorizontally(
+                                targetOffsetX = { fullWidth -> fullWidth / 4 },
+                                animationSpec = tween(durationMillis = 200)
+                            ) + fadeOut(animationSpec = tween(durationMillis = 160))
+                        ) {
+                            ArchiveVaultScreen(
+                                viewModel = archiveVaultViewModel,
+                                onNavigateBack = { isArchiveVaultOpen = false }
+                            )
+                        }
 
                         // 独立二级全屏页面：线上云端 API 管理控制台
                         AnimatedVisibility(

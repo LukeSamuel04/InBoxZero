@@ -205,6 +205,20 @@ class MessageRepository(
     }
 
     /**
+     * 历史归档消息库响应式会话流（仅聚合 `isArchived = 1` 的消息，完整保留 `latestArchivedAt` 与 `latestPostTime`）
+     */
+    fun getArchivedSessions(): Flow<List<InboxSession>> {
+        return messageDao.getAllArchivedMessages()
+            .map { entities ->
+                aggregateEntitiesToSessions(entities = entities, isPendingGroup = false)
+            }
+    }
+
+    fun getArchivedSessionCount(): Flow<Int> {
+        return messageDao.getArchivedSessionCount()
+    }
+
+    /**
      * 批量落盘看板实测的会话级查看与交互毫秒数
      */
     suspend fun recordSessionViewDurations(deltasBySessionId: Map<String, Long>) {
@@ -288,12 +302,17 @@ class MessageRepository(
                     (feedbackState != UserFeedbackState.CORRECTED) &&
                     !isUserPromoted
 
+                val latestArchivedAt = chronologicalEntities
+                    .mapNotNull { it.interactionState.archivedAt }
+                    .maxOrNull()
+
                 InboxSession(
                     sessionId = sessionId,
                     packageName = latestEntity.packageName,
                     appDisplayName = resolveAppDisplayName(latestEntity.packageName),
                     appCategory = AppCategory.fromCode(latestEntity.packageName.let { latestEntity.appCategory }),
                     latestPostTime = activeInstantEntity?.postTime ?: latestEntity.postTime,
+                    latestArchivedAt = latestArchivedAt,
                     messageType = latestEntity.senderInfo.messageType,
                     isMentioned = hasUnreadMention,
                     groupName = latestEntity.senderInfo.groupName,
@@ -395,6 +414,63 @@ class MessageRepository(
         if (sessionIds.isNotEmpty()) {
             messageDao.archiveEvaluatedSessions(sessionIds)
         }
+    }
+
+    /**
+     * 取消归档并将会话恢复回首页看板：
+     * 若恢复的消息此前在待处理态 (`aiProcessStatus == 0`) 就被提前归档，且当前处于 AI 开启模式，自动触发调度器补算。
+     */
+    suspend fun restoreArchivedSession(sessionId: String) {
+        val now = System.currentTimeMillis()
+        messageDao.restoreArchivedSession(
+            sessionId = sessionId,
+            now = now,
+            freshInstantExpireAt = now + InstantCardConstants.DEFAULT_TTL_MILLIS,
+            expiredDemotedScore = InstantCardConstants.EXPIRED_DEMOTED_SCORE
+        )
+
+        val isAiEnabled = userPreferenceSettings?.isAiEngineEnabled?.value ?: true
+        if (isAiEnabled) {
+            val pendingAfterRestore = messageDao.getRecentSessionMessages(sessionId, limit = 5)
+                .firstOrNull { it.aiMetadata.aiProcessStatus == 0 }
+            if (pendingAfterRestore != null) {
+                onPendingMessageInserted?.invoke(sessionId, mapToModel(pendingAfterRestore))
+            }
+        }
+    }
+
+    suspend fun confirmArchivedSessionFeedbackAccurate(sessionId: String) {
+        messageDao.confirmArchivedSessionAiAccurate(sessionId)
+    }
+
+    suspend fun submitArchivedSessionTierCorrection(
+        sessionId: String,
+        tier: FeedbackRatingTier
+    ) {
+        val isInstantTier = (tier == FeedbackRatingTier.INSTANT)
+        val now = System.currentTimeMillis()
+        val extractedCode = if (isInstantTier) {
+            messageDao.getRecentArchivedSessionMessages(sessionId, limit = 5)
+                .firstNotNullOfOrNull { msg ->
+                    InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
+                }
+        } else {
+            null
+        }
+
+        messageDao.applyArchivedSessionTierCorrection(
+            sessionId = sessionId,
+            targetTier = tier.level,
+            targetScore = tier.canonicalScore,
+            isInstantTier = isInstantTier,
+            expireAt = if (isInstantTier) now else null,
+            extractedCode = extractedCode,
+            now = now
+        )
+    }
+
+    suspend fun resetArchivedSessionFeedback(sessionId: String) {
+        messageDao.resetArchivedSessionFeedback(sessionId)
     }
 
     suspend fun markSessionRepliedAndArchived(sessionId: String) {

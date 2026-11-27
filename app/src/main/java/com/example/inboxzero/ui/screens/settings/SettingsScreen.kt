@@ -88,6 +88,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     userPreferenceSettings: UserPreferenceSettings,
     isDarkModeEffective: Boolean,
+    archivedSessionCount: Int = 0,
+    onOpenArchiveVault: () -> Unit = {},
     onOpenCloudConsole: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -493,7 +495,41 @@ fun SettingsScreen(
             isExpanded = isDataExpanded,
             onExpandChange = { isDataExpanded = it }
         ) {
+            val archiveSubText = if (archivedSessionCount > 0) {
+                strings.itemArchiveVaultSub.replace("%d", archivedSessionCount.toString())
+            } else {
+                strings.itemArchiveVaultSubEmpty
+            }
+
             Column(modifier = Modifier.fillMaxWidth()) {
+                SettingItemBase(
+                    title = strings.itemArchiveVault,
+                    subtitle = archiveSubText,
+                    onClick = onOpenArchiveVault,
+                    trailingContent = {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.07f))
+                                .border(
+                                    0.8.dp,
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = strings.btnOpenArchiveVaultShort,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                )
+
+                SettingItemDivider()
+
                 SettingSwitchItem(
                     title = strings.itemDebugAllChannels,
                     subtitle = strings.itemDebugAllChannelsSub,
