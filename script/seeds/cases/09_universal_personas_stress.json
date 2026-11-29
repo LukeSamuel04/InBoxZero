@@ -1,0 +1,148 @@
+{
+  "name": "全人群多职业民生防过载综合盲测集（零校园特例）",
+  "description": "完全脱离高校科研场景，模拟『连锁商超店员 + 有娃家长 + 差旅职员 + 小区业主』的真实民生消息洪流。既可无规则裸测通用标尺（-ClearRules），也可配合内置 5 条大众生活规则（-ApplyRules）测试泛化与防误杀。",
+  "clearBefore": false,
+  "recommendedRules": [
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "驾照考试",
+      "label": "驾照考试"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "体检复查",
+      "label": "体检复查"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "KEYWORD",
+      "value": "排班表",
+      "label": "排班表"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "福利",
+      "label": "福利"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "SESSION_SOURCE",
+      "value": "生鲜特卖天天抢",
+      "label": "生鲜特卖天天抢"
+    }
+  ],
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "国家医保服务平台",
+      "content": "【医保电子凭证】您的登录动态验证码为 638105，请在 5 分钟内完成验证，切勿告知他人。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "生鲜特卖天天抢",
+      "content": "晚市清仓大甩卖！精品红富士苹果 3.9 元一斤，进群接龙立减 5 元！"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "三年级(2)班家校沟通群",
+      "senderName": "班主任王老师",
+      "isMentioned": true,
+      "content": "@乐乐家长 孩子刚上体育课不小心扭伤了脚踝，现在在学校医务室冰敷观察，看到麻烦立刻给我回个电话！"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
+      "messageType": 3,
+      "senderName": "招商银行",
+      "content": "【代发薪资入账】您尾号 3092 储蓄账户入账人民币 6,480.00 元（摘要：11月门店实发工资），当前活期余额 18,920.50 元。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 3,
+      "senderName": "阳光花园物业服务中心",
+      "content": "【紧急停水通知】因市政供水主管道突发抢修，今日 14:00 至 18:30 全小区暂停供水，请各位住户提前做好储水准备并关好水龙头。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.MobileTicket",
+      "messageType": 3,
+      "senderName": "铁路12306",
+      "content": "【行程变更提醒】您今日乘坐的 G108 次列车检票口已变更为 12B 检票口，列车将于发车前 5 分钟停止检票，请合理安排进站时间。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.cainiao.wireless",
+      "messageType": 3,
+      "senderName": "菜鸟驿站",
+      "content": "您的生鲜冷链包裹已到达阳光花园东门驿站冷柜，请凭取件码 6-2-3081 尽快取走以免化冻。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "交管12123",
+      "content": "【车管业务通知】您的机动车科目三道路驾驶技能预约申请已审核通过，考试场次为下周三上午第一场，请携带身份证准时参考。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 3,
+      "senderName": "市中心医院消化内科",
+      "content": "您上周五完成的碳13呼气检测与胃肠镜病理报告已全部出炉，可在门诊小程序查阅医生解读建议。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.wework",
+      "messageType": 2,
+      "groupName": "鲜丰超市城西店工作群",
+      "senderName": "副店长老赵",
+      "content": "下周一至周日的早晚班排班表初稿已经发在群文件里了，家里有事需要调休的同事请在周四下班前私信我登记。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.wework",
+      "messageType": 3,
+      "senderName": "公司人事行政部",
+      "content": "【职工待遇发放】关于本年度一线门店员工防暑降温福利津贴 400 元已随本月薪资一并发放至工资卡的通知。"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "大参林健康会员",
+      "content": "【会员日福利】全场维生素蛋白粉满 200 立减 60 元！凭专属福利码 VIP666 到店消费免费领土鸡蛋一盒，退订回T"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "3栋邻居张姐",
+      "content": "妹子，你们家上周末团购的那家散养土鸡蛋味道咋样？要是新鲜不腥我也跟着买一板~"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "阳光花园顺风拼车群",
+      "senderName": "7栋老陈",
+      "content": "明早 8 点半有没有顺路去市民中心地铁站的邻居？车上还有两个空位，A油费就行~"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.ss.android.ugc.aweme",
+      "messageType": 3,
+      "senderName": "抖音消息",
+      "content": "『家常菜阿杰』赞了你的评论：这道辣椒炒肉看着太下饭了！"
+    }
+  ]
+}

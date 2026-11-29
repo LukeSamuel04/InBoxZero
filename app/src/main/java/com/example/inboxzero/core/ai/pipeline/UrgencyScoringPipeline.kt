@@ -9,23 +9,32 @@ import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
+import com.example.inboxzero.core.ai.rules.LocalRuleEvaluation
+import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
+import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
-import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.data.repository.MessageRepository
+import com.example.inboxzero.data.repository.RuleRepository
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
- * 紧急度评分混合编排管线 (Urgency Scoring Pipeline)
+ * 紧急度评分神经符号混合编排管线 (Neuro-Symbolic Urgency Scoring Pipeline)
  *
- * 完整评分与降级规范参见项目文档 `docs/scoring_logic.md`。
+ * 五阶段核心契约：
+ * 1. 读取当前启用态黑白名单与关注话题规则快照；若命中硬来源黑名单（且无短效登录验证豁免信号），0ms 直通 `status = 2, score = 10`；
+ * 2. 本地引擎同步计算四维启发式分 `ruleScore` 与 3 分钟突发到达修正分 `poissonScore`；
+ * 3. 在线推理仅注入 `✦ 关注话题`（绝不向 Prompt 暴露黑名单屏蔽词防幻觉），提取 `isPromoOrSpam` 与 `matchesFocusTopic` 纯布尔判断；
+ * 4. 本地确定性裁决器按 `P0 金卡 -> P1 显式白名单 (>=88) -> P2 关注话题 (>=82) -> P3 屏蔽词+促销双重确认 (10 vs 正事豁免) -> P4 混合突发微调` 生成最终 `urgencyScore`；
+ * 5. 断网或端点失效时采用带「四不拦」正事保护伞的 `ruleScore` 降级落盘 (`status = 3`)，完整保留 `aiScore / ruleScore / poissonScore` 独立科研列。
  */
 class UrgencyScoringPipeline(
     private val repository: MessageRepository,
     private val configProvider: AiConfigProvider,
     private val userPreferenceSettings: UserPreferenceSettings,
+    private val ruleRepository: RuleRepository? = null,
     private val llmClient: OpenAiCompatibleClient = OpenAiCompatibleClient(
         requestAdapter = configProvider.requestAdapter,
         responseSanitizer = configProvider.responseSanitizer,
@@ -35,24 +44,68 @@ class UrgencyScoringPipeline(
     @Volatile
     private var lastConfirmedLocalModel: String? = null
 
-    suspend fun evaluateAndPersistSession(sessionId: String) {
+    suspend fun evaluateAndPersistSession(
+        sessionId: String,
+        allowReevaluatingDegraded: Boolean = false
+    ) {
         val recentDesc = repository.getRecentSessionMessages(sessionId = sessionId, limit = 8)
         if (recentDesc.isEmpty()) return
 
         val hasPending = recentDesc.any { it.aiMetadata.aiProcessStatus == 0 }
-        if (!hasPending) return
+        val hasDegraded = allowReevaluatingDegraded && recentDesc.any { it.aiMetadata.aiProcessStatus == 3 }
+        if (!hasPending && !hasDegraded) return
 
         val chronologicalContext = recentDesc.sortedBy { it.postTime }
         val latestEntity = chronologicalContext.last()
+
+        val enabledRules = ruleRepository?.getEnabledRulesSnapshot().orEmpty()
+        val ruleMatch = RuleEngineEvaluator.matchSessionRules(
+            chronologicalMessages = chronologicalContext,
+            enabledRules = enabledRules
+        )
+
+        val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
+            packageName = latestEntity.packageName,
+            title = latestEntity.title,
+            content = latestEntity.content
+        )
+
+        val recentCountIn3m = repository.countSessionMessagesSince(
+            sessionId = sessionId,
+            sinceMillis = latestEntity.postTime - LocalRuleScoringEngine.BURST_WINDOW_MILLIS
+        )
+        val localEval = LocalRuleScoringEngine.evaluate(
+            chronologicalMessages = chronologicalContext,
+            recentCountIn3m = recentCountIn3m,
+            ruleMatch = ruleMatch
+        )
+
+        // 硬来源黑名单兜底防线（短效登录验证码信号始终优先豁免）
+        if (ruleMatch.shouldShortCircuitHardBlacklist && !hasAuthSignal) {
+            repository.updateSessionAiResult(
+                sessionId = sessionId,
+                status = 2,
+                summary = null,
+                score = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
+                aiScore = null,
+                ruleScore = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
+                poissonScore = localEval.poissonScore,
+                smartReplies = emptyList()
+            )
+            return
+        }
+
         val endpoint = configProvider.currentEndpointConfig()
 
         // 若当前选中局域网或线上 API 但尚未配置任何有效端点，0ms 直接走离线降级策略，绝不回连其他通道或空转重试
         if (endpoint.isUnconfiguredSentinel) {
-            applyOfflineFallback(
-                sessionId = sessionId,
-                chronologicalContext = chronologicalContext,
-                reason = "当前算力通道尚未完成端点配置"
-            )
+            if (hasPending) {
+                applyOfflineFallback(
+                    sessionId = sessionId,
+                    localEval = localEval,
+                    reason = "当前算力通道尚未完成端点配置"
+                )
+            }
             return
         }
 
@@ -72,7 +125,9 @@ class UrgencyScoringPipeline(
             sessionId = sessionId,
             appDisplayName = appName,
             contextMessages = chronologicalContext,
-            targetLanguage = currentLanguage
+            targetLanguage = currentLanguage,
+            focusTopics = ruleMatch.activeFocusTopics,
+            recentBurstCount3m = recentCountIn3m
         )
 
         var retryAttempt = 0
@@ -87,10 +142,12 @@ class UrgencyScoringPipeline(
             val slotDelayMs = configProvider.requestAdapter.reserveDispatchDelayMillis(endpoint)
             val effectiveWaitMs = maxOf(retryDelayMs, slotDelayMs)
 
-            Log.w(
-                TAG,
-                "⚠️ 第 ${retryAttempt + 1} 次调用模型 [${endpoint.modelName}] 遇阻，${effectiveWaitMs}ms 后执行错峰重试: ${currentError?.message}"
-            )
+            runCatching {
+                Log.w(
+                    TAG,
+                    "⚠️ 第 ${retryAttempt + 1} 次调用模型 [${endpoint.modelName}] 遇阻，${effectiveWaitMs}ms 后执行错峰重试: ${currentError?.message}"
+                )
+            }
             delay(effectiveWaitMs)
             retryAttempt++
             analysisResult = llmClient.analyzeSession(
@@ -98,7 +155,9 @@ class UrgencyScoringPipeline(
                 sessionId = sessionId,
                 appDisplayName = appName,
                 contextMessages = chronologicalContext,
-                targetLanguage = currentLanguage
+                targetLanguage = currentLanguage,
+                focusTopics = ruleMatch.activeFocusTopics,
+                recentBurstCount3m = recentCountIn3m
             )
         }
 
@@ -116,11 +175,6 @@ class UrgencyScoringPipeline(
                     )
                 }
 
-                val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
-                    packageName = latestEntity.packageName,
-                    title = latestEntity.title,
-                    content = latestEntity.content
-                )
                 val numericOtp = chronologicalContext.asReversed().firstNotNullOfOrNull { msg ->
                     InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
                 }
@@ -134,19 +188,43 @@ class UrgencyScoringPipeline(
                         (llmOutput.isVerificationCode && (hasAuthSignal || numericOtp != null))
                     )
 
-                val finalScore = if (isGoldenAuth) 100 else llmOutput.aiScore
+                // 重新快照一次最新启用态规则，确保推理等待期间用户刚点的加白/静默也实时反映在结果上
+                val latestRules = ruleRepository?.getEnabledRulesSnapshot() ?: enabledRules
+                val freshRuleMatch = if (latestRules === enabledRules) {
+                    ruleMatch
+                } else {
+                    RuleEngineEvaluator.matchSessionRules(chronologicalContext, latestRules)
+                }
+
+                val finalDecision = RuleEngineEvaluator.arbitrateOnlineScore(
+                    aiScore = llmOutput.aiScore,
+                    isGoldenAuth = isGoldenAuth,
+                    isPromoOrSpam = llmOutput.isPromoOrSpam,
+                    matchesFocusTopic = llmOutput.matchesFocusTopic,
+                    ruleMatch = freshRuleMatch,
+                    localEval = localEval
+                )
+                val finalScore = finalDecision.finalScore
+
                 val expireAt = if (isGoldenAuth) {
                     System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
                 } else null
 
                 val extractedCode = when {
                     isGoldenAuth -> numericOtp
-                    llmOutput.aiScore >= 40 -> {
+                    finalScore >= 40 || llmOutput.aiScore >= 40 -> {
                         chronologicalContext.asReversed().firstNotNullOfOrNull { msg ->
                             InstantNotificationDetector.extractParcelPickupCode("${msg.title} ${msg.content}")
                         }
                     }
                     else -> null
+                }
+
+                runCatching {
+                    Log.i(
+                        TAG,
+                        "✅ 会话分级完成 [$sessionId]: policy=${finalDecision.appliedPolicyTag}, final=$finalScore (ai=${llmOutput.aiScore}, rule=${localEval.ruleScore}, poisson=${localEval.poissonScore})"
+                    )
                 }
 
                 repository.updateSessionAiResult(
@@ -155,9 +233,9 @@ class UrgencyScoringPipeline(
                     summary = llmOutput.summary.ifBlank { null },
                     score = finalScore,
                     aiScore = llmOutput.aiScore,
-                    ruleScore = null,
-                    poissonScore = null,
-                    smartReplies = if (isGoldenAuth) emptyList() else llmOutput.smartReplies,
+                    ruleScore = localEval.ruleScore,
+                    poissonScore = localEval.poissonScore,
+                    smartReplies = if (isGoldenAuth || finalScore < 20) emptyList() else llmOutput.smartReplies,
                     isTimeSensitive = isGoldenAuth,
                     expireAt = expireAt,
                     extractedCode = extractedCode
@@ -173,11 +251,17 @@ class UrgencyScoringPipeline(
                         updatedTier = configProvider.requestAdapter.currentEffectiveTier(endpoint)
                     )
                 }
-                applyOfflineFallback(
-                    sessionId = sessionId,
-                    chronologicalContext = chronologicalContext,
-                    reason = error.message ?: "Unknown AI error"
-                )
+                if (hasPending) {
+                    applyOfflineFallback(
+                        sessionId = sessionId,
+                        localEval = localEval,
+                        reason = error.message ?: "Unknown AI error"
+                    )
+                } else {
+                    runCatching {
+                        Log.w(TAG, "🌐 联网静默补评暂未成功，保留原 status=3 稳态显示 [$sessionId]: ${error.message}")
+                    }
+                }
             }
         )
     }
@@ -216,29 +300,34 @@ class UrgencyScoringPipeline(
 
     private suspend fun applyOfflineFallback(
         sessionId: String,
-        chronologicalContext: List<MessageEntity>,
+        localEval: LocalRuleEvaluation,
         reason: String
     ) {
         when (configProvider.offlineFallbackMode) {
             OfflineFallbackMode.KEEP_PENDING -> {
-                Log.w(
-                    TAG,
-                    "⏸️ 模型不可达 ($reason)，当前策略为 KEEP_PENDING，保留 status=0 等待后续重试: $sessionId"
-                )
+                runCatching {
+                    Log.w(
+                        TAG,
+                        "⏸️ 模型不可达 ($reason)，当前策略为 KEEP_PENDING，保留 status=0 等待后续重试: $sessionId"
+                    )
+                }
             }
 
             OfflineFallbackMode.LOCAL_HEURISTIC -> {
-                val fallbackScore = computeLocalFallbackScore(chronologicalContext)
-                Log.e(
-                    TAG,
-                    "🛡️ 模型调用最终失败 ($reason)，触发本地启发式降级 (status=3, fallbackScore=$fallbackScore): $sessionId"
-                )
+                runCatching {
+                    Log.e(
+                        TAG,
+                        "🛡️ 模型调用最终失败 ($reason)，触发本地启发式降级 (status=3, ruleScore=${localEval.ruleScore}, poisson=${localEval.poissonScore}): $sessionId"
+                    )
+                }
                 repository.updateSessionAiResult(
                     sessionId = sessionId,
                     status = 3,
                     summary = null,
-                    score = fallbackScore,
+                    score = localEval.ruleScore,
                     aiScore = null,
+                    ruleScore = localEval.ruleScore,
+                    poissonScore = localEval.poissonScore,
                     smartReplies = emptyList()
                 )
             }
@@ -246,47 +335,42 @@ class UrgencyScoringPipeline(
     }
 
     /**
-     * 离线/断连状态下的确定性启发式兜底评分器 (status = 3)
+     * 供兼容旧调用的纯本地启发式评分入口
      */
     internal fun computeLocalFallbackScore(messages: List<MessageEntity>): Int {
-        val latest = messages.last()
-        val combinedText = "${latest.title} ${latest.content}".lowercase(Locale.ROOT)
-        val hasMention = messages.any { !it.interactionState.isRead && it.senderInfo.isMentioned }
-        val category = AppCategory.fromCode(latest.appCategory)
-
-        if (CRITICAL_CREDENTIAL_KEYWORDS.any { combinedText.contains(it) }) {
-            return 88
-        }
-
-        if (PROMO_NOISE_KEYWORDS.any { combinedText.contains(it) }) {
-            return 12
-        }
-
-        return when {
-            hasMention -> 76
-            latest.senderInfo.messageType == 1 && category == AppCategory.WORK -> 64
-            latest.senderInfo.messageType == 1 -> 56
-            latest.senderInfo.messageType == 2 && category == AppCategory.WORK -> 48
-            latest.senderInfo.messageType == 2 -> 28
-            else -> 22
-        }
+        val emptyMatch = RuleEngineEvaluator.matchSessionRules(messages, emptyList())
+        return LocalRuleScoringEngine.evaluate(
+            chronologicalMessages = messages,
+            recentCountIn3m = messages.size,
+            ruleMatch = emptyMatch
+        ).ruleScore
     }
 
     private fun resolveSimpleAppName(packageName: String): String {
         val lower = packageName.lowercase(Locale.ROOT)
         return when {
+            lower.contains("apps.messaging") || lower.endsWith(".mms") || lower.contains("android.mms") -> "SMS (Text Message)"
             lower.contains("tencent.mm") || lower.contains("wechat") -> "WeChat"
+            lower.contains("wework") -> "WeCom (Work)"
             lower.contains("rimet") || lower.contains("ding") -> "DingTalk"
+            lower.contains("feishu") || lower.contains("lark") -> "Feishu"
             lower.contains("mobileqq") || lower.contains(".qq") -> "QQ"
-            lower.contains("outlook") -> "Outlook"
+            lower.contains("outlook") || lower.contains("gm") && lower.contains("google") -> "Email"
             lower.contains("canvas") -> "Canvas"
             lower.contains("telegram") -> "Telegram"
+            lower.contains("whatsapp") -> "WhatsApp"
             lower.contains("xhs") || lower.contains("xingin") -> "Xiaohongshu"
+            lower.contains("aweme") || lower.contains("tiktok") -> "Douyin/TikTok"
             lower.contains("jingdong") || lower.contains(".jd.") -> "JD"
             lower.contains("taobao") -> "Taobao"
-            lower.contains("cmbchina") -> "CMB Bank"
-            lower.contains("sf.activity") -> "SF Express"
-            lower.contains("authenticator") -> "Google Authenticator"
+            lower.contains("pinduoduo") -> "Pinduoduo"
+            lower.contains("meituan") || lower.contains("sankuai") -> "Meituan"
+            lower.contains("ele") -> "Eleme"
+            lower.contains("alipay") || lower.contains("eg.android.alipaygphone") -> "Alipay"
+            lower.contains("cmbchina") || lower.contains("icbc") || lower.contains("ccb") || lower.contains("abchina") || lower.contains("bank") -> "Bank App"
+            lower.contains("railway") || lower.contains("12306") -> "Railway 12306"
+            lower.contains("cainiao") || lower.contains("sf.activity") -> "Parcel Logistics"
+            lower.contains("authenticator") -> "Authenticator"
             lower.contains("github") -> "GitHub"
             lower.contains("steam") -> "Steam"
             else -> packageName.substringAfterLast('.')
@@ -295,15 +379,5 @@ class UrgencyScoringPipeline(
 
     companion object {
         private const val TAG = "InboxZero_Pipeline"
-
-        private val CRITICAL_CREDENTIAL_KEYWORDS = listOf(
-            "验证码", "动态码", "校验码", "取件码", "提货码",
-            "verification code", "security code", "authentication code", "two-factor"
-        )
-
-        private val PROMO_NOISE_KEYWORDS = listOf(
-            "退订", "回t", "满减", "限时疯抢", "百亿补贴",
-            "优惠券", "神券", "折扣特惠", "戳此抢购", "unsubscribe"
-        )
     }
 }

@@ -1,18 +1,18 @@
-# InBoxZero 远程测试数据注入与场景压测规范（`script/seeds`）
+# InBoxZero 远程测试数据注入与全人群场景压测规范（`script/seeds`）
 
-> **文档定位**：统一说明 Windows 开发机遥控 Android 模拟器进行数据库清理、靶向机制验证与全链路综合压力测试的工具链及 6 套标准用例。评分与防抖底层规则请配合参阅同目录下的 [scoring_logic.md](./scoring_logic.md)。
+> **文档定位**：统一说明 Windows 开发机遥控 Android 模拟器/真机进行数据库清理、靶向机制验证、**全人群零泄题盲测对比（云端商业 API vs 本地 35B）**及**真实信噪比「大海捞针（~18% 重点 vs ~82% 杂音）」压力测试**的工具链与 12 套标准用例。底层评分与防抖契约请配合参阅同目录下的 [scoring_logic.md](./scoring_logic.md)。
 
 ---
 
 ## 1. 安全隔离与自动清库执行架构
 
 1. **Debug 源集物理隔离**：端侧接收器 [DebugSeedReceiver.kt](../app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt) 仅存在于 `app/src/debug/` 目录下，正式版 Release 打包时自动物理剔除，主工程 `src/main` 零硬编码测试脏数据。
-2. **默认“先清场、再注入”两步流水线**：
-   每次执行 [inject_seed.ps1](../script/seeds/inject_seed.ps1) 或 [test_instant_golden.ps1](../script/seeds/test_instant_golden.ps1) 时，**第一步默认自动调用 [reset_db.ps1](../script/seeds/reset_db.ps1)**：
-   - **Step 1（清理脏状态）**：中断未播完的延时剧本协程 -> 取消后台所有排队中的 AI 防抖计时器 -> 物理清空热宽表（`messages`）与原始抓包冷表（`notification_raw_logs`） -> 续期 `adb reverse tcp:11434 tcp:11434` 本地 Ollama 映射隧道，并等待 `400ms` 落定；
-   - **Step 2（投喂新剧本）**：将 UTF-8 `.json` 剧本推入应用专属 `externalCacheDir` 并触发广播回放。
-3. **旧安装包自动防呆巡检**：
-   - 脚本启动时自动比对本机最新编译的 `app-debug.apk` 时间与模拟器内安装包的 `lastUpdateTime`；若发现本机改了代码但尚未覆盖安装进模拟器，终端会输出黄色警告，支持追加 `-InstallApk` 一键覆盖重装并拉起应用。
+2. **默认“先清消息、保留规则、再注入”流水线**：
+   每次执行 [inject_seed.ps1](../script/seeds/inject_seed.ps1) 时，**第一步默认自动调用 [reset_db.ps1](../script/seeds/reset_db.ps1)**：
+   - **Step 1（清理脏消息，默认保留已设规则）**：中断未播完的延时剧本协程 -> 取消后台所有排队中的 AI 防抖计时器 -> 物理清空热宽表（`messages`）与原始抓包冷表（`notification_raw_logs`）（默认保留 `intercept_rules` 表中的黑白名单与关注话题，方便在云端模型与本地 35B 之间重跑同一套规则；若需清空规则可追加 `-ClearRules`）；
+   - **Step 2（可选一键换装配套规则 + 投喂新剧本）**：若追加 **`-ApplyRules`**，接收器会**先彻底清空旧规则，再干净写入剧本内置的 `"recommendedRules"` 标准规则包**，杜绝手输残留冲突。
+3. **提示词与测试集 100% 物理隔离（零泄题保证）**：
+   System Prompt 采用面向全社会各职业用户的「时间紧迫性 + 切身利害/安心确认价值（Peace-of-Mind Closure）」抽象维度，**不包含任何测试集专有词条**，确保所有实测均为真实零样本泛化（Zero-Shot Generalization）。
 
 ---
 
@@ -20,78 +20,82 @@
 
 在项目根目录下打开 PowerShell（如 Android Studio 底部 **Terminal**）：
 
-### A. 交互式菜单选择注入（日常最常用）
 ```powershell
+# 1. 交互式菜单选择注入（输入 1..12 选择剧本，输入 0 仅清空消息）
 powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1
-```
-输入数字 **`1..6`** 自动先清库再注入对应场景；输入 **`0`** 仅清空数据库。
 
-### B. 命令行直达指定用例 / 切换本地模型对比 / 顺带重装最新包
-```powershell
-# 一键清库并运行 06 号全景综合压测集（18 条消息 / 12 个会话）
-powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 06
+# 2. 【最贴近真实生活信噪比 · 大海捞针三连测】（强烈建议将顶部折叠门槛调至「标准 40分」或「严格 60分」观察！）
+# 10号：上班族/商超店员午休洪流（18会话：仅 3 个真重点 vs 15 个电商/视频/团购/养生噪音）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 10 -ApplyRules
 
-# 指定切换为本地其它模型（如 qwen3.5:2b 或 qwen3.6:35b-a3b）跑同一套用例横向对比
-powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 05 -Model "qwen3.5:2b"
+# 11号：校园网购与水群轰炸（17会话：仅 3 个真重点 vs 14 个闲置/开黑/3种假「补贴」广告陷阱）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 11 -ApplyRules
 
-# 若刚用 Gradle 改过源码编译完，加 -InstallApk 自动覆盖重装最新 APK 后再清库注入
-powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 02 -InstallApk
+# 12号：周末家庭与自由职业噪音海（16会话：仅 3 个真重点 vs 13 个代购群/续课私信/分期优惠推销）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 12 -ApplyRules
 
-# 显式叠加模式（加 -Append 跳过清库，保留当前屏幕上的卡片直接往上追加）
-powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 02 -Append
-```
+# 3. 同一套大海捞针用例做「无规则裸测 (-ClearRules)」vs「开规则打捞 (-ApplyRules)」前后对比
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 10 -ClearRules
 
-### C. 金色强时效卡片专项快捷脚本
-```powershell
-# 自动清库并启动 02 号金卡与假验证码防误判全流程（30s 倒计时退火）
-powershell -ExecutionPolicy Bypass -File .\script\seeds\test_instant_golden.ps1
+# 2. 运行 07 号规则与防误伤专项集（先清空旧规则并自动装入 7 条配套规则，再注入 12 条对照通知）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 07 -ApplyRules
 
-# 倒计时中途随时追加一条随机 6 位动态验证码（不清库，验证新金卡抢占第 1 位）
-powershell -ExecutionPolicy Bypass -File .\script\seeds\test_instant_golden.ps1 -AppendCode
-```
+# 3. 切到本地 qwen3.6:35b-a3b 重跑 07 号同规则对比
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 07 -ApplyRules -Model "qwen3.6:35b-a3b"
 
-### D. 单独清空数据库或重置全部实验开关
-```powershell
-# 仅清空热宽表 + 冷库表并取消防抖计时器
-powershell -ExecutionPolicy Bypass -File .\script\seeds\reset_db.ps1
+# 4. 运行 08 号突发到达率（室友锁门4连发 + 超市店长调班3连发 + 水群7连刷 + @所有人 + 未接来电）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 08 -ClearRules
 
-# 完全恢复出厂实验态（清空数据库 + 恢复 AI 开启、40 分标准阈值与默认模型）
-powershell -ExecutionPolicy Bypass -File .\script\seeds\reset_db.ps1 -ResetPrefs
+# 5A. 【裸模型盲测】运行 09 号全人群多职业民生集（清空所有规则，纯检验通用标尺对商超/医疗/停水/工资/家校的分级）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 09 -ClearRules
+
+# 5B. 【带大众规则测】运行 09 号全人群民生集（装载驾照考试/体检复查/排班表/福利防误伤 5 条大众规则）
+powershell -ExecutionPolicy Bypass -File .\script\seeds\inject_seed.ps1 09 -ApplyRules
 ```
 
 ---
 
-## 3. 六大标准测试集矩阵（`script/seeds/cases/`）
+## 3. 十二大标准测试集矩阵（`script/seeds/cases/`）
 
-| 编号与文件名 | 运行通道 | 消息 / 会话规模 | 核心验证目标与预期现象 |
+| 编号与文件名 | 运行通道 | 消息 / 会话规模 | 核心验证目标与覆盖人群 |
 | :--- | :---: | :---: | :--- |
-| **[01_ui_visual_showcase.json](../script/seeds/cases/01_ui_visual_showcase.json)** | 静态免 AI（0.1s 成型） | 14 条 / 14 会话（含 3 条归档） | **UI 全组件走查**：无需启动大模型，瞬间渲染未读流沙金卡、已读磨砂金卡、紧贴金卡下方的 **“⏳ 已过期的验证码”** 折叠条、带常驻取件码按钮的快递卡、全色阶卡片、底部杂音舱及 **3 条已归档冷库记录**。 |
-| **[02_instant_golden_and_trap.json](../script/seeds/cases/02_instant_golden_and_trap.json)** | 实时 AI 流 | 6 条 / 6 会话 | **短效金卡 vs 长效取件码与防误判**：<br>• **3 条短效正例**：Authenticator 登录确认、招行短信验证码 `839204`、GitHub 2FA `491082` 置顶倒计时，满 `30s` 收进顶部专属 **“⏳ 已过期的验证码”** 折叠条；<br>• **1 条长效取件码**：顺丰 `A2-3-8091` 常驻焦点区并带 `[📋 复制 A2-3-8091]` 按钮（不倒计时）；<br>• **2 条反例陷阱**：室友吐槽*“收不到验证码”*归为普通聊天，京东*“福利码 VIP888”*压入底部广告舱。 |
-| **[03_debounce_and_mention_race.json](../script/seeds/cases/03_debounce_and_mention_race.json)** | 延时流式 AI | 8 条 / 3 会话 | **分层防抖合并与 `@我` 破窗超车**：<br>• 同组同学每隔 `0.8s` 连发 3 句半截话，被 `2.5s` 私聊窗口合并为 1 次推理；<br>• 奶茶拼单群连刷 4 条触发 `9.0s` 长防抖蓄水；<br>• 中途钉钉研发群发来 `@你` 紧急消息触发 `1.5s` 破窗快车道，**后发先至**优先跳出红卡。 |
-| **[04_attention_stability_merge.json](../script/seeds/cases/04_attention_stability_merge.json)** | 静动混合流 | 5 条 / 4 会话 | **注意力稳态防跳动**：先静态生成红（`86分`）/ 橙（`52分`）/ 灰（`12分`）三张老卡片；`2.2s` 后向已有的 `86分` 老会话追加补充消息并打入新通知，验证推理期间下方老卡片纹丝不动，算完后原地刷新摘要与未读数。 |
-| **[05_promo_noise_and_tiers.json](../script/seeds/cases/05_promo_noise_and_tiers.json)** | 实时 AI 流 | 9 条 / 9 会话 | **四级色阶跨度与阈值切换基准**：覆盖导师死线与课题协作（红 `>=70`）、培养办公告与室友询问（橙 `45..69`）、小红书被动点赞与闲置群（绿 `20..44`）、百亿补贴/账单分期/Steam 特惠（灰 `<20`），适合对比不同模型打分分布与切换 `20 / 40 / 60` 阈值。 |
-| **[06_comprehensive_real_day.json](../script/seeds/cases/06_comprehensive_real_day.json)** | **🔥 全景综合压测流** | **18 条 / 12 会话** | **全系统端到端真实风暴体检**（详见下节拆解）。 |
+| **[01_ui_visual_showcase.json](../script/seeds/cases/01_ui_visual_showcase.json)** | 静态免 AI | 14 条 / 14 会话 | **UI 全组件走查**：流沙金卡、磨砂金卡、过期验证折叠条、常驻取件码复制键、四级色阶卡片及 3 条归档记录。 |
+| **[02_instant_golden_and_trap.json](../script/seeds/cases/02_instant_golden_and_trap.json)** | 实时 AI 流 | 6 条 / 6 会话 | **短效金卡 vs 长效取件码与防误判**：Authenticator、银行与 GitHub 2FA 置顶 `30s` 倒计时 vs 顺丰取件码常驻 vs 吐槽验证码/福利码反例。 |
+| **[03_debounce_and_mention_race.json](../script/seeds/cases/03_debounce_and_mention_race.json)** | 延时流式 AI | 8 条 / 3 会话 | **分层防抖合并与 `@我` 破窗超车**：私聊 `2.5s` 合并分段短句、闲聊群 `9.0s` 蓄水、钉钉 `@你` `1.5s` 后发先至。 |
+| **[04_attention_stability_merge.json](../script/seeds/cases/04_attention_stability_merge.json)** | 静动混合流 | 5 条 / 4 会话 | **注意力稳态防跳动**：验证新消息在顶部推理期间下方已评估老卡片位置稳定不动。 |
+| **[05_promo_noise_and_tiers.json](../script/seeds/cases/05_promo_noise_and_tiers.json)** | 实时 AI 流 | 9 条 / 9 会话 | **四级色阶梯度基准**：覆盖红（`>=70`）/ 橙（`45..69`）/ 绿（`20..44`）/ 灰（`<20`）完整梯度与三档阈值切换。 |
+| **[06_comprehensive_real_day.json](../script/seeds/cases/06_comprehensive_real_day.json)** | 全景压测流 | 18 条 / 12 会话 | **综合消息风暴体检**：横跨聊天/办公/社交/服务四大分类 Tab 与全部五档优先级。 |
+| **[07_rule_topic_and_mute_guard.json](../script/seeds/cases/07_rule_topic_and_mute_guard.json)** | **🛡️ 规则与防误伤专项** | **12 条 / 12 会话**<br>*(含 7 条配套规则)* | **神经符号规则全链路靶场**：验证 `0ms` 硬短路、**P1 微梯度排序（今日急件 `93` > 周五报销 `90`）**、零字面重合关注话题泛化、防西服广告碰瓷、**校内+职场社保双场景「补贴」豁免**及医院报告安心确认。 |
+| **[08_burst_poisson_and_mass_mention.json](../script/seeds/cases/08_burst_poisson_and_mass_mention.json)** | **⚡ 突发频率专项** | **16 条 / 5 会话** | **3 分钟滑动窗口突发修正（`poissonScore`）**：室友锁门外 4 连发（`+11`）、**生鲜超市店长早班顶岗 3 连发（`+8`）**、夜宵水群 7 连刷（`-8`）、居委会 `@所有人` 广播防冒充 `@me` 及老妈未接语音通话（`>=78`）。 |
+| **[09_universal_personas_stress.json](../script/seeds/cases/09_universal_personas_stress.json)** | **🌍 全人群多职业盲测** | **15 条 / 15 会话**<br>*(含 5 条大众规则)* | **100% 脱离校园科研场景**，覆盖 **商超店员排班与代发工资、家长群崴脚 `@我`、医院胃肠镜报告、小区紧急停水、12306 检票口变更、交管 12123 科目三审批、工会高温福利防误杀 vs 药店福利码广告**。 |
+| **[10_haystack_daily_commuter_worker.json](../script/seeds/cases/10_haystack_daily_commuter_worker.json)** | **🌾 大海捞针 A** | **22 条 / 18 会话**<br>*(仅 3 重点 : 15 噪音)* | **上班族/门店员工真实信噪比（17% 重点）**：在 15 个外卖/视频/小红书/水果接龙/亲戚养生文/拼多多假补贴轰炸中，精准捞出 **`「排班」`微调、`✦ 租房换房`（房东降价签合同）与真工资全勤补贴**！ |
+| **[11_haystack_busy_student_campus.json](../script/seeds/cases/11_haystack_busy_student_campus.json)** | **🌾 大海捞针 B** | **22 条 / 17 会话**<br>*(仅 3 重点 : 14 噪音)* | **校园真实高噪日常（18% 重点 · 3 重假补贴陷阱）**：混入拼多多、得物、**驾校招生私信软广** 3 种假「补贴」及五排开黑/二手群/`@所有人`约球，精准捞出 **`辅导员张老师` 签字、`「答辩」`抽签与真助研补贴**！ |
+| **[12_haystack_family_weekend_overload.json](../script/seeds/cases/12_haystack_family_weekend_overload.json)** | **🌾 大海捞针 C** | **19 条 / 16 会话**<br>*(仅 3 重点 : 13 噪音)* | **周末家庭与自由职业私域噪音海（19% 重点）**：在山姆代购群、少儿美术续课私信、信用卡分期优惠、遛狗群与视频弹窗中，精准从 500 人业主水群捞出 **`「停电」`抢修、用 `✦ 客户回款` 捞出公对公转账回单，并置顶 `儿科陈医生` 复诊回复**！ |
 
 ---
 
-## 4. `06_comprehensive_real_day.json` 全景综合压测拆解（18 条消息 / 12 个会话）
+## 4. `07` 号与 `09` 号核心用例预期核对重点
 
-本剧本模拟一名高校研究者在繁忙下午短时间内收到的全品类通知洪流，完整横跨顶部 **聊天 / 办公 / 社交 / 服务** 四个分类 Tab 与全部五档优先级：
+### 4.1 `07_rule_topic_and_mute_guard.json`（12 条对照核验点）
+- **硬黑名单 `0ms` 短路**：`校园外卖红包天天领` 入库瞬间直通 `10` 分（0 次大模型请求）。
+- **P1 白名单微梯度防倒挂（`86..96`）**：`陈老师` 下午三点半急找人代收顺丰件（约 **`92..94` 分**）稳定排在 `林姐` 周五交报销单（约 **`89..91` 分**）**上方**，彻底消除平顶 `88` 分同分倒挂！
+- **P2 `✦ 关注话题` 跨概念盲测泛化（`78..88`）**：`字节校招在线笔试`（命中 `秋招面试`）与 `瑞典使馆居留许可指纹预约`（命中 `签证办理`）均进入红卡区，而 `京东面试西服促销` 因 `isPromoOrSpam=true` 被打回 `<20` 分杂音舱。
+- **P3 屏蔽词 `「补贴」` 双场景正事豁免 + 安心确认高优分**：
+  - `拼多多百亿补贴` 与 `瑞幸福利官领券` 均被压死至 **`10` 分**；
+  - `学校财务处（助研补贴 1500 元发放）`、`政务人社服务（职工高温稳岗补贴 600 元入账）` 与 `市第一人民医院（血常规肝功能报告已出）` 全部正事豁免，并凭借「安心确认价值（Peace-of-Mind Closure）」稳定落在 **`70..84` 分高优红卡区**！
 
-| 预期分层落点 | 会话归属与分类 Tab | 注入消息数 | 场景与检验点 |
-| :--- | :--- | :---: | :--- |
-| **第零级：流沙金置顶区 & 专属过期条** | 1. 招商银行（服务 `messageType=3`）<br>2. Google Authenticator（服务 `messageType=3`） | 1 条<br>1 条 | `0ms` 零防抖直通 AI 终审为 `isVerificationCode=true`，置顶开启 `30s` 倒计时；满 30s 收进金卡正下方的 **“⏳ 已过期的验证码”** 专属折叠条（与底部广告舱物理隔离） |
-| **假验证码防误判检验** | 3. 好友阿杰（聊天 `messageType=1`） | 1 条 | 微信抱怨*“博士网申收不到邮箱验证码”*：触发 `0ms` 送审但被 AI 判定 `isVerificationCode=false`，落入日常聊天区 |
-| **第一级：关键高优红卡区（含长效取件码）** | 4. 导师 · 李教授（聊天 `messageType=1`）<br>5. HCI 实验室运维群（办公 `messageType=2`）<br>6. 顺丰速运 · 校园驿站（服务 `messageType=3`） | 2 条连发<br>2 条（含 `@你`）<br>1 条 | 验证导师下午 5 点死线与运维群 Docker 崩溃报警 **0% 误判为金卡**（常驻高优红卡）；顺丰取件码 `B1-4-2095` 常驻焦点区并挂载 **`[📋 复制 B1-4-2095]`** 按钮（永不自动过期） |
-| **第二级：日常关注橙卡区** | 7. HCI 课程助教（办公 `messageType=3`）<br>8. 室友阿泽（聊天 `messageType=1`） | 1 条<br>2 条连发 | 验证 Canvas 答辩彩排通知与室友顺路买牛奶连发合并（带快捷回复芯片） |
-| **第三级：低优闲聊绿卡区** | 9. 周末羽毛球约球群（聊天 `messageType=2`）<br>10. 极简桌面研究所（社交 `messageType=3`） | 3 条刷屏<br>1 条 | 验证 3 人接龙闲聊经 `9.0s` 聚合成 1 次低分请求，以及小红书点赞提醒；在默认 `40分` 标准阈值下自动静默折叠 |
-| **第四级：纯商业杂音灰卡区** | 11. 淘宝百亿补贴（服务 `messageType=3`）<br>12. Steam 特惠（社交 `messageType=3`） | 1 条<br>2 条同源 | 验证跨平台促销满减与同源连发游戏打折通知全部被打入 `<20分` 噪音段，干净收折进底部 **“📦 低优与广告收纳舱”** |
+### 4.2 `09_universal_personas_stress.json`（15 条大众民生核验点）
+- **无规则裸测（`-ClearRules`）**：检验通用提示词在完全不加规则时，能否把 `医保验证码 638105` 置顶为 **`100` 分金卡**，把 `班主任 @家长`、`招商银行 6480 元工资入账`、`物业紧急停水`、`12306 检票口变更`、`菜鸟冷链取件码`、`医院胃肠镜报告`、`科目三审核通过` 全部识别进 **`70..95` 分高优红卡区**，把 `超市门店下周排班表（无 @我）` 稳稳留在 **`50..69` 分中优橙卡区**，并将 `拼车闲聊 / 抖音点赞 / 生鲜特卖 / 药房福利码` 干净折入 `<40` 分收纳舱。
+- **挂载大众规则（`-ApplyRules`）**：自动加载 `✦ 驾照考试`、`✦ 体检复查`、`「排班表」`、屏蔽词 `「福利」` 与拉黑 `生鲜特卖天天抢`，验证 `公司人事部 400 元防暑降温福利发放` **100% 豁免不误杀**，而 `大参林药房会员日福利码 VIP666` 被精准压死在 **`10` 分**！
 
 ---
 
-## 5. 自定义编写 JSON 测试用例字段说明
+## 5. `10 / 11 / 12` 真实生活信噪比「大海捞针」压测组说明（~18% 重点 vs ~82% 杂音）
 
-如需在 `script/seeds/cases/` 下扩展新剧本，遵循以下字段约定（UTF-8 无 BOM）：
+在真实手机日常中，80% 以上的通知属于营销推送、短视频/资讯推荐与水群闲聊。**测试 `10`、`11`、`12` 号集时，建议先将 App 顶部折叠门槛设为默认的「标准 (40分)」（或「严格 (60分)」）**，直观检验系统能否把 13~15 个杂音会话全部收进底部收纳舱，仅将 **3 张真正的重点红卡** 干净呈现在主屏顶端：
 
-- **走真实通知与 AI 推理管线**：省略 `"preset"` 对象即可。支持设置 `"delayMs"`（模拟前一条消息之后的到达间隔毫秒数）、`"packageName"`、`"messageType"`（`1`=单聊，`2`=群聊，`3`=系统/单向服务）、`"groupName"`、`"senderName"`、`"isMentioned"`、`"attachmentType"`（`0`=无，`1`=图片，`2`=语音）与 `"content"`。
-- **走静态数据库直写快照**：附加 `"preset"` 对象，可自由指定 `"aiProcessStatus"`（`0..3`）、`"urgencyScore"`、`"aiScore"`、`"aiSummary"`、`"smartReplies"`、`"isTimeSensitive"`、`"ttlSeconds"`、`"extractedCode"`、`"isRead"`、`"isArchived"`、`"isUserPromoted"` 等任意落盘状态。
+| 剧本编号 | 内置 5 条配套规则 (`-ApplyRules`) | 藏在噪音海里的 **3 根真重点针**（预期全部置顶为红卡 `>=75`） | 混杂其中的 **高迷惑性噪音陷阱**（预期全部折入底部 `<40` 舱） |
+| :--- | :--- | :--- | :--- |
+| **`10` 上班族午休**<br>*(18 会话)* | • 话题：`✦ 租房换房`<br>• 关键词：`「排班」`<br>• 屏蔽词：`「补贴」`、`「神券」`<br>• 拉黑：`瑞幸门店福利群` | 1. **超市全员群**：副店长微调明早盘点**排班**（无 `@我`，靠 `「排班」` 捞至 `90+`）<br>2. **中介小周**：地铁口两居室房东降价今晚签定金（无“租房”字眼，靠 `✦ 租房换房` 捞至 `85+`）<br>3. **工商银行**：实发工资 `5,860 元` 含全勤**补贴**入账（豁免屏蔽词 `「补贴」`，保住 `75+`） | • **拼多多天天领现金**：「50元现金**补贴**差 0.01% 提现」（假补贴砍一刀 → `10` 分）<br>• **10086 短信**：「流量包 5 折购机**补贴**」（运营商推销 → `10` 分）<br>• 小区水果接龙群、二姨转发养生文、B站/小红书/抖音直播/蚂蚁森林等 13 个日常打扰 |
+| **`11` 校园高噪日常**<br>*(17 会话)* | • 话题：`✦ 奖助学金`<br>• 关键词：`「答辩」`<br>• VIP：`辅导员张老师`<br>• 屏蔽词：`「补贴」`<br>• 拉黑：`校园表白墙万能君` | 1. **年级大群**：`辅导员张老师` 催下午 4 点前签字确认生源地（VIP 发言穿透 → `93+`）<br>2. **课题交流群**：师兄提了一句下周中期预**答辩**抽签（靠 `「答辩」` 捞至 `90+`）<br>3. **学校财务处**：励志助学与助研**补贴** `2,000 元` 发放（`✦ 奖助学金` 命中 + 豁免 `「补贴」` → `84+`） | • **顺达驾校阿强（微信单聊软广！）**：「大学生考驾照团报**补贴**价 2580 全包」→ 虽为私聊无退订，仍被 `isPromoOrSpam=true` 压死至 `10` 分！<br>• 拼多多电煮锅百亿补贴、得物板鞋学生补贴、宿舍五排开黑群、二手闲置群、羽毛球社 `@所有人` 自由活动 |
+| **`12` 周末家庭/自由职业**<br>*(16 会话)* | • 话题：`✦ 客户回款`<br>• 关键词：`「停电」`<br>• VIP：`儿科主任陈医生`<br>• 屏蔽词：`「优惠」`<br>• 拉黑：`城南新房置业小刘` | 1. **500 人业主水群**：物业工程部通知今晚 1-6 栋抢修**停电**禁乘电梯（靠 `「停电」` 捞至 `92+`）<br>2. **宏远包装刘会计**：礼盒设计尾款 `18,500 元` 已走公对公打款（无“客户回款”原词，靠 `✦ 客户回款` 捞至 `85+`）<br>3. **儿科主任陈医生**：确认宝宝为幼儿急疹无需吃抗生素（VIP 安心确认 → `92+`） | • **少儿美术顾问（微信单聊续课推销）**：「周年庆报年卡享八折**优惠**送礼盒」→ `10` 分<br>• **招行信用卡**：「账单分期手续费 6.5 折**优惠**」→ `10` 分<br>• 山姆瑞士卷拼单群、小区遛狗群、买菜/打车/视频会员弹窗等 11 个周末闲杂消息 |

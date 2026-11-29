@@ -20,6 +20,8 @@ import com.example.inboxzero.data.local.messages.UserFeedbackRecord
 import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
+import com.example.inboxzero.data.model.RuleActionType
+import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.repository.MessageRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
         when (action) {
             ACTION_RESET_DB -> {
                 val resetPrefs = intent.getBooleanExtra(EXTRA_RESET_PREFS, false)
+                val clearRules = intent.getBooleanExtra(EXTRA_CLEAR_RULES, false)
                 val switchModel = intent.getStringExtra(EXTRA_SET_MODEL)?.trim()
                 val pendingResult = goAsync()
 
@@ -57,6 +60,9 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         DebugReplayCoordinator.cancelActiveReplay()
                         app.aiAnalysisCoordinator.cancelAllPendingTimers()
                         app.repository.clearAllMessages()
+                        if (clearRules || resetPrefs) {
+                            app.ruleRepository.clearAllRules()
+                        }
 
                         if (resetPrefs) {
                             app.userPreferenceSettings.setAiEngineEnabled(true)
@@ -74,7 +80,8 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         }
 
                         val suffix = when {
-                            resetPrefs -> "（含实验偏好已重置）"
+                            resetPrefs -> "（含实验偏好与规则已重置）"
+                            clearRules -> "（含黑白名单规则已清空）"
                             !switchModel.isNullOrEmpty() -> "（模型已切至 $switchModel）"
                             else -> ""
                         }
@@ -96,6 +103,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
 
                 val switchModel = intent.getStringExtra(EXTRA_SET_MODEL)?.trim()
                 val forceClear = intent.getBooleanExtra(EXTRA_CLEAR_BEFORE, false)
+                val applyRules = intent.getBooleanExtra(EXTRA_APPLY_RULES, false)
                 val pendingResult = goAsync()
 
                 DebugReplayCoordinator.scope.launch {
@@ -119,7 +127,8 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         DebugReplayCoordinator.startScenarioReplay(
                             app = app,
                             rawJson = rawJson,
-                            forceClearOverride = forceClear
+                            forceClearOverride = forceClear,
+                            applyRecommendedRules = applyRules
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "读取测试剧本异常: ${e.message}", e)
@@ -138,7 +147,9 @@ class DebugSeedReceiver : BroadcastReceiver() {
 
         const val EXTRA_FILE_NAME = "file_name"
         const val EXTRA_RESET_PREFS = "reset_prefs"
+        const val EXTRA_CLEAR_RULES = "clear_rules"
         const val EXTRA_CLEAR_BEFORE = "clear_before"
+        const val EXTRA_APPLY_RULES = "apply_rules"
         const val EXTRA_SET_MODEL = "set_model"
 
         private const val DEFAULT_PAYLOAD_FILE = "debug_seed_payload.json"
@@ -176,7 +187,8 @@ private object DebugReplayCoordinator {
     fun startScenarioReplay(
         app: InboxZeroApplication,
         rawJson: String,
-        forceClearOverride: Boolean
+        forceClearOverride: Boolean,
+        applyRecommendedRules: Boolean = false
     ) {
         cancelActiveReplay()
         activeReplayJob = scope.launch {
@@ -185,11 +197,41 @@ private object DebugReplayCoordinator {
                 val scenarioName = root.optString("name", "未命名测试用例")
                 val clearBefore = forceClearOverride || root.optBoolean("clearBefore", false)
                 val triggerAiForPresets = root.optBoolean("triggerAiForPresets", false)
+                val recommendedRulesArray = root.optJSONArray("recommendedRules")
                 val messagesArray = root.optJSONArray("messages") ?: return@launch
 
                 if (clearBefore) {
                     app.aiAnalysisCoordinator.cancelAllPendingTimers()
                     app.repository.clearAllMessages()
+                }
+
+                if (applyRecommendedRules && recommendedRulesArray != null && recommendedRulesArray.length() > 0) {
+                    app.ruleRepository.clearAllRules()
+                    var seededRuleCount = 0
+                    for (rIdx in 0 until recommendedRulesArray.length()) {
+                        val ruleObj = recommendedRulesArray.getJSONObject(rIdx)
+                        val actionStr = ruleObj.optString("action", "WHITELIST").uppercase()
+                        val targetStr = ruleObj.optString("target", "KEYWORD").uppercase()
+                        val matchVal = ruleObj.optString("value", "").trim()
+                        val labelVal = ruleObj.optString("label", matchVal).trim().ifEmpty { matchVal }
+                        val scopePkg = ruleObj.optString("scopePackageName", "").trim().ifEmpty { null }
+                        if (matchVal.isEmpty()) continue
+
+                        val actionType = runCatching { RuleActionType.valueOf(actionStr) }
+                            .getOrDefault(RuleActionType.WHITELIST)
+                        val targetType = runCatching { RuleTargetType.valueOf(targetStr) }
+                            .getOrDefault(RuleTargetType.KEYWORD)
+
+                        app.ruleRepository.addOrUpdateRule(
+                            actionType = actionType,
+                            targetType = targetType,
+                            rawMatchValue = matchVal,
+                            displayLabel = labelVal,
+                            scopePackageName = scopePkg
+                        )
+                        seededRuleCount++
+                    }
+                    Log.i(TAG, "⚙️ 已自动装载测试剧本配套规则集: 共 $seededRuleCount 条规则")
                 }
 
                 val totalCount = messagesArray.length()

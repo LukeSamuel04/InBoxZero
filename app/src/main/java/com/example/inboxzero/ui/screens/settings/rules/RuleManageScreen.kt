@@ -44,10 +44,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,14 +69,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,7 +98,9 @@ import com.example.inboxzero.ui.theme.AppLanguage
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiBlueDark
 import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiPurple
 import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiSlate
 import kotlinx.coroutines.launch
@@ -353,6 +363,7 @@ fun RuleManageScreen(
                     RuleSingleLineCard(
                         rule = rule,
                         accentColor = activeAccent,
+                        currentLanguage = currentLanguage,
                         isDeleteRevealed = (revealedDeleteRuleId == rule.id),
                         onDeleteRevealChange = { revealed ->
                             if (revealed) {
@@ -468,22 +479,60 @@ private fun InlineAddRuleCard(
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var selectedTargetIndex by rememberSaveable { mutableIntStateOf(0) }
-    var inputText by rememberSaveable(activeActionType, selectedTargetIndex) { mutableStateOf("") }
+    val isWhitelistMode = (activeActionType == RuleActionType.WHITELIST)
+
+    var selectedTargetIndex by rememberSaveable(activeActionType) { mutableIntStateOf(0) }
+    var inputFieldValue by rememberSaveable(
+        activeActionType,
+        selectedTargetIndex,
+        stateSaver = TextFieldValue.Saver
+    ) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    val inputText = inputFieldValue.text
     var selectedPresetApp by remember(activeActionType, selectedTargetIndex) {
         mutableStateOf<PresetRuleAppOption?>(null)
     }
 
-    val targetType = when (selectedTargetIndex) {
-        0 -> RuleTargetType.SESSION_SOURCE
-        1 -> RuleTargetType.KEYWORD
-        else -> RuleTargetType.APP_PACKAGE
+    val targetOptions = if (isWhitelistMode) {
+        strings.ruleWhitelistTargetTabs
+    } else {
+        strings.ruleBlacklistTargetTabs
     }
 
-    val placeholder = when (targetType) {
-        RuleTargetType.SESSION_SOURCE -> strings.ruleInputPlaceholderContact
-        RuleTargetType.KEYWORD -> strings.ruleInputPlaceholderKeyword
-        RuleTargetType.APP_PACKAGE -> strings.ruleInputPlaceholderApp
+    val targetOptionColors = if (isWhitelistMode) {
+        listOf(MorandiGreen, MorandiPurple, MorandiAmber, MorandiBlue)
+    } else {
+        listOf(MorandiGreen, MorandiAmber, MorandiBlue)
+    }
+
+    val targetType = if (isWhitelistMode) {
+        when (selectedTargetIndex) {
+            0 -> RuleTargetType.SESSION_SOURCE
+            1 -> RuleTargetType.FOCUS_TOPIC
+            2 -> RuleTargetType.KEYWORD
+            else -> RuleTargetType.APP_PACKAGE
+        }
+    } else {
+        when (selectedTargetIndex) {
+            0 -> RuleTargetType.SESSION_SOURCE
+            1 -> RuleTargetType.KEYWORD
+            else -> RuleTargetType.APP_PACKAGE
+        }
+    }
+
+    val placeholder = when {
+        targetType == RuleTargetType.SESSION_SOURCE -> strings.ruleInputPlaceholderContact
+        targetType == RuleTargetType.FOCUS_TOPIC -> strings.ruleInputPlaceholderTopic
+        targetType == RuleTargetType.KEYWORD && isWhitelistMode -> strings.ruleInputPlaceholderKeyword
+        targetType == RuleTargetType.KEYWORD && !isWhitelistMode -> strings.ruleInputPlaceholderBlacklistKeyword
+        else -> strings.ruleInputPlaceholderApp
+    }
+
+    val bottomHelperHint: String? = when {
+        targetType == RuleTargetType.FOCUS_TOPIC -> strings.ruleHintTopicAiBoost
+        targetType == RuleTargetType.KEYWORD && !isWhitelistMode -> strings.ruleHintMuteKeywordGuard
+        else -> null
     }
 
     val canSave = inputText.trim().isNotEmpty()
@@ -498,12 +547,12 @@ private fun InlineAddRuleCard(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         SegmentedPillRow(
-            options = strings.ruleTargetTabs,
-            selectedIndex = selectedTargetIndex,
+            options = targetOptions,
+            selectedIndex = selectedTargetIndex.coerceIn(0, targetOptions.lastIndex),
             onOptionSelected = { index ->
                 selectedTargetIndex = index
             },
-            optionColors = listOf(MorandiGreen, MorandiAmber, MorandiBlue)
+            optionColors = targetOptionColors
         )
 
         if (targetType == RuleTargetType.APP_PACKAGE) {
@@ -533,7 +582,10 @@ private fun InlineAddRuleCard(
                             )
                             .clickable {
                                 selectedPresetApp = appOption
-                                inputText = appOption.packageName
+                                inputFieldValue = TextFieldValue(
+                                    text = appOption.packageName,
+                                    selection = TextRange(appOption.packageName.length)
+                                )
                             }
                             .padding(horizontal = 9.5.dp, vertical = 4.5.dp)
                     ) {
@@ -582,10 +634,10 @@ private fun InlineAddRuleCard(
                     )
                 }
                 BasicTextField(
-                    value = inputText,
-                    onValueChange = { newText ->
-                        inputText = newText
-                        if (selectedPresetApp != null && newText.trim() != selectedPresetApp?.packageName) {
+                    value = inputFieldValue,
+                    onValueChange = { newValue ->
+                        inputFieldValue = newValue
+                        if (selectedPresetApp != null && newValue.text.trim() != selectedPresetApp?.packageName) {
                             selectedPresetApp = null
                         }
                     },
@@ -620,7 +672,7 @@ private fun InlineAddRuleCard(
                         }
                         val scopePkg = if (targetType == RuleTargetType.APP_PACKAGE) raw else null
                         onSaveRule(targetType, raw, label, scopePkg)
-                        inputText = ""
+                        inputFieldValue = TextFieldValue("")
                         selectedPresetApp = null
                     }
                     .padding(horizontal = 14.dp, vertical = 9.dp)
@@ -633,6 +685,15 @@ private fun InlineAddRuleCard(
                 )
             }
         }
+
+        if (bottomHelperHint != null) {
+            Text(
+                text = bottomHelperHint,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
     }
 }
 
@@ -640,6 +701,7 @@ private fun InlineAddRuleCard(
 private fun RuleSingleLineCard(
     rule: InterceptRule,
     accentColor: Color,
+    currentLanguage: AppLanguage,
     isDeleteRevealed: Boolean,
     onDeleteRevealChange: (Boolean) -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
@@ -648,6 +710,7 @@ private fun RuleSingleLineCard(
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val deleteDrawerWidth = 72.dp
     val maxRevealPx = remember(density) { with(density) { deleteDrawerWidth.toPx() } }
@@ -665,8 +728,28 @@ private fun RuleSingleLineCard(
 
     val typeBadgeText = when (rule.targetType) {
         RuleTargetType.SESSION_SOURCE -> strings.ruleTargetShortBadges.getOrElse(0) { "会话" }
-        RuleTargetType.KEYWORD -> strings.ruleTargetShortBadges.getOrElse(1) { "词条" }
+        RuleTargetType.FOCUS_TOPIC -> strings.ruleBadgeTopic
+        RuleTargetType.KEYWORD -> {
+            if (rule.actionType == RuleActionType.BLACKLIST) {
+                strings.ruleBadgeMuteKeyword
+            } else {
+                strings.ruleBadgeWhitelistKeyword
+            }
+        }
         RuleTargetType.APP_PACKAGE -> strings.ruleTargetShortBadges.getOrElse(2) { "应用" }
+    }
+
+    // 关键词引号与圆形图标使用高辨识度的莫兰迪语义色：白名单鼠尾草绿（提权）、黑名单雾霾灰蓝（降权）
+    val keywordQuoteAccent = if (rule.actionType == RuleActionType.WHITELIST) {
+        if (isDarkSurface) MorandiGreen else Color(0xFF5A8F58)
+    } else {
+        if (isDarkSurface) MorandiBlue else MorandiBlueDark
+    }
+
+    val itemIconAccent = when (rule.targetType) {
+        RuleTargetType.FOCUS_TOPIC -> MorandiPurple
+        RuleTargetType.KEYWORD -> keywordQuoteAccent
+        else -> accentColor
     }
 
     val contentAlpha = if (rule.isEnabled) 1f else 0.50f
@@ -756,7 +839,7 @@ private fun RuleSingleLineCard(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(accentColor.copy(alpha = if (rule.isEnabled) 0.12f else 0.06f))
+                    .background(itemIconAccent.copy(alpha = if (rule.isEnabled) 0.13f else 0.06f))
             ) {
                 val logoPkg = when {
                     rule.targetType == RuleTargetType.APP_PACKAGE -> rule.matchValue
@@ -767,47 +850,68 @@ private fun RuleSingleLineCard(
                 if (logoPkg != null) {
                     NotificationAppLogo(
                         packageName = logoPkg,
-                        tint = accentColor.copy(alpha = if (rule.isEnabled) 0.88f else 0.45f),
+                        tint = itemIconAccent.copy(alpha = if (rule.isEnabled) 0.88f else 0.45f),
                         size = 16.dp
                     )
                 } else {
+                    val iconVec = when (rule.targetType) {
+                        RuleTargetType.FOCUS_TOPIC -> Icons.Outlined.AutoAwesome
+                        RuleTargetType.KEYWORD -> Icons.Outlined.FormatQuote
+                        else -> Icons.Outlined.PersonOutline
+                    }
+                    val iconSize = if (rule.targetType == RuleTargetType.KEYWORD) 18.5.dp else 17.dp
                     Icon(
-                        imageVector = if (rule.targetType == RuleTargetType.KEYWORD) {
-                            Icons.Outlined.Tag
-                        } else {
-                            Icons.Outlined.PersonOutline
-                        },
+                        imageVector = iconVec,
                         contentDescription = null,
-                        tint = accentColor.copy(alpha = if (rule.isEnabled) 0.88f else 0.45f),
-                        modifier = Modifier.size(17.dp)
+                        tint = itemIconAccent.copy(alpha = if (rule.isEnabled) 0.90f else 0.45f),
+                        modifier = Modifier.size(iconSize)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(11.dp))
+            val isZhKeyword = (rule.targetType == RuleTargetType.KEYWORD && currentLanguage == AppLanguage.ZH)
+            Spacer(modifier = Modifier.width(if (isZhKeyword) 7.dp else 11.dp))
 
-            // 中间：单行规则标题 + 极简 2 字微签
+            // 中间：单行规则标题（关键词使用显眼语义色直角引号包裹） + 极简微签
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                val displayText = if (rule.targetType == RuleTargetType.KEYWORD) {
-                    "# ${rule.displayLabel}"
+                val primaryTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f * contentAlpha)
+
+                val displayAnnotated: AnnotatedString = if (rule.targetType == RuleTargetType.KEYWORD) {
+                    val (openQuote, closeQuote) = if (currentLanguage == AppLanguage.ZH) {
+                        "「" to "」"
+                    } else {
+                        "“" to "”"
+                    }
+                    val quoteSpanStyle = SpanStyle(
+                        color = keywordQuoteAccent.copy(alpha = if (rule.isEnabled) 0.96f else 0.48f),
+                        fontSize = 15.8.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    buildAnnotatedString {
+                        withStyle(quoteSpanStyle) { append(openQuote) }
+                        withStyle(SpanStyle(color = primaryTextColor, fontWeight = FontWeight.SemiBold)) {
+                            append(rule.displayLabel)
+                        }
+                        withStyle(quoteSpanStyle) { append(closeQuote) }
+                    }
                 } else {
-                    rule.displayLabel
+                    AnnotatedString(rule.displayLabel)
                 }
 
                 Text(
-                    text = displayText,
+                    text = displayAnnotated,
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.2.sp),
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f * contentAlpha),
+                    color = primaryTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
-                Spacer(modifier = Modifier.width(7.dp))
+                Spacer(modifier = Modifier.width(if (isZhKeyword) 3.5.dp else 7.dp))
 
                 Box(
                     modifier = Modifier

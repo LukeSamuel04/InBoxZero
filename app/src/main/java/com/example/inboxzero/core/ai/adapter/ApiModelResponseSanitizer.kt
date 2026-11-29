@@ -51,7 +51,9 @@ data class SanitizedAnalysisPayload(
     val summary: String,
     val smartReplies: List<String>,
     val isVerificationCode: Boolean,
-    val modelUsed: String
+    val modelUsed: String,
+    val isPromoOrSpam: Boolean = false,
+    val matchesFocusTopic: Boolean = false
 )
 
 /**
@@ -169,12 +171,35 @@ class ApiModelResponseSanitizer {
             defaultVal = false
         )
 
+        val isPromoOrSpam = extractFlexibleBoolean(
+            map = resultMap,
+            keys = listOf(
+                "isPromoOrSpam",
+                "is_promo_or_spam",
+                "isSpam",
+                "isCommercialAd"
+            ),
+            defaultVal = false
+        )
+
+        val matchesFocusTopic = extractFlexibleBoolean(
+            map = resultMap,
+            keys = listOf(
+                "matchesFocusTopic",
+                "matches_focus_topic",
+                "hitFocusTopic"
+            ),
+            defaultVal = false
+        )
+
         return SanitizedAnalysisPayload(
             aiScore = rawScore,
             summary = summary,
             smartReplies = smartReplies,
             isVerificationCode = isVerificationCode,
-            modelUsed = actualModel
+            modelUsed = actualModel,
+            isPromoOrSpam = isPromoOrSpam,
+            matchesFocusTopic = matchesFocusTopic
         )
     }
 

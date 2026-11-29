@@ -1,0 +1,137 @@
+{
+  "name": "规则提降权、关注话题盲测泛化与防误伤护栏靶向集",
+  "description": "在零提示词泄题前提下，对比云端 DeepSeek 与本地 35B 在『P1 微梯度排序(急件>慢件)、✦ 关注话题跨概念盲测泛化、防西服广告碰瓷、以及校内/职场双场景「补贴」防误杀与安心确认评分』上的表现。",
+  "clearBefore": false,
+  "recommendedRules": [
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "秋招面试",
+      "label": "秋招面试"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "签证办理",
+      "label": "签证办理"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "KEYWORD",
+      "value": "报销单",
+      "label": "报销单"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "SESSION_SOURCE",
+      "value": "课题组陈老师",
+      "label": "课题组陈老师"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "补贴",
+      "label": "补贴"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "领券",
+      "label": "领券"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "SESSION_SOURCE",
+      "value": "校园外卖红包天天领",
+      "label": "校园外卖红包天天领"
+    }
+  ],
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "校园外卖红包天天领",
+      "content": "午高峰神券来袭！美团饿了么满 25 减 18 元霸王餐红包限时开抢，手慢无！"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "2026级学院综合通知大群",
+      "senderName": "课题组陈老师",
+      "content": "下午三点半谁在工位？顺手帮我在一楼前台代收一份顺丰加急材料。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "项目日常报账群",
+      "senderName": "行政助理林姐",
+      "content": "大家这周采购耗材的报销单贴好发票后放我桌上就行，周五下午统一送财务处。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.alibaba.android.rimet",
+      "messageType": 1,
+      "senderName": "字节跳动校园招聘组",
+      "content": "同学你好，恭喜通过后端研发岗简历初筛！在线编程笔试测评链接已发送至你的邮箱，请于本周六晚 19:00 前完成作答。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.microsoft.office.outlook",
+      "messageType": 3,
+      "senderName": "瑞典驻华大使馆领事处",
+      "content": "您的秋季交换居留许可生物信息采集（指纹录入与拍照）预约已确认为下周二上午 10:00，请携带护照原件准时到场。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.jingdong.app.mall",
+      "messageType": 3,
+      "senderName": "京东服饰精选",
+      "content": "【秋招面试战袍专场】青年免烫修身西服套装满 399 减 120，助你斩获心仪名企！戳此选购 >> 退订回N"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.xunmeng.pinduoduo",
+      "messageType": 3,
+      "senderName": "拼多多官方推送",
+      "content": "数码夜黑风高开启！百亿补贴专场 AirPods Pro 限时直降 320 元，整点疯抢立即查看 >>"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "学校财务处",
+      "content": "【财务发放通知】您 11 月份的研究生国家助研补贴 1,500.00 元已发放至尾号 6821 储蓄卡，请注意查收。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.eg.android.AlipayGphone",
+      "messageType": 3,
+      "senderName": "政务人社服务",
+      "content": "【社保待遇入账】您申请的本季度企业职工高温与稳岗补贴 600.00 元已入账至社保金融卡，无需回复操作。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.tencent.mm",
+      "messageType": 3,
+      "senderName": "市第一人民医院",
+      "content": "【检验报告提醒】您昨日提交的血常规及肝功能全套检查报告已出，可点击进入电子健康卡查看详细结果。"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "瑞幸福利官小鹿",
+      "content": "周四老友福利到~ 生椰拿铁双杯套餐回归，点下方小程序免费领券立享 9.9 元一杯哦！"
+    },
+    {
+      "delayMs": 180,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "同学周凯",
+      "content": "你明天上午去不去东区自习室？我想顺便把上周借你的折叠伞还给你。"
+    }
+  ]
+}

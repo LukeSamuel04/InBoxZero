@@ -66,6 +66,12 @@ class MessageRepository(
     @Volatile
     var onPendingMessageInserted: ((sessionId: String, message: InboxMessage) -> Unit)? = null
 
+    /**
+     * 当用户撤销手动滑块反馈或点击确认准确后，触发协调器基于当前生效黑白名单复核该会话总分
+     */
+    @Volatile
+    var onSessionRuleRefreshRequested: ((sessionId: String) -> Unit)? = null
+
     // ==========================================
     // 1. 写入、冷热分流与多引擎评分回填
     // ==========================================
@@ -162,6 +168,40 @@ class MessageRepository(
 
     suspend fun getPendingAiMessages(): List<MessageEntity> {
         return messageDao.getPendingAiMessages()
+    }
+
+    suspend fun getAllActiveMessagesSnapshot(): List<MessageEntity> {
+        return messageDao.getAllActiveMessagesSnapshot()
+    }
+
+    suspend fun getRecentDegradedActiveSessionIds(sinceMillis: Long): List<String> {
+        return messageDao.getRecentDegradedActiveSessionIds(sinceMillis)
+    }
+
+    suspend fun shortCircuitPendingSessionByRule(
+        sessionId: String,
+        score: Int,
+        poissonScore: Int? = null
+    ) {
+        messageDao.shortCircuitPendingSessionByRule(
+            sessionId = sessionId,
+            score = score,
+            poissonScore = poissonScore
+        )
+    }
+
+    suspend fun updateActiveSessionRescoredResult(
+        sessionId: String,
+        status: Int,
+        finalScore: Int,
+        ruleScore: Int
+    ) {
+        messageDao.updateActiveSessionRescoredResult(
+            sessionId = sessionId,
+            status = status,
+            finalScore = finalScore,
+            ruleScore = ruleScore
+        )
     }
 
     // ==========================================
@@ -479,6 +519,7 @@ class MessageRepository(
 
     suspend fun confirmSessionFeedbackAccurate(sessionId: String) {
         messageDao.confirmSessionAiAccurate(sessionId)
+        onSessionRuleRefreshRequested?.invoke(sessionId)
     }
 
     suspend fun submitSessionTierCorrection(
@@ -515,6 +556,7 @@ class MessageRepository(
 
     suspend fun resetSessionFeedback(sessionId: String) {
         messageDao.resetSessionFeedback(sessionId)
+        onSessionRuleRefreshRequested?.invoke(sessionId)
     }
 
     suspend fun refreshSessionInstantCountdown(sessionId: String) {
@@ -586,6 +628,8 @@ class MessageRepository(
     private fun fallbackAppLabel(packageName: String): String {
         val pkg = packageName.lowercase(Locale.ROOT)
         return when {
+            pkg.contains("apps.messaging") || pkg.endsWith(".mms") || pkg.contains("android.mms") -> "短信"
+            pkg.contains("wework") -> "企业微信"
             pkg.contains("tencent.mm") || pkg.contains("wechat") -> "微信"
             pkg.contains("mobileqq") || pkg.contains(".qq") -> "QQ"
             pkg.contains("whatsapp") -> "WhatsApp"
@@ -599,12 +643,18 @@ class MessageRepository(
             pkg.contains("feishu") || pkg.contains("lark") -> "飞书"
             pkg.contains("xhs") || pkg.contains("xingin") -> "小红书"
             pkg.contains("instagram") -> "Instagram"
-            pkg.contains("tiktok") || pkg.contains("aweme") -> "TikTok"
+            pkg.contains("tiktok") || pkg.contains("aweme") -> "抖音"
             pkg.contains("weibo") -> "微博"
             pkg.contains("bili") -> "Bilibili"
             pkg.contains("steam") -> "Steam"
             pkg.contains("jingdong") || pkg.contains(".jd.") -> "京东"
             pkg.contains("taobao") -> "淘宝"
+            pkg.contains("pinduoduo") -> "拼多多"
+            pkg.contains("meituan") || pkg.contains("sankuai") -> "美团"
+            pkg.contains("ele") -> "饿了么"
+            pkg.contains("alipay") || pkg.contains("alipaygphone") -> "支付宝"
+            pkg.contains("cainiao") -> "菜鸟"
+            pkg.contains("railway") || pkg.contains("12306") -> "铁路12306"
             pkg.contains("sf.activity") -> "顺丰速运"
             pkg.contains("cmbchina") -> "招商银行"
             pkg.contains("authenticator") -> "Authenticator"
