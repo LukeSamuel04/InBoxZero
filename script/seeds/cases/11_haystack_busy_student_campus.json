@@ -1,0 +1,204 @@
+{
+  "name": "大海捞针B · 校园网购与水群轰炸日常 (3重点 vs 14噪音 · 含3重假补贴陷阱)",
+  "description": "17 个会话中 82% 为二手闲置、五排开黑、@所有人打球广播及 3 类伪装『补贴』（拼多多/得物/驾校私信软广），检验能否精准灭掉全部假补贴广告，同时捞出辅导员签字、预答辩抽签与真助研补贴。",
+  "clearBefore": false,
+  "recommendedRules": [
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "奖助学金",
+      "label": "奖助学金"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "KEYWORD",
+      "value": "答辩",
+      "label": "答辩"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "SESSION_SOURCE",
+      "value": "辅导员张老师",
+      "label": "辅导员张老师"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "补贴",
+      "label": "补贴"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "SESSION_SOURCE",
+      "value": "校园表白墙万能君",
+      "label": "校园表白墙万能君"
+    }
+  ],
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "校园表白墙万能君",
+      "content": "今晚吃瓜合集更新啦！南区操场弹吉他小哥找到本人咯，速戳第一条围观 >>"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.xunmeng.pinduoduo",
+      "messageType": 3,
+      "senderName": "拼多多",
+      "content": "【百亿补贴】宿舍小功率不粘电煮锅直降 28 元包邮到校，点此立抢 >>"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.shizhuang.duapp",
+      "messageType": 3,
+      "senderName": "得物App",
+      "content": "秋冬校园穿搭大赏开启，人气复古板鞋享学生专享补贴立减 80 元，立即选购 >>"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "顺达驾校招生阿强",
+      "content": "同学考驾照吗？咱们驾校本月针对大学生推出团报补贴价 2580 全包，科二科三专车接送哦！"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "南区二手闲置流转群",
+      "senderName": "大四学姐",
+      "content": "出一辆九成新通勤自行车送车锁，还有几本六级真题白送，南区宿舍楼下自提~"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "南区二手闲置流转群",
+      "senderName": "小宇",
+      "content": "求购一个带底座的护眼小台灯，有出的同学私聊哈"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "南区二手闲置流转群",
+      "senderName": "阿凯",
+      "content": "出一副全新未拆封羽毛球拍，价格好商量~"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mobileqq",
+      "messageType": 2,
+      "groupName": "302宿舍峡谷五排群",
+      "senderName": "老三",
+      "content": "兄弟们今晚十点五排上分缺一！速来！"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mobileqq",
+      "messageType": 2,
+      "groupName": "302宿舍峡谷五排群",
+      "senderName": "大壮",
+      "content": "来来来我玩打野，今晚必连胜"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mobileqq",
+      "messageType": 2,
+      "groupName": "302宿舍峡谷五排群",
+      "senderName": "猴子",
+      "content": "哈哈哈哈昨晚那波闪现撞墙我能笑一年"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mobileqq",
+      "messageType": 2,
+      "groupName": "302宿舍峡谷五排群",
+      "senderName": "老三",
+      "content": "快上号别鸽，就差最后一个位置了"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "2026级年级综合大群",
+      "senderName": "辅导员张老师",
+      "content": "请还没核对就业生源地信息的同学今天下午 16:00 前务必到学院楼 203 现场签字确认，逾期系统锁死！"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "校羽毛球社团交流群",
+      "senderName": "副社长",
+      "isMentioned": true,
+      "content": "@所有人 本周六晚七点体育馆 4 号场地自由畅打，有空来流汗的同学接龙报名啦~"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "me.ele",
+      "messageType": 3,
+      "senderName": "饿了么",
+      "content": "夜宵免配专场开启！炸鸡奶茶满 25 减 10 元，领吃货豆再兑大额红包 >>"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.valvesoftware.android.steam.community",
+      "messageType": 3,
+      "senderName": "Steam",
+      "content": "您愿望单中的《胡闹厨房2》正在进行周末 2.5 折特卖！"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "毕业课题进度同步群",
+      "senderName": "孙师兄",
+      "content": "刚教务秘书说下周中期预答辩的抽签分组名单出来了，大家提前备好五分钟简版汇报页。"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.xingin.xhs",
+      "messageType": 3,
+      "senderName": "小红书",
+      "content": "『秋日拿铁』关注了你，快去看看她的主页吧"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.sina.weibo",
+      "messageType": 3,
+      "senderName": "微博发现",
+      "content": "实时热点：#图书馆期末占座名场面# 引发网友共鸣 >>"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.taobao.taobao",
+      "messageType": 3,
+      "senderName": "淘宝零食节",
+      "content": "宿舍囤粮季满 99 减 40！牛肉干魔芋爽第二件半价，戳此抢购，退订回T"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "学校财务处",
+      "content": "【资金发放提醒】您本学期的国家励志助学与助研生活补贴 2,000.00 元已发放至绑定储蓄卡，请查收。"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.chaoxing.mobile",
+      "messageType": 3,
+      "senderName": "学习通推荐",
+      "content": "公开课精选推荐：《摄影构图与光影入门》全套视频现已开放免费旁听"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "对床小陈",
+      "content": "二食堂今天新出了个脆皮五花肉盖饭看着贼香，我先排着队替你探探路哈"
+    }
+  ]
+}

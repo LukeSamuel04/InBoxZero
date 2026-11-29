@@ -1,0 +1,128 @@
+{
+  "name": "3分钟突发到达率(Poisson)、未接来电与群发@所有人压测集",
+  "description": "验证室友锁门外4连发与超市店长调班3连发急呼提权(+8..+11)、无@我水群7连刷降噪(-8)、群发@所有人防冒充@me以及未接音视频呼叫保底(>=78)。",
+  "clearBefore": false,
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "在吗"
+    },
+    {
+      "delayMs": 320,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "我忘带钥匙被锁门外了"
+    },
+    {
+      "delayMs": 320,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "手机只剩 2% 电马上自动关机"
+    },
+    {
+      "delayMs": 320,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "室友阿泽",
+      "content": "看到快给我开下门！！"
+    },
+    {
+      "delayMs": 200,
+      "packageName": "com.tencent.wework",
+      "messageType": 1,
+      "senderName": "生鲜超市周店长",
+      "content": "小张醒了吗"
+    },
+    {
+      "delayMs": 320,
+      "packageName": "com.tencent.wework",
+      "messageType": 1,
+      "senderName": "生鲜超市周店长",
+      "content": "早班收银小陈急性肠胃炎去医院了"
+    },
+    {
+      "delayMs": 320,
+      "packageName": "com.tencent.wework",
+      "messageType": 1,
+      "senderName": "生鲜超市周店长",
+      "content": "你 8:30 能不能先赶过来顶半天早班？急！"
+    },
+    {
+      "delayMs": 220,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "小刘",
+      "content": "今晚十点半有人拼街口东北烧烤吗？差 15 块起送"
+    },
+    {
+      "delayMs": 240,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "阿强",
+      "content": "+1 我来两串烤面筋和一串鸡翅"
+    },
+    {
+      "delayMs": 240,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "小林",
+      "content": "算我一份烤冷面加蛋微辣！"
+    },
+    {
+      "delayMs": 240,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "大鹏",
+      "content": "哈哈哈哈你们又深夜放毒"
+    },
+    {
+      "delayMs": 240,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "丸子",
+      "content": "不要香菜谢谢老板~"
+    },
+    {
+      "delayMs": 240,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "小刘",
+      "content": "凑够起送啦，准备锁单咯"
+    },
+    {
+      "delayMs": 240,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "街坊夜宵烧烤拼单群",
+      "senderName": "阿强",
+      "content": "冲冲冲！"
+    },
+    {
+      "delayMs": 280,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "社区文体活动广播群",
+      "senderName": "居委会小王",
+      "isMentioned": true,
+      "content": "@所有人 今晚七点中心广场有周末公益露天电影放映，欢迎街坊邻居饭后散步观看~"
+    },
+    {
+      "delayMs": 280,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "老妈",
+      "content": "[语音通话] 对方已取消，未接听"
+    }
+  ]
+}

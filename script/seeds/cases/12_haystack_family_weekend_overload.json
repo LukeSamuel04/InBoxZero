@@ -1,0 +1,178 @@
+{
+  "name": "大海捞针C · 周末家庭与自由职业私域噪音海 (3重点 vs 13噪音 · 信噪比19%)",
+  "description": "模拟周末被商超代购群、培训机构续课私信、银行账单分期推销与短视频弹窗淹没的手机，检验能否从 500 人业主闲聊群捞出『停电』抢修、用『✦ 客户回款』捞出公对公转账回单，并保住儿科医生复诊回复。",
+  "clearBefore": false,
+  "recommendedRules": [
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "客户回款",
+      "label": "客户回款"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "KEYWORD",
+      "value": "停电",
+      "label": "停电"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "SESSION_SOURCE",
+      "value": "儿科主任陈医生",
+      "label": "儿科主任陈医生"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "优惠",
+      "label": "优惠"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "SESSION_SOURCE",
+      "value": "城南新房置业小刘",
+      "label": "城南新房置业小刘"
+    }
+  ],
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "城南新房置业小刘",
+      "content": "哥您好！咱们江景改善大平层样板间本周末开放，到访即送五常大米一袋，发位置给您看看？"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "童画少儿美术顾问",
+      "content": "宝妈下午好~ 校区周年庆老学员续报年卡立享八折优惠，今天定下再送全套水彩笔礼盒哦！"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.cmbchina.ccd.pluto.cmbActivity",
+      "messageType": 3,
+      "senderName": "招商银行信用卡",
+      "content": "【账单分期优惠】本月账单办理 12 期分期享手续费 6.5 折特惠，达标再赠时尚双肩包，退订回#"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "山姆周末分装拼单群",
+      "senderName": "团长莉莉",
+      "content": "下午去山姆采购，原味伯爵瑞士卷对半分还有最后两份，要的姐妹扣 1~"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "山姆周末分装拼单群",
+      "senderName": "9栋萌妈",
+      "content": "1！再帮我带半盒麻薯面包谢谢团长"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "山姆周末分装拼单群",
+      "senderName": "2栋小雅",
+      "content": "我也来一份瑞士卷，晚上七点下楼拿~"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.jingdong.app.mall",
+      "messageType": 3,
+      "senderName": "京东买菜",
+      "content": "周末家庭火锅局，肥牛卷鲜虾滑满 79 减 20 元优惠券限时疯抢 >>"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "锦绣江南一期500人业主群",
+      "senderName": "物业工程部",
+      "content": "紧急通知：因地下配电房 3 号变压器突发过热告警，今晚 20:00-22:30 将对 1-6 栋临时拉闸停电抢修，期间请勿乘坐电梯！"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.dianping.v1",
+      "messageType": 3,
+      "senderName": "大众点评",
+      "content": "周末遛娃好去处！为你盘点同城 6 家新开室内亲子乐园 >>"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "小区金毛柯基铲屎官群",
+      "senderName": "豆包爸",
+      "content": "傍晚五点半有人去河边草坪遛狗吗？我家金毛精力太旺盛了哈哈"
+    },
+    {
+      "delayMs": 150,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "小区金毛柯基铲屎官群",
+      "senderName": "可乐妈",
+      "content": "哈哈哈哈等我吃完晚饭带可乐下来追飞盘"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "宏远包装刘会计",
+      "content": "王哥您好，上月那批礼盒设计项目的结算尾款 18,500 元刚走完公对公网银打款，电子回单发您邮箱了，最迟周一下午到账。"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.sdu.didi.psnger",
+      "messageType": 3,
+      "senderName": "滴滴出行",
+      "content": "周末全家出游享特惠，快车 75 折立减优惠券已放入账户 >>"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.qiyi.video",
+      "messageType": 3,
+      "senderName": "爱奇艺",
+      "content": "迷雾剧场新剧今晚 20:00 迎来收官大结局，VIP 会员抢先看！"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "儿科主任陈医生",
+      "content": "刚看了宝宝退烧后的皮疹照片，是典型的幼儿急疹热退疹出，不需要吃消炎药，这两天多补充温水居家观察就放心吧。"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.wudaokou.hippo",
+      "messageType": 3,
+      "senderName": "盒马鲜生",
+      "content": "周末海鲜夜市放价！鲜活梭子蟹买二送一，最快 30 分钟送达，退订回N"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.smile.gifmaker",
+      "messageType": 3,
+      "senderName": "快手极速版",
+      "content": "今日签到金币礼包待拆开，连续看视频还能兑话费优惠券哦！"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "中国电信",
+      "content": "千兆全屋光宽带限时免费体验 30 天，点击链接一键预约工程师上门测速 >>"
+    },
+    {
+      "delayMs": 130,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "表妹小敏",
+      "content": "姐你上次发朋友圈那个空气炸锅烤蜜薯是调 200 度烤半小时吗？我明天买点红薯试试手艺~"
+    }
+  ]
+}

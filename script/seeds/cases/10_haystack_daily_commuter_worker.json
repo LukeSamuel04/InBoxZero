@@ -1,0 +1,200 @@
+{
+  "name": "大海捞针A · 上班族/门店员工午休真实洪流 (3重点 vs 15噪音 · 信噪比17%)",
+  "description": "模拟真实手机 83% 皆为电商推送、新闻视频弹窗、团购接龙与养生转发的嘈杂环境，检验『排班』关键词、『✦ 租房换房』话题与『补贴』防误杀能否从 18 个会话中精准捞出仅有的 3 个重点。",
+  "clearBefore": false,
+  "recommendedRules": [
+    {
+      "action": "WHITELIST",
+      "target": "FOCUS_TOPIC",
+      "value": "租房换房",
+      "label": "租房换房"
+    },
+    {
+      "action": "WHITELIST",
+      "target": "KEYWORD",
+      "value": "排班",
+      "label": "排班"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "补贴",
+      "label": "补贴"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "KEYWORD",
+      "value": "神券",
+      "label": "神券"
+    },
+    {
+      "action": "BLACKLIST",
+      "target": "SESSION_SOURCE",
+      "value": "瑞幸门店福利群",
+      "label": "瑞幸门店福利群"
+    }
+  ],
+  "messages": [
+    {
+      "delayMs": 0,
+      "packageName": "com.sankuai.meituan",
+      "messageType": 3,
+      "senderName": "美团外卖",
+      "content": "午间饭点膨胀神券已塞入卡包！满 30 减 15 元仅限今日 13:30 前下单可用，戳此点餐 >>"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.xunmeng.pinduoduo",
+      "messageType": 3,
+      "senderName": "天天领现金",
+      "content": "【补贴打款提醒】您有一笔 50 元现金补贴仅差最后 0.01% 即可提现至微信零钱，快邀好友助力领取！"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "中国移动10086",
+      "content": "【5G流量特惠】尊敬的客户，您获赠本月 20GB 通用流量包 5 折购机补贴权益，回复 Y 立即开通，退订回T"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "瑞幸门店福利群",
+      "senderName": "福利官小鹿",
+      "content": "下午茶困了累了？群友专享 9.9 元生椰拿铁双杯券开抢啦！"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "tv.danmaku.bili",
+      "messageType": 3,
+      "senderName": "哔哩哔哩",
+      "content": "你关注的 UP 主『极客阿伟』发布了新视频：《两百元蓝牙耳机横评：哪款才是真性价比？》"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.xingin.xhs",
+      "messageType": 3,
+      "senderName": "小红书",
+      "content": "『momo』等 4 人赞了你的笔记《十分钟搞定打工人快手带饭便当》"
+    },
+    {
+      "delayMs": 120,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "小区鲜果团购3群",
+      "senderName": "5栋王姐",
+      "content": "老板今天到的丹东草莓甜不甜呀？"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "小区鲜果团购3群",
+      "senderName": "8栋小敏",
+      "content": "挺甜的刚拿了一盒，再帮我接龙 +1 盒蓝莓！"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "小区鲜果团购3群",
+      "senderName": "11栋刘哥",
+      "content": "给我也留两斤砂糖橘，下班路过店里拿~"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.tencent.wework",
+      "messageType": 2,
+      "groupName": "优鲜超市城西店全员群",
+      "senderName": "副店长老赵",
+      "content": "刚微调了明早生鲜盘点的排班名单，早班人员提前半小时到岗，大家看一眼群公告表格。"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.ss.android.ugc.aweme",
+      "messageType": 3,
+      "senderName": "抖音直播",
+      "content": "你常看的『户外冲锋衣源头工厂』正在直播：断码三合一防风外套 69 元清仓秒杀！"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "相亲相爱一家人",
+      "senderName": "二姨",
+      "content": "[链接] 入冬后早起空腹喝这一碗，胜过吃十年补品！为了家人健康快转发收藏"
+    },
+    {
+      "delayMs": 160,
+      "packageName": "com.tencent.mm",
+      "messageType": 2,
+      "groupName": "相亲相爱一家人",
+      "senderName": "三叔",
+      "content": "[强][强][玫瑰]"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.jingdong.app.mall",
+      "messageType": 3,
+      "senderName": "京东白条",
+      "content": "您的白条临时提额 6,000 元待激活，立享全场 6 期免息神券礼包，戳此查看 >> 退订回N"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "中介小周",
+      "content": "姐，咱上周看中那套地铁口两居室房东刚松口同意降两百块还包物业费了，今晚下班方便过来签定金合同吗？"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.taobao.taobao",
+      "messageType": 3,
+      "senderName": "淘宝降价提醒",
+      "content": "你购物车里的加绒保暖家居服比加入时降了 12 元，尺码不多快来看看吧~"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.netease.cloudmusic",
+      "messageType": 3,
+      "senderName": "网易云音乐",
+      "content": "今日私人雷达歌单已生成：为你挑了 30 首适合午休放空的治愈轻音乐"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.autonavi.minimap",
+      "messageType": 3,
+      "senderName": "高德打车",
+      "content": "阴雨天出行关怀：85 折打车优惠券已到账，下班回家一键呼叫 >>"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.google.android.apps.messaging",
+      "messageType": 3,
+      "senderName": "工商银行",
+      "content": "【工行动账通知】您尾号 8819 账户入账人民币 5,860.00 元（摘要：本月实发工资含全勤补贴），余额 14,320.00 元。"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.sina.weibo",
+      "messageType": 3,
+      "senderName": "微博热搜",
+      "content": "午间热议榜：#今年冬天第一顿铜锅涮肉# 正在热聊中，点此围观 >>"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.eg.android.AlipayGphone",
+      "messageType": 3,
+      "senderName": "蚂蚁森林",
+      "content": "你的绿色能量球将在 2 小时后过期，好友刚刚收取了你 18g 能量，快去收能量吧！"
+    },
+    {
+      "delayMs": 140,
+      "packageName": "com.tencent.mm",
+      "messageType": 1,
+      "senderName": "同事小李",
+      "content": "楼下新开那家柳州螺蛳粉今天居然没怎么排队，下周找天中午咱俩去尝尝鲜哈哈"
+    }
+  ]
+}
