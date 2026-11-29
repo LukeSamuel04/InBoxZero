@@ -19,13 +19,15 @@ enum class RuleActionType(val code: Int) {
 /**
  * 规则匹配目标粒度枚举：
  * - [SESSION_SOURCE]: 特定联系人或群组名称（如“导师·李教授”、“HCI 实验室运维群”）
- * - [KEYWORD]: 通知标题或正文关键词（如“答辩”、“百亿补贴”）
+ * - [KEYWORD]: 通知标题或正文词条（白名单为必看关键词；黑名单为带 AI 广告复核护栏的屏蔽关键词，如“百亿补贴”）
  * - [APP_PACKAGE]: 整款应用包名（如“com.taobao.taobao”）
+ * - [FOCUS_TOPIC]: ✦ 关注话题（白名单专属正向语义意图，如“毕设答辩”，注入大模型做跨词汇语义提权）
  */
 enum class RuleTargetType(val code: Int) {
     SESSION_SOURCE(code = 1),
     KEYWORD(code = 2),
-    APP_PACKAGE(code = 3);
+    APP_PACKAGE(code = 3),
+    FOCUS_TOPIC(code = 4);
 
     companion object {
         fun fromCode(code: Int): RuleTargetType {

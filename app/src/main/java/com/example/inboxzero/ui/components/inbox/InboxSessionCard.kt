@@ -63,7 +63,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -218,14 +220,20 @@ fun InboxSessionCard(
         )
     }
 
-    var replyDraft by rememberSaveable(session.sessionId) { mutableStateOf("") }
+    var replyDraftValue by rememberSaveable(
+        session.sessionId,
+        stateSaver = TextFieldValue.Saver
+    ) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    val replyDraft = replyDraftValue.text
     var isReplySuccess by remember { mutableStateOf(false) }
 
     LaunchedEffect(isReplySuccess) {
         if (isReplySuccess) {
             delay(600L)
-            onSendInlineReply(session.sessionId, replyDraft)
-            replyDraft = ""
+            onSendInlineReply(session.sessionId, replyDraftValue.text)
+            replyDraftValue = TextFieldValue("")
             isReplySuccess = false
         }
     }
@@ -864,7 +872,10 @@ fun InboxSessionCard(
                                                         shape = CircleShape
                                                     )
                                                     .clickable {
-                                                        replyDraft = quickText
+                                                        replyDraftValue = TextFieldValue(
+                                                            text = quickText,
+                                                            selection = TextRange(quickText.length)
+                                                        )
                                                         isReplySuccess = true
                                                     }
                                                     .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -906,8 +917,8 @@ fun InboxSessionCard(
                                             )
                                         }
                                         BasicTextField(
-                                            value = replyDraft,
-                                            onValueChange = { replyDraft = it },
+                                            value = replyDraftValue,
+                                            onValueChange = { replyDraftValue = it },
                                             singleLine = true,
                                             textStyle = MaterialTheme.typography.bodySmall.copy(
                                                 fontSize = 12.sp,

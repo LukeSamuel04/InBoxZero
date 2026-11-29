@@ -76,7 +76,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -473,6 +475,15 @@ private fun ArchiveSearchField(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit
 ) {
+    var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(text = query, selection = TextRange(query.length)))
+    }
+    LaunchedEffect(query) {
+        if (query != textFieldValue.text && textFieldValue.composition == null) {
+            textFieldValue = TextFieldValue(text = query, selection = TextRange(query.length))
+        }
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -496,7 +507,7 @@ private fun ArchiveSearchField(
         Spacer(modifier = Modifier.width(8.dp))
 
         Box(modifier = Modifier.weight(1f)) {
-            if (query.isEmpty()) {
+            if (textFieldValue.text.isEmpty()) {
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.8.sp),
@@ -506,8 +517,13 @@ private fun ArchiveSearchField(
                 )
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = textFieldValue,
+                onValueChange = { newValue ->
+                    textFieldValue = newValue
+                    if (newValue.text != query) {
+                        onQueryChange(newValue.text)
+                    }
+                },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 12.8.sp,
@@ -518,7 +534,7 @@ private fun ArchiveSearchField(
             )
         }
 
-        if (query.isNotEmpty()) {
+        if (textFieldValue.text.isNotEmpty()) {
             Spacer(modifier = Modifier.width(6.dp))
             Box(
                 contentAlignment = Alignment.Center,
@@ -526,7 +542,10 @@ private fun ArchiveSearchField(
                     .size(19.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
-                    .clickable(onClick = onClear)
+                    .clickable {
+                        textFieldValue = TextFieldValue("")
+                        onClear()
+                    }
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Close,

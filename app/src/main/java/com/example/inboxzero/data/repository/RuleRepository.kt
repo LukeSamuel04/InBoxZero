@@ -38,6 +38,13 @@ class RuleRepository(
         val cleanMatch = rawMatchValue.trim()
         if (cleanMatch.isEmpty()) return false
 
+        // 非对称语义引导护栏：✦ 关注话题 (FOCUS_TOPIC) 严格限定为正向白名单提权，永不写入负向黑名单
+        val safeActionType = if (targetType == RuleTargetType.FOCUS_TOPIC) {
+            RuleActionType.WHITELIST
+        } else {
+            actionType
+        }
+
         val normalizedKey = normalizeMatchKey(cleanMatch)
         val existing = ruleDao.findRuleByTargetAndKey(
             targetType = targetType.code,
@@ -46,7 +53,7 @@ class RuleRepository(
 
         val entity = InterceptRuleEntity(
             id = existing?.id ?: 0L,
-            actionType = actionType.code,
+            actionType = safeActionType.code,
             targetType = targetType.code,
             matchValue = cleanMatch,
             normalizedMatchKey = normalizedKey,
@@ -57,6 +64,13 @@ class RuleRepository(
         )
         ruleDao.upsertRule(entity)
         return true
+    }
+
+    /**
+     * 供后续评分管线一次性读取当前启用的全部黑白名单与关注话题规则快照
+     */
+    suspend fun getEnabledRulesSnapshot(): List<InterceptRule> {
+        return ruleDao.getEnabledRulesSnapshot().map { it.toDomainModel() }
     }
 
     /**

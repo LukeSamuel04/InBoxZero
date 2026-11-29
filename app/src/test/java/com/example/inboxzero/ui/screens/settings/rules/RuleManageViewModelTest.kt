@@ -149,6 +149,11 @@ class RuleManageViewModelTest {
         assertTrue(EnStrings.ruleManageTitle.isNotBlank())
         assertTrue(SvStrings.ruleManageTitle.isNotBlank())
         assertEquals(2, ZhStrings.ruleActionTabs.size)
-        assertEquals(3, EnStrings.ruleTargetTabs.size)
+        // 白名单支持 4 类（会话 / ✦ 话题 / 关键词 / 应用），黑名单仅保留 3 类确定性目标（会话 / 屏蔽词 / 应用）
+        assertEquals(4, ZhStrings.ruleWhitelistTargetTabs.size)
+        assertEquals(3, ZhStrings.ruleBlacklistTargetTabs.size)
+        assertEquals(4, EnStrings.ruleWhitelistTargetTabs.size)
+        assertEquals(3, EnStrings.ruleBlacklistTargetTabs.size)
+        assertEquals(RuleTargetType.FOCUS_TOPIC, RuleTargetType.fromCode(4))
     }
 }

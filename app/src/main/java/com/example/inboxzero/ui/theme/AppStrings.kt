@@ -303,11 +303,20 @@ data class RuleStrings(
     val ruleBtnAddToggle: String,
     val ruleBtnCloseAdd: String,
     val ruleActionTabs: List<String>,
+    val ruleWhitelistTargetTabs: List<String>,
+    val ruleBlacklistTargetTabs: List<String>,
     val ruleTargetTabs: List<String>,
     val ruleTargetShortBadges: List<String>,
+    val ruleBadgeTopic: String,
+    val ruleBadgeWhitelistKeyword: String,
+    val ruleBadgeMuteKeyword: String,
     val ruleInputPlaceholderContact: String,
+    val ruleInputPlaceholderTopic: String,
     val ruleInputPlaceholderKeyword: String,
+    val ruleInputPlaceholderBlacklistKeyword: String,
     val ruleInputPlaceholderApp: String,
+    val ruleHintTopicAiBoost: String,
+    val ruleHintMuteKeywordGuard: String,
     val ruleBtnSave: String,
     val ruleBtnDeleteShort: String,
     val ruleEmptyWhitelistTitle: String,
@@ -600,11 +609,20 @@ data class AppStrings(
     val ruleBtnAddToggle: String get() = rules.ruleBtnAddToggle
     val ruleBtnCloseAdd: String get() = rules.ruleBtnCloseAdd
     val ruleActionTabs: List<String> get() = rules.ruleActionTabs
+    val ruleWhitelistTargetTabs: List<String> get() = rules.ruleWhitelistTargetTabs
+    val ruleBlacklistTargetTabs: List<String> get() = rules.ruleBlacklistTargetTabs
     val ruleTargetTabs: List<String> get() = rules.ruleTargetTabs
     val ruleTargetShortBadges: List<String> get() = rules.ruleTargetShortBadges
+    val ruleBadgeTopic: String get() = rules.ruleBadgeTopic
+    val ruleBadgeWhitelistKeyword: String get() = rules.ruleBadgeWhitelistKeyword
+    val ruleBadgeMuteKeyword: String get() = rules.ruleBadgeMuteKeyword
     val ruleInputPlaceholderContact: String get() = rules.ruleInputPlaceholderContact
+    val ruleInputPlaceholderTopic: String get() = rules.ruleInputPlaceholderTopic
     val ruleInputPlaceholderKeyword: String get() = rules.ruleInputPlaceholderKeyword
+    val ruleInputPlaceholderBlacklistKeyword: String get() = rules.ruleInputPlaceholderBlacklistKeyword
     val ruleInputPlaceholderApp: String get() = rules.ruleInputPlaceholderApp
+    val ruleHintTopicAiBoost: String get() = rules.ruleHintTopicAiBoost
+    val ruleHintMuteKeywordGuard: String get() = rules.ruleHintMuteKeywordGuard
     val ruleBtnSave: String get() = rules.ruleBtnSave
     val ruleBtnDeleteShort: String get() = rules.ruleBtnDeleteShort
     val ruleEmptyWhitelistTitle: String get() = rules.ruleEmptyWhitelistTitle
@@ -919,17 +937,26 @@ val ZhStrings = AppStrings(
         ruleBtnAddToggle = "+ 添加",
         ruleBtnCloseAdd = "收起",
         ruleActionTabs = listOf("★ 高优白名单", "🔕 静默黑名单"),
+        ruleWhitelistTargetTabs = listOf("会话", "✦ 话题", "关键词", "应用"),
+        ruleBlacklistTargetTabs = listOf("联系人/群组", "屏蔽词", "应用"),
         ruleTargetTabs = listOf("联系人/群组", "关键词", "应用"),
         ruleTargetShortBadges = listOf("会话", "词条", "应用"),
+        ruleBadgeTopic = "话题",
+        ruleBadgeWhitelistKeyword = "关键词",
+        ruleBadgeMuteKeyword = "屏蔽词",
         ruleInputPlaceholderContact = "输入联系人昵称或完整群聊名…",
-        ruleInputPlaceholderKeyword = "输入标题或正文包含的词条…",
+        ruleInputPlaceholderTopic = "输入近期关注话题（如：毕设答辩、租房看房）…",
+        ruleInputPlaceholderKeyword = "输入必看关键词（如：面试通知、经费报销）…",
+        ruleInputPlaceholderBlacklistKeyword = "输入精确广告词（如：百亿补贴、退订回T）…",
         ruleInputPlaceholderApp = "点选上方常用软件，或输入包名…",
+        ruleHintTopicAiBoost = "✦ AI 将理解通知语义，相关内容自动提拔至高优",
+        ruleHintMuteKeywordGuard = "🛡 仅在确认属于广告/群发闲讯时降权，工作与学业正事自动豁免",
         ruleBtnSave = "保存",
         ruleBtnDeleteShort = "删除",
         ruleEmptyWhitelistTitle = "暂无高优白名单规则",
-        ruleEmptyWhitelistSub = "可在看板展开卡片点「★ 白名单」，或点击右上角添加",
+        ruleEmptyWhitelistSub = "可添加近期「✦ 关注话题」，或在看板展开卡片点「★ 白名单」",
         ruleEmptyBlacklistTitle = "暂无静默黑名单规则",
-        ruleEmptyBlacklistSub = "可在看板展开卡片点「🔕 静默」，或添加促销屏蔽词",
+        ruleEmptyBlacklistSub = "可在看板展开卡片点「🔕 静默」，或添加广告屏蔽词",
         ruleToastSaved = "✓ 规则已保存",
         ruleToastDeleted = "已删除「%s」"
     )
@@ -1234,11 +1261,20 @@ val EnStrings = AppStrings(
         ruleBtnAddToggle = "+ Add",
         ruleBtnCloseAdd = "Close",
         ruleActionTabs = listOf("★ VIP Whitelist", "🔕 Mute Blacklist"),
+        ruleWhitelistTargetTabs = listOf("Chat", "✦ Topic", "Keyword", "App"),
+        ruleBlacklistTargetTabs = listOf("Chat / Group", "Mute Word", "App"),
         ruleTargetTabs = listOf("Contact / Group", "Keyword", "App"),
         ruleTargetShortBadges = listOf("Chat", "Word", "App"),
+        ruleBadgeTopic = "Topic",
+        ruleBadgeWhitelistKeyword = "Keyword",
+        ruleBadgeMuteKeyword = "Muted",
         ruleInputPlaceholderContact = "Enter contact or group name…",
-        ruleInputPlaceholderKeyword = "Enter title or body keyword…",
+        ruleInputPlaceholderTopic = "Enter focus topic (e.g., thesis defense, apartment)…",
+        ruleInputPlaceholderKeyword = "Enter priority keyword (e.g., interview, stipend)…",
+        ruleInputPlaceholderBlacklistKeyword = "Enter exact ad phrase (e.g., flash sale, unsubscribe)…",
         ruleInputPlaceholderApp = "Pick an app above or enter package name…",
+        ruleHintTopicAiBoost = "✦ AI understands meaning & boosts related notifications",
+        ruleHintMuteKeywordGuard = "🛡 Only mutes confirmed ads/chatter; work & study notices stay safe",
         ruleBtnSave = "Save",
         ruleBtnDeleteShort = "Delete",
         ruleEmptyWhitelistTitle = "No VIP Whitelist Rules",
@@ -1549,11 +1585,20 @@ val SvStrings = AppStrings(
         ruleBtnAddToggle = "+ Lägg till",
         ruleBtnCloseAdd = "Stäng",
         ruleActionTabs = listOf("★ VIP-vitlista", "🔕 Tyst svartlista"),
+        ruleWhitelistTargetTabs = listOf("Chatt", "✦ Ämne", "Ord", "App"),
+        ruleBlacklistTargetTabs = listOf("Kontakt / Grupp", "Tysta ord", "App"),
         ruleTargetTabs = listOf("Kontakt / Grupp", "Nyckelord", "App"),
         ruleTargetShortBadges = listOf("Chatt", "Ord", "App"),
+        ruleBadgeTopic = "Ämne",
+        ruleBadgeWhitelistKeyword = "Nyckelord",
+        ruleBadgeMuteKeyword = "Tystad",
         ruleInputPlaceholderContact = "Ange kontakt- eller gruppnamn…",
-        ruleInputPlaceholderKeyword = "Ange nyckelord…",
+        ruleInputPlaceholderTopic = "Ange fokusämne (t.ex. examensarbete, bostad)…",
+        ruleInputPlaceholderKeyword = "Ange viktigt nyckelord…",
+        ruleInputPlaceholderBlacklistKeyword = "Ange exakt reklamord (t.ex. utförsäljning)…",
         ruleInputPlaceholderApp = "Välj app ovan eller ange paketnamn…",
+        ruleHintTopicAiBoost = "✦ AI förstår innebörden och höjer relaterade notiser",
+        ruleHintMuteKeywordGuard = "🛡 Tystar endast bekräftad reklam; viktiga meddelanden skyddas",
         ruleBtnSave = "Spara",
         ruleBtnDeleteShort = "Ta bort",
         ruleEmptyWhitelistTitle = "Inga VIP-regler ännu",

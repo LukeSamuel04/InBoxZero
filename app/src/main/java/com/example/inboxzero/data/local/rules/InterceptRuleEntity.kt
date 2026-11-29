@@ -19,7 +19,7 @@ data class InterceptRuleEntity(
     val id: Long = 0L,
     /** 1 = WHITELIST (高优白名单), 2 = BLACKLIST (静默黑名单) */
     val actionType: Int,
-    /** 1 = SESSION_SOURCE (联系人/群组), 2 = KEYWORD (关键词), 3 = APP_PACKAGE (应用包名) */
+    /** 1 = SESSION_SOURCE (联系人/群组), 2 = KEYWORD (关键词/屏蔽词), 3 = APP_PACKAGE (应用包名), 4 = FOCUS_TOPIC (白名单关注话题) */
     val targetType: Int,
     /** 原始匹配文本（联系人/群名、关键词或包名） */
     val matchValue: String,
