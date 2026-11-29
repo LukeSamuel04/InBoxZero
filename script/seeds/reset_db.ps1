@@ -1,5 +1,6 @@
 param(
     [switch]$ResetPrefs,
+    [switch]$ClearRules,
     [string]$Model = "",
     [string]$Device = ""
 )
@@ -57,6 +58,9 @@ $broadcastArgs += @(
 if ($ResetPrefs) {
     $broadcastArgs += @("--ez", "reset_prefs", "true")
 }
+if ($ClearRules) {
+    $broadcastArgs += @("--ez", "clear_rules", "true")
+}
 if ($Model -ne "") {
     $broadcastArgs += @("--es", "set_model", $Model)
 }
@@ -66,9 +70,11 @@ $out = & $adb @broadcastArgs
 Write-Host $out -ForegroundColor DarkGray
 
 if ($ResetPrefs) {
-    Write-Host "[OK] Database cleared & preferences restored to defaults." -ForegroundColor Green
+    Write-Host "[OK] Database cleared, rules cleared & preferences restored to defaults." -ForegroundColor Green
+} elseif ($ClearRules) {
+    Write-Host "[OK] Database (hot + cold) AND intercept rules cleared." -ForegroundColor Green
 } elseif ($Model -ne "") {
-    Write-Host "[OK] Database cleared & active AI model switched to [$Model]." -ForegroundColor Green
+    Write-Host "[OK] Database cleared (existing rules preserved) & active AI model switched to [$Model]." -ForegroundColor Green
 } else {
-    Write-Host "[OK] Database (hot + cold tables) cleared & pending AI timers cancelled." -ForegroundColor Green
+    Write-Host "[OK] Database (hot + cold tables) cleared (existing rules preserved) & pending AI timers cancelled." -ForegroundColor Green
 }

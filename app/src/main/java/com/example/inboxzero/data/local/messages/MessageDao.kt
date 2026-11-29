@@ -347,6 +347,71 @@ interface MessageDao {
     suspend fun getPendingAiMessages(): List<MessageEntity>
 
     /**
+     * 拉取当前所有未归档的活跃消息快照（按时间升序，供黑白名单规则增删改开关后的毫秒级全盘无损重算使用）
+     */
+    @Query("SELECT * FROM messages WHERE isArchived = 0 ORDER BY postTime ASC")
+    suspend fun getAllActiveMessagesSnapshot(): List<MessageEntity>
+
+    /**
+     * 查询最近指定时间窗口内处于离线降级状态 (`aiProcessStatus = 3`) 且未被人工滑块改判的活跃会话 ID，
+     * 供网络恢复 (`NetworkCallback`) 后静默补做 AI 评估。
+     */
+    @Query(
+        """
+        SELECT DISTINCT sessionId FROM messages
+        WHERE isArchived = 0
+          AND aiProcessStatus = 3
+          AND userFeedbackState != 2
+          AND postTime >= :sinceMillis
+        ORDER BY postTime DESC
+        """
+    )
+    suspend fun getRecentDegradedActiveSessionIds(sinceMillis: Long): List<String>
+
+    /**
+     * 阶段 1 硬来源黑名单（拉黑联系人/群组/整包应用）0ms 前置短路直通落盘 (`status = 2`)
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET aiProcessStatus = 2,
+            ruleScore = :score,
+            poissonScore = COALESCE(:poissonScore, poissonScore),
+            urgencyScore = CASE WHEN userFeedbackState = 2 THEN COALESCE(urgencyScore, :score) ELSE :score END
+        WHERE sessionId = :sessionId
+          AND isArchived = 0
+          AND aiProcessStatus = 0
+        """
+    )
+    suspend fun shortCircuitPendingSessionByRule(
+        sessionId: String,
+        score: Int,
+        poissonScore: Int? = null
+    )
+
+    /**
+     * 规则增删改开关时，原地刷新未归档活跃会话的生效总分与规则分（严格保护 `aiScore` 原判与 `userFeedbackState = 2` 手动改判）
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET aiProcessStatus = :status,
+            ruleScore = :ruleScore,
+            urgencyScore = :finalScore
+        WHERE sessionId = :sessionId
+          AND isArchived = 0
+          AND aiProcessStatus != 0
+          AND userFeedbackState != 2
+        """
+    )
+    suspend fun updateActiveSessionRescoredResult(
+        sessionId: String,
+        status: Int,
+        finalScore: Int,
+        ruleScore: Int
+    )
+
+    /**
      * 拉取指定会话最近的活跃消息 (供防抖聚合、LLM 上下文拼接与后续泊松突发查询使用)
      */
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND isArchived = 0 ORDER BY postTime DESC LIMIT :limit")
@@ -428,7 +493,7 @@ interface MessageDao {
             extractedCode = COALESCE(extractedCode, :extractedCode)
         WHERE sessionId = :sessionId 
           AND isArchived = 0 
-          AND (aiProcessStatus = 0 OR isRead = 0)
+          AND (aiProcessStatus = 0 OR aiProcessStatus = 3 OR isRead = 0)
         """
     )
     suspend fun updateSessionAiResult(

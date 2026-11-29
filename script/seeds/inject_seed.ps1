@@ -3,6 +3,8 @@ param(
     [string]$Case = "",
     [Alias("NoClear")]
     [switch]$Append,
+    [switch]$ApplyRules,
+    [switch]$ClearRules,
     [switch]$InstallApk,
     [string]$Model = "",
     [string]$Device = ""
@@ -149,7 +151,7 @@ if ($Case -ne "") {
 # Step 1: Always invoke reset_db.ps1 first to clean dirty data & cancel timers unless -Append is specified
 if (-not $Append) {
     Write-Host ">>> [Step 1/2] Calling reset_db.ps1 to clean dirty database & cancel pending timers..." -ForegroundColor Yellow
-    & (Join-Path $PSScriptRoot "reset_db.ps1") -Device $Device -Model $Model
+    & (Join-Path $PSScriptRoot "reset_db.ps1") -Device $Device -Model $Model -ClearRules:$ClearRules
     Start-Sleep -Milliseconds 400
 } else {
     Write-Host ">>> [Step 1/2] Append mode (-Append): keeping existing messages on screen." -ForegroundColor DarkYellow
@@ -161,7 +163,7 @@ $remoteFileName = "debug_seed_payload.json"
 $remoteFullPath = "$remoteDir/$remoteFileName"
 
 & $adb @deviceArgs shell mkdir -p $remoteDir | Out-Null
-Write-Host ">>> [Step 2/2] Injecting test case [$($selectedFile.Name)]..." -ForegroundColor Cyan
+Write-Host ">>> [Step 2/2] Injecting test case [$($selectedFile.Name)] (ApplyRules=$ApplyRules)..." -ForegroundColor Cyan
 & $adb @deviceArgs push $selectedFile.FullName $remoteFullPath | Out-Null
 
 $broadcastArgs = @()
@@ -173,6 +175,9 @@ $broadcastArgs += @(
     "--es", "file_name", $remoteFileName
 )
 
+if ($ApplyRules) {
+    $broadcastArgs += @("--ez", "apply_rules", "true")
+}
 if ($Append -and $Model -ne "") {
     $broadcastArgs += @("--es", "set_model", $Model)
 }

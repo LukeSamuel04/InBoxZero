@@ -17,6 +17,11 @@ import java.util.Locale
 class RuleRepository(
     private val ruleDao: RuleDao
 ) {
+    /**
+     * 规则增删改开关事件钩子（由 Application 层绑定至 AiAnalysisCoordinator，实现看板存量卡片 0-Token 即时重算）
+     */
+    @Volatile
+    var onRulesChanged: (() -> Unit)? = null
 
     fun getAllRulesFlow(): Flow<List<InterceptRule>> {
         return ruleDao.getAllRulesFlow().map { list ->
@@ -63,6 +68,7 @@ class RuleRepository(
             createdAt = System.currentTimeMillis()
         )
         ruleDao.upsertRule(entity)
+        onRulesChanged?.invoke()
         return true
     }
 
@@ -96,6 +102,7 @@ class RuleRepository(
 
         if (existing != null && existing.isEnabled && existing.actionType == targetAction.code) {
             ruleDao.deleteRuleById(existing.id)
+            onRulesChanged?.invoke()
             return null
         }
 
@@ -111,15 +118,23 @@ class RuleRepository(
             createdAt = System.currentTimeMillis()
         )
         ruleDao.upsertRule(updated)
+        onRulesChanged?.invoke()
         return targetAction
     }
 
     suspend fun setRuleEnabled(ruleId: Long, enabled: Boolean) {
         ruleDao.setRuleEnabled(ruleId, enabled)
+        onRulesChanged?.invoke()
     }
 
     suspend fun deleteRule(ruleId: Long) {
         ruleDao.deleteRuleById(ruleId)
+        onRulesChanged?.invoke()
+    }
+
+    suspend fun clearAllRules() {
+        ruleDao.clearAllRules()
+        onRulesChanged?.invoke()
     }
 
     companion object {
@@ -145,17 +160,32 @@ class RuleRepository(
             val normalizedSender = normalizeMatchKey(session.senderName)
             val normalizedPkg = normalizeMatchKey(session.packageName)
 
-            // 优先级 1：精确匹配联系人或群组名称（若同时存在白名单与黑名单，白名单优先）
-            val sourceHits = enabledRules.filter { rule ->
+            // 优先级 1：联系人/群组规则（白名单支持群内近期 VIP 发言人穿透；黑名单仅匹配当前会话容器防误标整群）
+            val recentSpeakers = session.messages
+                .takeLast(8)
+                .map { normalizeMatchKey(it.senderName) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
+            val hasSourceWhitelist = enabledRules.any { rule ->
                 rule.isEnabled &&
+                    rule.actionType == RuleActionType.WHITELIST &&
                     rule.targetType == RuleTargetType.SESSION_SOURCE &&
                     (normalizeMatchKey(rule.matchValue) == normalizedTitle ||
-                        normalizeMatchKey(rule.matchValue) == normalizedSender)
+                        normalizeMatchKey(rule.matchValue) == normalizedSender ||
+                        normalizeMatchKey(rule.matchValue) in recentSpeakers)
             }
-            if (sourceHits.any { it.actionType == RuleActionType.WHITELIST }) {
+            if (hasSourceWhitelist) {
                 return RuleActionType.WHITELIST
             }
-            if (sourceHits.any { it.actionType == RuleActionType.BLACKLIST }) {
+
+            val hasSourceBlacklist = enabledRules.any { rule ->
+                rule.isEnabled &&
+                    rule.actionType == RuleActionType.BLACKLIST &&
+                    rule.targetType == RuleTargetType.SESSION_SOURCE &&
+                    normalizeMatchKey(rule.matchValue) == normalizedTitle
+            }
+            if (hasSourceBlacklist) {
                 return RuleActionType.BLACKLIST
             }
 

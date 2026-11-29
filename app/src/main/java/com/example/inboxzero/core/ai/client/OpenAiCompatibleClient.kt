@@ -8,6 +8,7 @@ import com.example.inboxzero.core.ai.adapter.CloudAccountTierProber
 import com.example.inboxzero.core.ai.adapter.CloudErrorCategory
 import com.example.inboxzero.core.ai.adapter.ServerQuotaFeedback
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
+import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.CloudAccountTier
 import com.example.inboxzero.data.model.EndpointHealthStatus
@@ -29,7 +30,9 @@ data class LlmSessionAnalysisResult(
     val smartReplies: List<String>,
     val isVerificationCode: Boolean,
     val modelUsed: String,
-    val latencyMs: Long
+    val latencyMs: Long,
+    val isPromoOrSpam: Boolean = false,
+    val matchesFocusTopic: Boolean = false
 )
 
 /**
@@ -93,7 +96,9 @@ class OpenAiCompatibleClient(
         sessionId: String,
         appDisplayName: String,
         contextMessages: List<MessageEntity>,
-        targetLanguage: AppLanguage
+        targetLanguage: AppLanguage,
+        focusTopics: List<String> = emptyList(),
+        recentBurstCount3m: Int = 0
     ): Result<LlmSessionAnalysisResult> {
         if (contextMessages.isEmpty()) {
             return Result.failure(IllegalArgumentException("contextMessages must not be empty"))
@@ -102,14 +107,18 @@ class OpenAiCompatibleClient(
         val startMs = safeElapsedMillis()
         val latestMsg = contextMessages.last()
         val isReplyableChat = latestMsg.senderInfo.messageType != 3
+        val cleanTopics = focusTopics.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
 
         val systemPrompt = buildSystemPrompt(
             targetLanguage = targetLanguage,
-            isReplyableChat = isReplyableChat
+            isReplyableChat = isReplyableChat,
+            hasFocusTopics = cleanTopics.isNotEmpty()
         )
         val userPrompt = buildUserPrompt(
             appDisplayName = appDisplayName,
-            contextMessages = contextMessages
+            contextMessages = contextMessages,
+            focusTopics = cleanTopics,
+            recentBurstCount3m = recentBurstCount3m
         )
 
         val primaryPayload = requestAdapter.buildChatCompletionPayload(
@@ -160,7 +169,9 @@ class OpenAiCompatibleClient(
                 smartReplies = sanitized.smartReplies,
                 isVerificationCode = sanitized.isVerificationCode,
                 modelUsed = sanitized.modelUsed,
-                latencyMs = latencyMs
+                latencyMs = latencyMs,
+                isPromoOrSpam = sanitized.isPromoOrSpam,
+                matchesFocusTopic = sanitized.matchesFocusTopic
             )
 
             runCatching {
@@ -169,9 +180,9 @@ class OpenAiCompatibleClient(
                     """
                     📊 [AI 推理基准记录]
                     Model: ${result.modelUsed} | Tier: ${endpoint.accountTier} | Latency: ${result.latencyMs} ms | Endpoint: ${endpoint.baseUrl}
-                    Session: $sessionId (ContextMsgs=${contextMessages.size})
-                    Score: ${result.aiScore} | VerificationCode: ${result.isVerificationCode} | Summary: ${result.summary}
-                    SmartReplies: ${result.smartReplies}
+                    Session: $sessionId (ContextMsgs=${contextMessages.size}, Topics=${cleanTopics.size})
+                    Score: ${result.aiScore} | AuthCode: ${result.isVerificationCode} | PromoOrSpam: ${result.isPromoOrSpam} | TopicHit: ${result.matchesFocusTopic}
+                    Summary: ${result.summary} | SmartReplies: ${result.smartReplies}
                     """.trimIndent()
                 )
             }
@@ -743,9 +754,10 @@ class OpenAiCompatibleClient(
         }
     }
 
-    private fun buildSystemPrompt(
+    internal fun buildSystemPrompt(
         targetLanguage: AppLanguage,
-        isReplyableChat: Boolean
+        isReplyableChat: Boolean,
+        hasFocusTopics: Boolean = false
     ): String {
         val langInstruction = when (targetLanguage) {
             AppLanguage.ZH -> "你必须严格使用【简体中文】编写 summary 和 smartReplies（绝不允许输出英文摘要）。"
@@ -759,31 +771,50 @@ class OpenAiCompatibleClient(
             "This is a non-replyable system/service push; 'smartReplies' MUST be an empty array []."
         }
 
+        val focusTopicRuleBlock = if (hasFocusTopics) {
+            """
+            - 'matchesFocusTopic': true if the message genuinely relates to any item in 'User Focus Topics' — including direct announcements, natural synonyms, and upstream/downstream practical steps (e.g., if a user tracks "搬家租房", viewing appointments, lease contracts, and utility setup all match; whereas a furniture mall sale ad MUST be false). Keep 'urgencyScore' objective on its own without artificial inflation.
+            """.trimIndent()
+        } else {
+            ""
+        }
+
+        val schemaLine = if (hasFocusTopics) {
+            """{"urgencyScore": 85, "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "matchesFocusTopic": false, "summary": "...", "smartReplies": ["...", "..."]}"""
+        } else {
+            """{"urgencyScore": 85, "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "summary": "...", "smartReplies": ["...", "..."]}"""
+        }
+
+        val optionalTopicSection = if (focusTopicRuleBlock.isNotEmpty()) "\n            $focusTopicRuleBlock" else ""
+
         return """
-            You are InboxZero's calm notification triage engine. Analyze the mobile notification session and output ONLY a valid JSON object.
+            You are InboxZero's calm notification triage engine for everyday mobile users across all walks of life. Evaluate each session along BOTH Action Urgency and Personal Stake / Peace-of-Mind Value, and output ONLY a valid JSON object.
             $langInstruction
 
-            Urgency Score Rubric (integer 0..100):
-            - 85..98 (Critical/Red): Short-lived verification codes (验证码/OTP/2FA), urgent deadlines from mentor/boss/client, or @me production/lab emergencies.
-            - 70..84 (High/Red): Direct personal/work requests needing action today, or express/locker parcel pickup codes (快递取件码).
-            - 45..69 (Medium/Amber): Routine office/course announcements, or non-urgent casual private questions (e.g., friend/roommate asking a casual favor with no rush).
-            - 20..44 (Low/Green): Group chat idle chatter, second-hand/group-buy posts, or passive social likes/bookmarks ("赞了/收藏了").
-            - 5..19 (Noise/Gray): Commercial ads, e-commerce coupons/discounts ("满减/疯抢/百亿补贴/福利码/退订回T"), game sales, promotional broadcasts.
+            Universal Urgency Score Rubric (integer 0..100):
+            - 85..98 (Critical/Red): Short-lived sign-in security codes/approvals (OTP/2FA); immediate time-critical deadlines or sudden schedule/shift changes within hours; urgent family/health/safety/work emergencies, missed-call follow-ups, or direct @me incident alerts.
+            - 70..84 (High/Red): (1) Direct personal or work requests needing response/action today, or fulfillment pickup codes (parcel/food pickup, ride arrival); (2) High-stakes "peace-of-mind / closure" notifications that matter to the user even when no reply is needed — such as salary/pay/reimbursement/allowance arrival, bank balance changes or bills due, medical test reports, official application/permit/exam/approval results, flight/train schedule or gate changes, and utility outage alerts (water/power/gas).
+            - 45..69 (Medium/Amber): Collective work/shift/community/parent/school group notices or multi-day task arrangements (even without personal @me); casual non-urgent 1-on-1 questions from friends, family, or coworkers; standard parcel shipping updates.
+            - 20..44 (Low/Green): Unrelated group idle chatter, memes, food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), or generic news/content digests.
+            - 5..19 (Noise/Gray): Commercial advertisements, shopping discounts/coupons, store/membership marketing pushes, game sales, and unsolicited promotional broadcasts.
 
-            Summary & Short-Lived Sign-in Auth Rules:
+            Summary & Classification Rules:
             - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
-            - 'isAuthCodeOrPrompt': true ONLY when this notification is directly delivering a real short-lived security verification code (OTP/2FA/动态验证码) OR an active login approval request waiting for user confirmation right now (新设备请求登录确认 / Authenticator 批准登录).
-            - STRICT EXCLUSIONS: 'isAuthCodeOrPrompt' MUST be false for ALL other messages — including urgent work/thesis deadlines, server alerts, parcel/food pickup codes (快递取件码/取餐码), promo codes ("福利码/优惠码"), post-login warnings ("已在异地登录成功"), or human chats merely complaining about codes (e.g., "收不到验证码").
+            - 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.
+            - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.
+            - 'isPromoOrSpam': true ONLY when the notification's primary intent is commercial solicitation, discount/coupon promotion, store/brand marketing, or mass unsolicited spam (even if sent via a chat account without an unsubscribe footer). MUST be false for ANY genuine human conversation or real personal/work/financial/medical/civic/logistics service notice — even if it coincidentally contains words like allowance, subsidy, benefit, or rebate.$optionalTopicSection
             - $replyRule
 
             Exact JSON Schema:
-            {"urgencyScore": 85, "isAuthCodeOrPrompt": false, "summary": "...", "smartReplies": ["...", "..."]}
+            $schemaLine
         """.trimIndent()
     }
 
-    private fun buildUserPrompt(
+    internal fun buildUserPrompt(
         appDisplayName: String,
-        contextMessages: List<MessageEntity>
+        contextMessages: List<MessageEntity>,
+        focusTopics: List<String> = emptyList(),
+        recentBurstCount3m: Int = 0
     ): String {
         val latest = contextMessages.last()
         val typeLabel = when (latest.senderInfo.messageType) {
@@ -791,7 +822,14 @@ class OpenAiCompatibleClient(
             2 -> "Group Chat (${latest.senderInfo.groupName ?: latest.title})"
             else -> "System/Service Notification"
         }
-        val hasUnreadMention = contextMessages.any { !it.interactionState.isRead && it.senderInfo.isMentioned }
+        val unreadOrLatest = contextMessages.filter { !it.interactionState.isRead }
+            .ifEmpty { listOf(latest) }
+        val (hasPersonalMention, hasMassMentionOnly) = LocalRuleScoringEngine.resolveMentionSignals(unreadOrLatest)
+        val mentionStatus = when {
+            hasPersonalMention -> "Direct @me (personal mention)"
+            hasMassMentionOnly -> "Group-wide @all broadcast (not personal)"
+            else -> "None"
+        }
 
         val timeline = contextMessages.joinToString("\n") { msg ->
             val tag = if (msg.aiMetadata.aiProcessStatus == 0) "[NEW]" else "[CONTEXT]"
@@ -803,10 +841,24 @@ class OpenAiCompatibleClient(
             "$tag ${msg.senderInfo.senderName}: $attach${msg.content}"
         }
 
+        val extraMetaLines = buildList {
+            if (focusTopics.isNotEmpty()) {
+                add("User Focus Topics: ${focusTopics.joinToString(", ", prefix = "[", postfix = "]")}")
+            }
+            if (recentBurstCount3m >= 3) {
+                add("Recent 3m Activity: $recentBurstCount3m messages in last 3 minutes")
+            }
+        }
+        val extraMetaBlock = if (extraMetaLines.isNotEmpty()) {
+            "\n" + extraMetaLines.joinToString("\n")
+        } else {
+            ""
+        }
+
         return """
             App: $appDisplayName
             Type: $typeLabel
-            Mentioned (@me): $hasUnreadMention
+            Mention Status: $mentionStatus$extraMetaBlock
             Messages:
             $timeline
         """.trimIndent()

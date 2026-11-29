@@ -1,15 +1,21 @@
 package com.example.inboxzero.core.ai.scheduler
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.SystemClock
 import android.util.Log
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiConfigProvider
 import com.example.inboxzero.core.ai.pipeline.UrgencyScoringPipeline
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
+import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
+import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.repository.MessageRepository
+import com.example.inboxzero.data.repository.RuleRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +23,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -89,20 +97,20 @@ internal class DynamicConcurrencyGate {
 }
 
 /**
- * AI 异步防抖与自适应并发调度中枢 (AI Analysis Coordinator)
+ * AI 异步防抖、前置硬黑名单短路与断网恢复调度中枢 (AI Analysis Coordinator)
  *
  * 核心机制：
- * 1. 分层动态防抖：系统通知 0ms 立即发车、@我 1.5s 快车道、私聊 2.5s、工作群 4.5s、闲聊群 9.0s；
- * 2. 最大等待封顶防饿死 (18s Max-Wait Cap)：持续刷屏大群最多累计等待 18s 必发车结算一批；
- * 3. 本地单卡串行保护 vs 云端 AIMD 弹性并发：
- *    - 本地/局域网 Ollama 严格限制为 1 路串行推理，防止多群并发挤爆本地显存；
- *    - 线上云端 API 由发送侧适配器根据服务端实时反馈自动在 1..6 路并发间平滑伸缩，并遵守 429 冷却窗口；
- * 4. 启动与开关补扫：App 启动或切换可用端点后，自动扫描消化所有遗留的 `status == 0` 待处理消息。
+ * 1. 阶段 1 硬黑名单 `0ms` 前置短路：命中黑名单联系人/群组/应用且无短效登录验证信号时，0ms 本地直通 `status = 2, score = 10`；
+ * 2. 分层动态防抖 + 白名单快车道：系统通知 0ms、@我 / 显式白名单 <=1.5s 快车道、私聊 2.5s、工作群 4.5s、闲聊群 9.0s（18s 封顶防饿死）；
+ * 3. 规则变更 0-Token 即时重算：增删改开关任何规则时，毫秒级无损刷新看板存量活跃会话总分，取消静默立即还原 `aiScore`；
+ * 4. 联网静默恢复 (`NetworkCallback` + 算力端点切换监听)：自动挑出最近 30 分钟内未归档的 `status = 3` 降级会话原地静默补评。
  */
 class AiAnalysisCoordinator(
     private val repository: MessageRepository,
     private val configProvider: AiConfigProvider,
     private val userPreferenceSettings: UserPreferenceSettings,
+    private val ruleRepository: RuleRepository? = null,
+    private val appContext: Context? = null,
     val sharedClient: OpenAiCompatibleClient = OpenAiCompatibleClient(
         requestAdapter = configProvider.requestAdapter,
         responseSanitizer = configProvider.responseSanitizer,
@@ -112,15 +120,23 @@ class AiAnalysisCoordinator(
         repository = repository,
         configProvider = configProvider,
         userPreferenceSettings = userPreferenceSettings,
+        ruleRepository = ruleRepository,
         llmClient = sharedClient
     )
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val timerMutex = Mutex()
+    private val rescoreMutex = Mutex()
     private val pendingTimers = HashMap<String, SessionDebounceTicket>()
 
     private val localGpuSemaphore = Semaphore(permits = 1)
     private val cloudDynamicGate = DynamicConcurrencyGate()
+
+    @Volatile
+    private var networkRecoveryJob: Job? = null
+
+    @Volatile
+    private var isNetworkCallbackRegistered = false
 
     private data class SessionDebounceTicket(
         val firstQueuedElapsedMs: Long,
@@ -128,38 +144,188 @@ class AiAnalysisCoordinator(
     )
 
     fun start() {
+        registerConnectivityRecoveryObserver()
+
         scope.launch {
             userPreferenceSettings.isAiEngineEnabled.collectLatest { enabled ->
                 if (enabled) {
                     sweepPendingDatabaseQueue()
+                    sweepRecentDegradedSessions()
                 } else {
                     cancelAllPendingTimers()
                 }
             }
+        }
+
+        // 当用户从“未配置端点”切换/保存了新的云端或局域网有效端点时，自动补评待处理与近期降级会话
+        scope.launch {
+            combine(
+                userPreferenceSettings.selectedEndpointChannel,
+                userPreferenceSettings.activeCloudProfileId,
+                userPreferenceSettings.savedLanBaseUrl,
+                userPreferenceSettings.selectedLanModel
+            ) { channel, cloudId, lanUrl, lanModel ->
+                "$channel|$cloudId|$lanUrl|$lanModel"
+            }
+                .distinctUntilChanged()
+                .collectLatest {
+                    if (userPreferenceSettings.isAiEngineEnabled.value &&
+                        !configProvider.currentEndpointConfig().isUnconfiguredSentinel
+                    ) {
+                        delay(400L)
+                        sweepPendingDatabaseQueue()
+                        sweepRecentDegradedSessions()
+                    }
+                }
         }
     }
 
     fun onNewPendingMessage(sessionId: String, message: InboxMessage) {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
-        val policy = configProvider.debouncePolicy
-        val hasInstantSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
-            packageName = message.packageName,
-            title = message.title,
-            content = message.content
-        )
-        val requestedDelayMs = policy.computeDebounceMillis(
-            messageType = message.messageType,
-            appCategory = AppCategory.fromCode(message.appCategory),
-            isMentioned = message.isMentioned,
-            hasInstantSignal = hasInstantSignal
-        )
+        scope.launch {
+            val hasInstantSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
+                packageName = message.packageName,
+                title = message.title,
+                content = message.content
+            )
 
-        scheduleSessionWithDebounce(
-            sessionId = sessionId,
-            requestedDelayMs = requestedDelayMs,
-            maxWaitCapMs = policy.maxWaitCapMs
-        )
+            val enabledRules = ruleRepository?.getEnabledRulesSnapshot().orEmpty()
+            var isExplicitWhitelisted = false
+
+            if (enabledRules.isNotEmpty()) {
+                val recentChrono = repository.getRecentSessionMessages(sessionId = sessionId, limit = 6)
+                    .sortedBy { it.postTime }
+                if (recentChrono.isNotEmpty()) {
+                    val ruleMatch = RuleEngineEvaluator.matchSessionRules(
+                        chronologicalMessages = recentChrono,
+                        enabledRules = enabledRules
+                    )
+                    // 阶段 1：硬来源黑名单（联系人/群组/整包应用）0ms 前置短路拦截（短效登录验证码除外）
+                    if (ruleMatch.shouldShortCircuitHardBlacklist && !hasInstantSignal) {
+                        cancelPendingTimerForSession(sessionId)
+                        repository.shortCircuitPendingSessionByRule(
+                            sessionId = sessionId,
+                            score = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
+                            poissonScore = 0
+                        )
+                        Log.i(
+                            TAG,
+                            "🛑 [0ms 硬黑名单前置短路] 会话 [$sessionId] 命中来源静默规则，免调大模型直通 10 分"
+                        )
+                        return@launch
+                    }
+                    isExplicitWhitelisted = ruleMatch.hasExplicitWhitelistHit
+                }
+            }
+
+            val policy = configProvider.debouncePolicy
+            val baseDelayMs = policy.computeDebounceMillis(
+                messageType = message.messageType,
+                appCategory = AppCategory.fromCode(message.appCategory),
+                isMentioned = message.isMentioned,
+                hasInstantSignal = hasInstantSignal
+            )
+            val requestedDelayMs = if (isExplicitWhitelisted && !hasInstantSignal) {
+                minOf(baseDelayMs, WHITELIST_FAST_TRACK_MAX_DELAY_MS)
+            } else {
+                baseDelayMs
+            }
+
+            scheduleSessionWithDebounce(
+                sessionId = sessionId,
+                requestedDelayMs = requestedDelayMs,
+                maxWaitCapMs = policy.maxWaitCapMs
+            )
+        }
+    }
+
+    /**
+     * 当黑白名单规则发生增删改开关，或用户在单张卡片撤销手动滑块改判时，
+     * 在后台对存量未归档活跃会话执行 0-Token 毫秒级无损重算。
+     */
+    fun onRulesOrSessionOverrideChanged(targetSessionId: String? = null) {
+        if (!userPreferenceSettings.isAiEngineEnabled.value) return
+
+        scope.launch {
+            rescoreMutex.withLock {
+                val enabledRules = ruleRepository?.getEnabledRulesSnapshot().orEmpty()
+                val activeSnapshot = if (targetSessionId != null) {
+                    repository.getRecentSessionMessages(targetSessionId, limit = 12)
+                        .sortedBy { it.postTime }
+                } else {
+                    repository.getAllActiveMessagesSnapshot()
+                }
+                if (activeSnapshot.isEmpty()) return@withLock
+
+                val nowMillis = System.currentTimeMillis()
+                val grouped = activeSnapshot.groupBy { it.sessionId }
+                val freshEvalCandidates = ArrayList<String>()
+
+                for ((sessionId, chronologicalMsgs) in grouped) {
+                    val latest = chronologicalMsgs.last()
+
+                    // 若当前正处于待处理防抖队列 (status == 0) 且刚被加入硬来源黑名单，立即取消计时并 0ms 短路
+                    if (latest.aiMetadata.aiProcessStatus == 0) {
+                        val hasAuth = InstantNotificationDetector.hasSuspectedAuthSignal(
+                            packageName = latest.packageName,
+                            title = latest.title,
+                            content = latest.content
+                        )
+                        val match = RuleEngineEvaluator.matchSessionRules(chronologicalMsgs, enabledRules)
+                        if (match.shouldShortCircuitHardBlacklist && !hasAuth) {
+                            cancelPendingTimerForSession(sessionId)
+                            repository.shortCircuitPendingSessionByRule(
+                                sessionId = sessionId,
+                                score = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
+                                poissonScore = 0
+                            )
+                        }
+                        continue
+                    }
+
+                    val recent3m = chronologicalMsgs.count {
+                        latest.postTime - it.postTime <= LocalRuleScoringEngine.BURST_WINDOW_MILLIS
+                    }
+                    val outcome = RuleEngineEvaluator.recomputeExistingSessionScore(
+                        chronologicalMessages = chronologicalMsgs,
+                        recentCountIn3m = recent3m,
+                        enabledRules = enabledRules,
+                        nowMillis = nowMillis
+                    ) ?: continue
+
+                    val prevMeta = latest.aiMetadata
+                    val scoreChanged = outcome.updatedUrgencyScore != prevMeta.urgencyScore ||
+                        outcome.updatedRuleScore != prevMeta.ruleScore ||
+                        outcome.updatedStatus != prevMeta.aiProcessStatus
+
+                    if (scoreChanged) {
+                        repository.updateActiveSessionRescoredResult(
+                            sessionId = sessionId,
+                            status = outcome.updatedStatus,
+                            finalScore = outcome.updatedUrgencyScore,
+                            ruleScore = outcome.updatedRuleScore
+                        )
+                    }
+
+                    if (outcome.needsFreshAiEvaluation &&
+                        nowMillis - latest.postTime <= DEGRADED_RECOVERY_WINDOW_MILLIS
+                    ) {
+                        freshEvalCandidates.add(sessionId)
+                    }
+                }
+
+                if (freshEvalCandidates.isNotEmpty() &&
+                    !configProvider.currentEndpointConfig().isUnconfiguredSentinel
+                ) {
+                    freshEvalCandidates.forEach { sid ->
+                        scope.launch {
+                            dispatchToPipeline(sessionId = sid, allowReevaluatingDegraded = true)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     suspend fun sweepPendingDatabaseQueue() {
@@ -168,24 +334,85 @@ class AiAnalysisCoordinator(
         val pendingEntities = repository.getPendingAiMessages()
         if (pendingEntities.isEmpty()) return
 
+        val enabledRules = ruleRepository?.getEnabledRulesSnapshot().orEmpty()
         val grouped = pendingEntities.groupBy { it.sessionId }
         Log.i(TAG, "🔍 扫描发现 ${pendingEntities.size} 条待处理消息（归属 ${grouped.size} 个会话），开始排入推理队列")
 
         grouped.forEach { (sessionId, sessionMsgs) ->
-            val isFastTrack = sessionMsgs.any { msg ->
-                msg.senderInfo.messageType == 3 ||
-                    InstantNotificationDetector.hasSuspectedAuthSignal(
-                        packageName = msg.packageName,
-                        title = msg.title,
-                        content = msg.content
-                    )
+            val chronological = sessionMsgs.sortedBy { it.postTime }
+            val hasAuth = chronological.any { msg ->
+                InstantNotificationDetector.hasSuspectedAuthSignal(
+                    packageName = msg.packageName,
+                    title = msg.title,
+                    content = msg.content
+                )
             }
+            if (enabledRules.isNotEmpty() && !hasAuth) {
+                val match = RuleEngineEvaluator.matchSessionRules(chronological, enabledRules)
+                if (match.shouldShortCircuitHardBlacklist) {
+                    repository.shortCircuitPendingSessionByRule(
+                        sessionId = sessionId,
+                        score = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
+                        poissonScore = 0
+                    )
+                    return@forEach
+                }
+            }
+
+            val isFastTrack = hasAuth || chronological.any { it.senderInfo.messageType == 3 }
             val sweepDelay = if (isFastTrack) 200L else 1_200L
             scheduleSessionWithDebounce(
                 sessionId = sessionId,
                 requestedDelayMs = sweepDelay,
                 maxWaitCapMs = configProvider.debouncePolicy.maxWaitCapMs
             )
+        }
+    }
+
+    /**
+     * 网络恢复或新配好云端/局域网端点后，挑出最近 30 分钟内未归档的 `status = 3` 降级会话原地静默补评
+     */
+    suspend fun sweepRecentDegradedSessions(
+        windowMillis: Long = DEGRADED_RECOVERY_WINDOW_MILLIS
+    ) {
+        if (!userPreferenceSettings.isAiEngineEnabled.value) return
+        if (configProvider.currentEndpointConfig().isUnconfiguredSentinel) return
+
+        val sinceMillis = System.currentTimeMillis() - windowMillis
+        val degradedSessionIds = repository.getRecentDegradedActiveSessionIds(sinceMillis)
+        if (degradedSessionIds.isEmpty()) return
+
+        Log.i(TAG, "🌐 网络/算力通道就绪，开始静默补评最近 ${degradedSessionIds.size} 个离线降级会话")
+        degradedSessionIds.forEachIndexed { index, sessionId ->
+            scope.launch {
+                if (index > 0) {
+                    delay(index * 450L)
+                }
+                dispatchToPipeline(sessionId = sessionId, allowReevaluatingDegraded = true)
+            }
+        }
+    }
+
+    private fun registerConnectivityRecoveryObserver() {
+        val ctx = appContext ?: return
+        if (isNetworkCallbackRegistered) return
+
+        runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    networkRecoveryJob?.cancel()
+                    networkRecoveryJob = scope.launch {
+                        // 等待 2.2s 让系统路由与 DNS 完成切换稳定后再发起补评
+                        delay(2_200L)
+                        sweepPendingDatabaseQueue()
+                        sweepRecentDegradedSessions()
+                    }
+                }
+            })
+            isNetworkCallbackRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "注册网络状态恢复监听跳过: ${err.message}")
         }
     }
 
@@ -217,7 +444,7 @@ class AiAnalysisCoordinator(
                     timerMutex.withLock {
                         pendingTimers.remove(sessionId)
                     }
-                    dispatchToPipeline(sessionId)
+                    dispatchToPipeline(sessionId = sessionId, allowReevaluatingDegraded = false)
                 }
 
                 pendingTimers[sessionId] = SessionDebounceTicket(
@@ -228,14 +455,26 @@ class AiAnalysisCoordinator(
         }
     }
 
-    private suspend fun dispatchToPipeline(sessionId: String) {
+    private suspend fun cancelPendingTimerForSession(sessionId: String) {
+        timerMutex.withLock {
+            pendingTimers.remove(sessionId)?.scheduledJob?.cancel()
+        }
+    }
+
+    private suspend fun dispatchToPipeline(
+        sessionId: String,
+        allowReevaluatingDegraded: Boolean
+    ) {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
         val endpointSnapshot = configProvider.currentEndpointConfig()
         if (endpointSnapshot.isLocalOrLanEndpoint) {
             localGpuSemaphore.withPermit {
                 if (!userPreferenceSettings.isAiEngineEnabled.value) return@withPermit
-                pipeline.evaluateAndPersistSession(sessionId)
+                pipeline.evaluateAndPersistSession(
+                    sessionId = sessionId,
+                    allowReevaluatingDegraded = allowReevaluatingDegraded
+                )
             }
         } else {
             cloudDynamicGate.withDynamicPermit(
@@ -246,7 +485,6 @@ class AiAnalysisCoordinator(
                 }
             ) {
                 if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
-                // 按确定性账户等级通过无碰撞令牌桶预约发射时间槽（商业付费 0ms 直发，免费受限突发后自动错峰排队）
                 val slotDelayMs = configProvider.requestAdapter.reserveDispatchDelayMillis(
                     configProvider.currentEndpointConfig()
                 )
@@ -254,7 +492,10 @@ class AiAnalysisCoordinator(
                     delay(slotDelayMs)
                 }
                 if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
-                pipeline.evaluateAndPersistSession(sessionId)
+                pipeline.evaluateAndPersistSession(
+                    sessionId = sessionId,
+                    allowReevaluatingDegraded = allowReevaluatingDegraded
+                )
             }
         }
     }
@@ -268,5 +509,7 @@ class AiAnalysisCoordinator(
 
     companion object {
         private const val TAG = "InboxZero_AiCoord"
+        private const val WHITELIST_FAST_TRACK_MAX_DELAY_MS = 1_500L
+        private const val DEGRADED_RECOVERY_WINDOW_MILLIS = 30L * 60L * 1_000L
     }
 }

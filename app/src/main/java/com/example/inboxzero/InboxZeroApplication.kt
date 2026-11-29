@@ -33,7 +33,9 @@ class InboxZeroApplication : Application() {
         AiAnalysisCoordinator(
             repository = repository,
             configProvider = aiConfigProvider,
-            userPreferenceSettings = userPreferenceSettings
+            userPreferenceSettings = userPreferenceSettings,
+            ruleRepository = ruleRepository,
+            appContext = this
         )
     }
 
@@ -42,6 +44,12 @@ class InboxZeroApplication : Application() {
 
         repository.onPendingMessageInserted = { sessionId, message ->
             aiAnalysisCoordinator.onNewPendingMessage(sessionId, message)
+        }
+        repository.onSessionRuleRefreshRequested = { sessionId ->
+            aiAnalysisCoordinator.onRulesOrSessionOverrideChanged(targetSessionId = sessionId)
+        }
+        ruleRepository.onRulesChanged = {
+            aiAnalysisCoordinator.onRulesOrSessionOverrideChanged(targetSessionId = null)
         }
         NotificationProcessScheduler.messageRepository = repository
 
