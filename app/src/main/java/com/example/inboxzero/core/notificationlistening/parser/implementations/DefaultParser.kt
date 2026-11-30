@@ -1,23 +1,27 @@
 package com.example.inboxzero.core.notificationlistening.parser.implementations
 
 import android.app.Notification
-import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
+import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 
 class DefaultParser : NotificationParser {
     override fun parse(sbn: StatusBarNotification): ParsedNotification {
-        Log.d("InboxZero_Parser", "🔀 流量进入 [DefaultParser] 默认通道")
+        Log.d("InboxZero_Parser", "🔀 流量进入 [DefaultParser] 默认通道 (${sbn.packageName})")
 
         val notification = sbn.notification
         val extras = notification.extras
-        val rawTitle = extras.getString(Notification.EXTRA_TITLE)?.trim() ?: ""
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
-        val rawLog = dumpExtras(sbn.packageName, extras)
+        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+            ?.ifEmpty { extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim() }
+            ?: ""
+        val primaryText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
+        val text = primaryText.ifEmpty { bigText }
+        val rawLog = NotificationRawInspector.inspect(sbn)
 
         val systemKey = sbn.key
         val packageCategory = AppCategory.fromPackageName(sbn.packageName)
@@ -111,14 +115,6 @@ class DefaultParser : NotificationParser {
             val inputs = action.remoteInputs
             inputs != null && inputs.isNotEmpty()
         }
-    }
-
-    private fun dumpExtras(packageName: String, extras: Bundle): String {
-        val builder = StringBuilder().append("--- [$packageName 原始包裹] ---\n")
-        for (key in extras.keySet()) {
-            builder.append("$key -> ${extras.get(key)}\n")
-        }
-        return builder.toString()
     }
 
     companion object {

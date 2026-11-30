@@ -39,12 +39,12 @@ enum class AiEndpointChannel {
 }
 
 /**
- * 强时效即时卡片（验证码 / 登录确认）默认置顶倒计时窗口与过期降级分常量
- * - 当前开发测试阶段设为 30 秒 (30_000L)，后续实机使用仅需修改此常量即可调整为 3~5 分钟；
+ * 强时效即时卡片（验证码 / 登录确认 / 取件码）默认置顶倒计时窗口与过期降级分常量
+ * - 真机实测与实验阶段默认设为 3 分钟 (180_000L)，兼顾充裕操作窗口与过时自动清退；
  * - 倒计时归零后自动降级为 15 分，确保在所有过滤阈值档位 (20/40/60) 下均自动收折进底部杂音舱。
  */
 object InstantCardConstants {
-    const val DEFAULT_TTL_MILLIS: Long = 30_000L
+    const val DEFAULT_TTL_MILLIS: Long = 180_000L
     const val EXPIRED_DEMOTED_SCORE: Int = 15
 }
 

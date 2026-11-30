@@ -65,6 +65,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY postTime ASC")
     suspend fun getAllMessagesSnapshot(): List<MessageEntity>
 
+    @Query("SELECT * FROM messages WHERE id IN (:ids)")
+    suspend fun getMessagesByIds(ids: List<Long>): List<MessageEntity>
+
     // ==========================================
     // 3. 会话级交互状态快操 (双击已读 / 左划归档 / 内联回复 / 一键清杂音 / 人工提权)
     // ==========================================

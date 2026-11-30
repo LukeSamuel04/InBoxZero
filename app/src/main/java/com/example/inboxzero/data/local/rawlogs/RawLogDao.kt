@@ -17,6 +17,9 @@ interface RawLogDao {
     @Query("SELECT * FROM notification_raw_logs WHERE packageName = :packageName ORDER BY postTime DESC LIMIT :limit")
     suspend fun getRecentRawLogsByPackage(packageName: String, limit: Int = 50): List<NotificationRawLogEntity>
 
+    @Query("SELECT * FROM notification_raw_logs ORDER BY postTime DESC LIMIT :limit")
+    suspend fun getRecentRawLogs(limit: Int = 100): List<NotificationRawLogEntity>
+
     /**
      * 冷库滚动淘汰策略：仅保留最近 [keepCount] 条且晚于 [expireBeforeMillis] 的抓包快照，防止长期运行占满磁盘
      */
