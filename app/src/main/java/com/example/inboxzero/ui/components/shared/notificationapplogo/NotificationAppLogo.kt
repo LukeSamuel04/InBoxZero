@@ -171,11 +171,13 @@ private fun resolveAppLogoType(packageName: String): AppLogoType {
         pkg.contains("canvas") || pkg.contains("outlook") || pkg.contains("mail") ||
                 pkg.contains("edu") -> AppLogoType.ACADEMIC_CAP
 
-        pkg.contains("ding") || pkg.contains("linkedin") || pkg.contains("slack") ||
-                pkg.contains("teams") || pkg.contains("feishu") -> AppLogoType.WORK_WING
+        pkg.contains("wework") || pkg.contains("ding") || pkg.contains("rimet") ||
+                pkg.contains("linkedin") || pkg.contains("slack") ||
+                pkg.contains("teams") || pkg.contains("feishu") || pkg.contains("lark") -> AppLogoType.WORK_WING
 
-        pkg.contains("xhs") || pkg.contains("instagram") || pkg.contains("tiktok") ||
-                pkg.contains("weibo") || pkg.contains("bili") -> AppLogoType.SOCIAL_SPARK
+        pkg.contains("xhs") || pkg.contains("xingin") || pkg.contains("instagram") ||
+                pkg.contains("tiktok") || pkg.contains("aweme") || pkg.contains("gifmaker") ||
+                pkg.contains("weibo") || pkg.contains("bili") || pkg.contains("cloudmusic") -> AppLogoType.SOCIAL_SPARK
 
         else -> AppLogoType.SERVICE_BAG
     }

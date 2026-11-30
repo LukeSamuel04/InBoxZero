@@ -481,6 +481,7 @@ interface MessageDao {
         """
         UPDATE messages 
         SET aiProcessStatus = :status,
+            appCategory = COALESCE(:resolvedCategoryCode, appCategory),
             aiSummary = :summary,
             aiScore = :aiScore,
             aiInitialIsAuth = CASE WHEN :isTimeSensitive = 1 THEN 1 ELSE aiInitialIsAuth END,
@@ -507,6 +508,10 @@ interface MessageDao {
         smartRepliesRaw: String? = null,
         isTimeSensitive: Boolean = false,
         expireAt: Long? = null,
-        extractedCode: String? = null
+        extractedCode: String? = null,
+        resolvedCategoryCode: Int? = null
     )
+
+    @Query("UPDATE messages SET appCategory = :categoryCode WHERE sessionId = :sessionId AND isArchived = 0")
+    suspend fun syncActiveSessionCategory(sessionId: String, categoryCode: Int)
 }

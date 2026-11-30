@@ -98,7 +98,7 @@ class RuleBasedScoringEngineTest {
         val adMsg = listOf(
             buildEntity(
                 packageName = "com.xunmeng.pinduoduo",
-                appCategory = AppCategory.SOCIAL.code,
+                appCategory = AppCategory.FEED.code,
                 messageType = 3,
                 senderName = "拼多多",
                 title = "百亿补贴限时疯抢",
@@ -420,7 +420,7 @@ class RuleBasedScoringEngineTest {
               "model": "models/gemini-flash-latest",
               "choices": [{
                 "message": {
-                  "content": "{\"urgencyScore\": 76, \"isAuthCodeOrPrompt\": false, \"isPromoOrSpam\": false, \"matchesFocusTopic\": true, \"summary\": \"消化内科检测报告已出，可在线查看\", \"smartReplies\": []}"
+                  "content": "{\"urgencyScore\": 76, \"category\": \"SERVICE\", \"isAuthCodeOrPrompt\": false, \"isPromoOrSpam\": false, \"matchesFocusTopic\": true, \"summary\": \"消化内科检测报告已出，可在线查看\", \"smartReplies\": []}"
                 }
               }]
             }
@@ -431,7 +431,82 @@ class RuleBasedScoringEngineTest {
             isReplyableChat = false
         )
         assertEquals(76, parsed.aiScore)
+        assertEquals(AppCategory.SERVICE, parsed.suggestedCategory)
         assertFalse(parsed.isPromoOrSpam)
         assertTrue(parsed.matchesFocusTopic)
+    }
+
+    @Test
+    fun semanticCategoryClassifier_mapsTabsToChatWorkServiceFeedAndPenetratesWeChatSuperApp() {
+        // 校验顶栏顺序：1=聊天, 2=办公, 3=服务, 4=动态
+        assertEquals(1, AppCategory.CHAT.tabIndex)
+        assertEquals(2, AppCategory.WORK.tabIndex)
+        assertEquals(3, AppCategory.SERVICE.tabIndex)
+        assertEquals(4, AppCategory.FEED.tabIndex)
+
+        // 1. 微信公众号“市第一人民医院”检验报告 -> 穿透微信外壳归入「服务」(SERVICE)，绝不混入「聊天」！
+        assertEquals(
+            AppCategory.SERVICE,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 3,
+                senderName = "市第一人民医院",
+                content = "【检验报告提醒】您昨日提交的血常规及肝功能全套检查报告已出。"
+            )
+        )
+
+        // 2. 微信内的工作报账群、学院群、超市排班群 -> 穿透微信外壳归入「办公」(WORK)
+        assertEquals(
+            AppCategory.WORK,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 2,
+                groupName = "项目日常报账群",
+                senderName = "行政助理林姐",
+                content = "大家这周采购耗材的报销单周五送财务处。"
+            )
+        )
+
+        // 3. 微信内的私域领券导购号与外卖红包号 -> 归入「动态」(FEED)
+        assertEquals(
+            AppCategory.FEED,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 1,
+                senderName = "瑞幸福利官小鹿",
+                content = "点下方小程序免费领券立享 9.9 元一杯！"
+            )
+        )
+
+        // 4. 微信内的同学朋友私聊与宠物闲聊群 -> 保持纯净「聊天」(CHAT)
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 1,
+                senderName = "同学周凯",
+                content = "明天上午去不去东区自习室？顺便还你折叠伞。"
+            )
+        )
+
+        // 5. 短信通道：银行入账归「服务」，运营商流量推销归「动态」
+        assertEquals(
+            AppCategory.SERVICE,
+            AppCategory.inferCategory(
+                packageName = "com.google.android.apps.messaging",
+                messageType = 3,
+                senderName = "工商银行",
+                content = "您尾号8819账户入账人民币5860.00元（实发工资）。"
+            )
+        )
+        assertEquals(
+            AppCategory.FEED,
+            AppCategory.inferCategory(
+                packageName = "com.google.android.apps.messaging",
+                messageType = 3,
+                senderName = "中国移动10086",
+                content = "本月20GB流量包5折补贴权益，回复Y办理，退订回T"
+            )
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.example.inboxzero.core.ai.adapter
 
+import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.EndpointHealthStatus
 import java.util.Locale
 
@@ -53,7 +54,8 @@ data class SanitizedAnalysisPayload(
     val isVerificationCode: Boolean,
     val modelUsed: String,
     val isPromoOrSpam: Boolean = false,
-    val matchesFocusTopic: Boolean = false
+    val matchesFocusTopic: Boolean = false,
+    val suggestedCategory: AppCategory? = null
 )
 
 /**
@@ -192,6 +194,12 @@ class ApiModelResponseSanitizer {
             defaultVal = false
         )
 
+        val rawCategory = extractFlexibleString(
+            map = resultMap,
+            keys = listOf("category", "sessionCategory", "session_category", "appCategory")
+        )
+        val suggestedCategory = AppCategory.fromLlmLabel(rawCategory)
+
         return SanitizedAnalysisPayload(
             aiScore = rawScore,
             summary = summary,
@@ -199,7 +207,8 @@ class ApiModelResponseSanitizer {
             isVerificationCode = isVerificationCode,
             modelUsed = actualModel,
             isPromoOrSpam = isPromoOrSpam,
-            matchesFocusTopic = matchesFocusTopic
+            matchesFocusTopic = matchesFocusTopic,
+            suggestedCategory = suggestedCategory
         )
     }
 

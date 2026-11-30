@@ -20,8 +20,7 @@ class DefaultParser : NotificationParser {
         val rawLog = dumpExtras(sbn.packageName, extras)
 
         val systemKey = sbn.key
-        val appCategory = AppCategory.fromPackageName(sbn.packageName)
-        val appCategoryCode = appCategory.code
+        val packageCategory = AppCategory.fromPackageName(sbn.packageName)
         val hasReplyAction = hasInlineReplyAction(notification)
 
         // ==========================================
@@ -47,8 +46,10 @@ class DefaultParser : NotificationParser {
             // 纯系统底层通知
             messageType = 3
             extractedSenderName = rawTitle.ifEmpty { "系统推送" }
-        } else if (isSystemCategory || (appCategory == AppCategory.SERVICE && !hasReplyAction)) {
-            // 银行、快递、电商、验证器等不带快捷回复入口的单向服务推送 -> 归为系统/服务通知 (天然享受 0ms 防抖且隐藏无用回复框)
+        } else if (isSystemCategory ||
+            ((packageCategory == AppCategory.SERVICE || packageCategory == AppCategory.FEED) && !hasReplyAction)
+        ) {
+            // 银行、快递、电商、社媒动态、验证器等不带快捷回复入口的单向推送 -> 归为单向通知 (0ms 防抖且隐藏无用回复框)
             messageType = 3
             extractedSenderName = rawTitle
         } else {
@@ -58,7 +59,7 @@ class DefaultParser : NotificationParser {
             if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
                 messageType = 2
                 extractedGroupName = conversationTitle ?: rawTitle
-            } else if ((appCategory == AppCategory.CHAT || appCategory == AppCategory.WORK || hasReplyAction) &&
+            } else if ((packageCategory == AppCategory.CHAT || packageCategory == AppCategory.WORK || hasReplyAction) &&
                 rawTitle.contains(": ")
             ) {
                 val parts = rawTitle.split(": ", limit = 2)
@@ -72,10 +73,19 @@ class DefaultParser : NotificationParser {
 
         if (extractedSenderName.isEmpty()) extractedSenderName = "未知发件人"
 
+        val inferredCategoryCode = AppCategory.inferCategory(
+            packageName = sbn.packageName,
+            messageType = messageType,
+            title = rawTitle.ifEmpty { extractedSenderName },
+            senderName = extractedSenderName,
+            groupName = extractedGroupName,
+            content = text
+        ).code
+
         val message = InboxMessage(
             systemKey = systemKey,
             packageName = sbn.packageName,
-            appCategory = appCategoryCode,
+            appCategory = inferredCategoryCode,
             postTime = sbn.postTime,
             title = rawTitle.ifEmpty { extractedSenderName },
             content = text,

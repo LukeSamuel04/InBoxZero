@@ -10,6 +10,7 @@ import com.example.inboxzero.core.ai.adapter.ServerQuotaFeedback
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.data.local.messages.MessageEntity
+import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.CloudAccountTier
 import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.ui.theme.AppLanguage
@@ -32,7 +33,8 @@ data class LlmSessionAnalysisResult(
     val modelUsed: String,
     val latencyMs: Long,
     val isPromoOrSpam: Boolean = false,
-    val matchesFocusTopic: Boolean = false
+    val matchesFocusTopic: Boolean = false,
+    val suggestedCategory: AppCategory? = null
 )
 
 /**
@@ -171,7 +173,8 @@ class OpenAiCompatibleClient(
                 modelUsed = sanitized.modelUsed,
                 latencyMs = latencyMs,
                 isPromoOrSpam = sanitized.isPromoOrSpam,
-                matchesFocusTopic = sanitized.matchesFocusTopic
+                matchesFocusTopic = sanitized.matchesFocusTopic,
+                suggestedCategory = sanitized.suggestedCategory
             )
 
             runCatching {
@@ -181,7 +184,7 @@ class OpenAiCompatibleClient(
                     📊 [AI 推理基准记录]
                     Model: ${result.modelUsed} | Tier: ${endpoint.accountTier} | Latency: ${result.latencyMs} ms | Endpoint: ${endpoint.baseUrl}
                     Session: $sessionId (ContextMsgs=${contextMessages.size}, Topics=${cleanTopics.size})
-                    Score: ${result.aiScore} | AuthCode: ${result.isVerificationCode} | PromoOrSpam: ${result.isPromoOrSpam} | TopicHit: ${result.matchesFocusTopic}
+                    Score: ${result.aiScore} | Category: ${result.suggestedCategory ?: "KEEP"} | AuthCode: ${result.isVerificationCode} | PromoOrSpam: ${result.isPromoOrSpam} | TopicHit: ${result.matchesFocusTopic}
                     Summary: ${result.summary} | SmartReplies: ${result.smartReplies}
                     """.trimIndent()
                 )
@@ -780,9 +783,9 @@ class OpenAiCompatibleClient(
         }
 
         val schemaLine = if (hasFocusTopics) {
-            """{"urgencyScore": 85, "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "matchesFocusTopic": false, "summary": "...", "smartReplies": ["...", "..."]}"""
+            """{"urgencyScore": 85, "category": "SERVICE", "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "matchesFocusTopic": false, "summary": "...", "smartReplies": ["...", "..."]}"""
         } else {
-            """{"urgencyScore": 85, "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "summary": "...", "smartReplies": ["...", "..."]}"""
+            """{"urgencyScore": 85, "category": "SERVICE", "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "summary": "...", "smartReplies": ["...", "..."]}"""
         }
 
         val optionalTopicSection = if (focusTopicRuleBlock.isNotEmpty()) "\n            $focusTopicRuleBlock" else ""
@@ -800,6 +803,7 @@ class OpenAiCompatibleClient(
 
             Summary & Classification Rules:
             - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
+            - 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: "CHAT" (personal/family/friend/neighbor chats or casual hobby/community groups), "WORK" (workplace, shift scheduling, project/reimbursement, client, school/academic, or parent-teacher matters), "SERVICE" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or "FEED" (social media likes/follows, video/music/news updates, public account articles, and ALL commercial ads/coupons/promotions).
             - 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.
             - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.
             - 'isPromoOrSpam': true ONLY when the notification's primary intent is commercial solicitation, discount/coupon promotion, store/brand marketing, or mass unsolicited spam (even if sent via a chat account without an unsubscribe footer). MUST be false for ANY genuine human conversation or real personal/work/financial/medical/civic/logistics service notice — even if it coincidentally contains words like allowance, subsidy, benefit, or rebate.$optionalTopicSection

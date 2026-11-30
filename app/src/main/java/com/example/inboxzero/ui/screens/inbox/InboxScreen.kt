@@ -557,8 +557,8 @@ fun InboxScreen(
                             null,
                             MorandiGreen,
                             MorandiBlue,
-                            MorandiPurple,
-                            MorandiAmber
+                            MorandiAmber,
+                            MorandiPurple
                         )
                     )
                 }
@@ -660,10 +660,12 @@ fun InboxScreen(
                 }
 
                 // =============================================================
-                // 第四层-C：常规核心焦点会话卡片列表
+                // 第四层-C：常规核心焦点会话卡片列表（仅当连同折叠舱与过期条在内全空时才展示“收件箱已清零”）
                 // =============================================================
                 if (uiState.activeGoldenSessions.isEmpty() &&
+                    uiState.expiredGoldenSessions.isEmpty() &&
                     uiState.focusSessions.isEmpty() &&
+                    uiState.foldedNoiseSessions.isEmpty() &&
                     uiState.pendingMessageCount == 0
                 ) {
                     SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
@@ -700,7 +702,7 @@ fun InboxScreen(
                 }
 
                 // =============================================================
-                // 第五层：底部低优与广告静默收纳舱
+                // 第五层：低优与广告静默收纳舱（当上方无未折叠焦点卡时自动顶格上移）
                 // =============================================================
                 if (uiState.foldedNoiseSessions.isNotEmpty()) {
                     val safetyPeekNames = remember(uiState.foldedNoiseSessions, strings) {
@@ -709,7 +711,13 @@ fun InboxScreen(
                         "${strings.inboxVaultPeekPrefix}$topNames$suffix"
                     }
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    val hasUpperVisibleCards = uiState.pendingMessageCount > 0 ||
+                        uiState.activeGoldenSessions.isNotEmpty() ||
+                        uiState.expiredGoldenSessions.isNotEmpty() ||
+                        uiState.focusSessions.isNotEmpty()
+                    if (hasUpperVisibleCards) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
 
                     CollapsibleContainer(
                         summaryLeftText = strings.inboxVaultTitle,

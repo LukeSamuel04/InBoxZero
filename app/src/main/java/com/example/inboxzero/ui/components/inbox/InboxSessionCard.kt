@@ -99,18 +99,18 @@ import kotlin.math.roundToInt
  * UI 层软件性质四分类枚举 (用于顶部筛选栏过滤，不污染 data/model)
  */
 enum class UiAppCategory(val tabIndex: Int, val color: Color) {
-    CHAT(1, MorandiGreen),     // 聊天通讯
-    WORK(2, MorandiBlue),      // 办公学业
-    SOCIAL(3, MorandiPurple),  // 社交内容
-    SERVICE(4, MorandiAmber)   // 生活服务
+    CHAT(1, MorandiGreen),     // 聊天
+    WORK(2, MorandiBlue),      // 办公
+    SERVICE(3, MorandiAmber),  // 服务
+    FEED(4, MorandiPurple)     // 动态
 }
 
 fun InboxSession.resolveUiCategory(): UiAppCategory {
     return when (appCategory) {
         AppCategory.CHAT -> UiAppCategory.CHAT
         AppCategory.WORK -> UiAppCategory.WORK
-        AppCategory.SOCIAL -> UiAppCategory.SOCIAL
         AppCategory.SERVICE -> UiAppCategory.SERVICE
+        AppCategory.FEED -> UiAppCategory.FEED
     }
 }
 
