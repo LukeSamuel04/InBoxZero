@@ -3,6 +3,7 @@ package com.example.inboxzero.debug
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -29,9 +30,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -138,12 +143,39 @@ class DebugSeedReceiver : BroadcastReceiver() {
                     }
                 }
             }
+
+            ACTION_DUMP_RAW_LOGS -> {
+                val limit = intent.getIntExtra(EXTRA_LIMIT, 100).coerceIn(1, 500)
+                val pkgFilter = intent.getStringExtra(EXTRA_PKG_FILTER)?.trim().orEmpty()
+                val excludeSeed = intent.getBooleanExtra(EXTRA_EXCLUDE_SEED, true)
+                val pendingResult = goAsync()
+
+                DebugReplayCoordinator.scope.launch {
+                    try {
+                        val summary = DebugSnifferExporter.exportRawLogs(
+                            app = app,
+                            limit = limit,
+                            packageFilter = pkgFilter,
+                            excludeRemoteSeeds = excludeSeed
+                        )
+                        pendingResult.resultData = summary
+                        Log.i(TAG, "📤 真机原始通知抓包快照已导出: $summary")
+                    } catch (e: Exception) {
+                        val errMsg = "ERROR|${e.javaClass.simpleName}: ${e.message}"
+                        pendingResult.resultData = errMsg
+                        Log.e(TAG, "导出原始抓包快照失败: ${e.message}", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
         }
     }
 
     companion object {
         const val ACTION_RESET_DB = "com.example.inboxzero.debug.ACTION_RESET_DB"
         const val ACTION_INJECT_SEED = "com.example.inboxzero.debug.ACTION_INJECT_SEED"
+        const val ACTION_DUMP_RAW_LOGS = "com.example.inboxzero.debug.ACTION_DUMP_RAW_LOGS"
 
         const val EXTRA_FILE_NAME = "file_name"
         const val EXTRA_RESET_PREFS = "reset_prefs"
@@ -151,6 +183,9 @@ class DebugSeedReceiver : BroadcastReceiver() {
         const val EXTRA_CLEAR_BEFORE = "clear_before"
         const val EXTRA_APPLY_RULES = "apply_rules"
         const val EXTRA_SET_MODEL = "set_model"
+        const val EXTRA_LIMIT = "limit"
+        const val EXTRA_PKG_FILTER = "pkg_filter"
+        const val EXTRA_EXCLUDE_SEED = "exclude_seed"
 
         private const val DEFAULT_PAYLOAD_FILE = "debug_seed_payload.json"
         private const val TAG = "InboxZero_DebugSeed"
@@ -489,5 +524,177 @@ private object DebugReplayCoordinator {
         if (status == 0 && triggerAiIfPending) {
             app.aiAnalysisCoordinator.onNewPendingMessage(sessionId, tempModel)
         }
+    }
+}
+
+/**
+ * 真机通知抓包冷表快照导出器 (Debug Raw Log Exporter)
+ *
+ * 同时写入内部 `cacheDir/sniffer/`（供 `run-as` 读取）与外部 `externalCacheDir/sniffer/`（供国产 ROM `adb pull` 兜底读取），
+ * 无需手机端安装 `sqlite3`、无需任何额外存储权限即可 100% 兼容各品牌物理真机。
+ */
+private object DebugSnifferExporter {
+
+    private const val MD_FILE_NAME = "raw_notifications_latest.md"
+    private const val JSON_FILE_NAME = "raw_notifications_latest.json"
+
+    suspend fun exportRawLogs(
+        app: InboxZeroApplication,
+        limit: Int,
+        packageFilter: String,
+        excludeRemoteSeeds: Boolean
+    ): String {
+        val rawCandidates = app.database.rawLogDao().getRecentRawLogs(limit = (limit * 3).coerceAtMost(600))
+        val filterLower = packageFilter.lowercase(Locale.ROOT)
+
+        val filteredLogs = rawCandidates.filter { log ->
+            val passSeed = !excludeRemoteSeeds || !log.rawDataLog.contains("RemoteSeed:")
+            val passPkg = filterLower.isEmpty() || log.packageName.lowercase(Locale.ROOT).contains(filterLower)
+            passSeed && passPkg
+        }.take(limit)
+
+        val messageMap: Map<Long, MessageEntity> = if (filteredLogs.isEmpty()) {
+            emptyMap()
+        } else {
+            filteredLogs.map { it.messageId }
+                .chunked(200)
+                .flatMap { batchIds -> app.database.messageDao().getMessagesByIds(batchIds) }
+                .associateBy { it.id }
+        }
+
+        val nowText = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val timeFmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+        val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT})"
+
+        val byPkgCounts = filteredLogs.groupingBy { it.packageName }.eachCount()
+            .entries.sortedByDescending { it.value }
+
+        val mdContent = buildString(8192) {
+            appendLine("# 📱 InboxZero 真机通知原始结构抓包报告")
+            appendLine()
+            appendLine("- **导出时间**: `$nowText`")
+            appendLine("- **运行设备**: `$deviceInfo`")
+            appendLine("- **抓取条数**: `${filteredLogs.size}` 条（过滤模拟种子: `$excludeRemoteSeeds`；包名筛选: `${packageFilter.ifEmpty { "全部" }}`）")
+            appendLine()
+
+            if (byPkgCounts.isNotEmpty()) {
+                appendLine("## 📊 应用包名分布汇总")
+                appendLine()
+                appendLine("| 应用名称 | 包名 (`packageName`) | 捕获条数 |")
+                appendLine("| :--- | :--- | :---: |")
+                for ((pkg, cnt) in byPkgCounts) {
+                    appendLine("| ${resolveLabel(app, pkg)} | `$pkg` | $cnt |")
+                }
+                appendLine()
+            }
+
+            if (filteredLogs.isEmpty()) {
+                appendLine("> 暂无符合条件的真机原始通知记录。请确认已在系统设置开启「InboxZero 通知监听服务」，并让微信、邮件或短信收到新通知后再重新拉取。")
+            } else {
+                appendLine("## 🔍 逐条通知解析对照与底层原始报文")
+                appendLine()
+                filteredLogs.forEachIndexed { idx, raw ->
+                    val msg = messageMap[raw.messageId]
+                    val appLabel = resolveLabel(app, raw.packageName)
+                    val postTimeStr = timeFmt.format(Date(raw.postTime))
+                    appendLine("### [${idx + 1}/${filteredLogs.size}] $appLabel (`${raw.packageName}`) — `$postTimeStr`")
+                    appendLine()
+                    if (msg != null) {
+                        val catLabel = categoryName(msg.appCategory)
+                        val typeLabel = messageTypeName(msg.senderInfo.messageType)
+                        appendLine("- **当前解析快照**: `messageId=${msg.id}` | 分类=`$catLabel` | 拓扑=`$typeLabel` | `@提及=${msg.senderInfo.isMentioned}`")
+                        appendLine("- **会话聚合键 (`sessionId`)**: `${msg.sessionId}`")
+                        appendLine("- **提取字段**: `senderName=\"${msg.senderInfo.senderName}\"` | `groupName=${msg.senderInfo.groupName?.let { "\"$it\"" } ?: "null"}` | `title=\"${msg.title}\"`")
+                        appendLine("- **提取正文 (`content`)**: `${msg.content.replace("\n", "\\n")}`")
+                        appendLine(
+                            "- **AI / 规则评分状态**: `status=${msg.aiMetadata.aiProcessStatus}` | " +
+                                "`urgency=${msg.aiMetadata.urgencyScore ?: "pending"}` " +
+                                "(AI=${msg.aiMetadata.aiScore ?: "-"}, Rule=${msg.aiMetadata.ruleScore ?: "-"}, Burst=${msg.aiMetadata.poissonScore ?: "-"}) | " +
+                                "摘要=${msg.aiMetadata.aiSummary ?: "无"}"
+                        )
+                        appendLine()
+                    }
+                    appendLine("```text")
+                    appendLine(raw.rawDataLog.trimEnd())
+                    appendLine("```")
+                    appendLine()
+                }
+            }
+        }
+
+        val jsonRoot = JSONObject().apply {
+            put("exportedAt", nowText)
+            put("device", deviceInfo)
+            put("count", filteredLogs.size)
+            put("excludeRemoteSeeds", excludeRemoteSeeds)
+            put("packageFilter", packageFilter)
+            val itemsArr = JSONArray()
+            for (raw in filteredLogs) {
+                val msg = messageMap[raw.messageId]
+                val obj = JSONObject().apply {
+                    put("messageId", raw.messageId)
+                    put("packageName", raw.packageName)
+                    put("appName", resolveLabel(app, raw.packageName))
+                    put("postTime", raw.postTime)
+                    put("postTimeFormatted", timeFmt.format(Date(raw.postTime)))
+                    if (msg != null) {
+                        put("sessionId", msg.sessionId)
+                        put("appCategory", categoryName(msg.appCategory))
+                        put("messageType", msg.senderInfo.messageType)
+                        put("isMentioned", msg.senderInfo.isMentioned)
+                        put("senderName", msg.senderInfo.senderName)
+                        put("groupName", msg.senderInfo.groupName ?: JSONObject.NULL)
+                        put("title", msg.title)
+                        put("content", msg.content)
+                        put("aiProcessStatus", msg.aiMetadata.aiProcessStatus)
+                        put("urgencyScore", msg.aiMetadata.urgencyScore ?: JSONObject.NULL)
+                        put("aiScore", msg.aiMetadata.aiScore ?: JSONObject.NULL)
+                        put("ruleScore", msg.aiMetadata.ruleScore ?: JSONObject.NULL)
+                        put("poissonScore", msg.aiMetadata.poissonScore ?: JSONObject.NULL)
+                        put("aiSummary", msg.aiMetadata.aiSummary ?: JSONObject.NULL)
+                    }
+                    put("rawDataLog", raw.rawDataLog)
+                }
+                itemsArr.put(obj)
+            }
+            put("items", itemsArr)
+        }
+        val jsonContent = jsonRoot.toString(2)
+
+        val targetDirs = listOfNotNull(
+            File(app.cacheDir, "sniffer"),
+            app.externalCacheDir?.let { File(it, "sniffer") }
+        )
+        for (dir in targetDirs) {
+            dir.mkdirs()
+            File(dir, MD_FILE_NAME).writeText(mdContent, StandardCharsets.UTF_8)
+            File(dir, JSON_FILE_NAME).writeText(jsonContent, StandardCharsets.UTF_8)
+        }
+
+        val pkgBrief = byPkgCounts.take(4).joinToString(",") { "${it.key}(${it.value})" }
+        return "OK|count=${filteredLogs.size}|pkgs=$pkgBrief"
+    }
+
+    private fun resolveLabel(context: Context, packageName: String): String {
+        return runCatching {
+            val pm = context.packageManager
+            val info = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() }
+        }.getOrNull() ?: packageName.substringAfterLast('.')
+    }
+
+    private fun categoryName(code: Int): String = when (code) {
+        AppCategory.CHAT.code -> "聊天(1)"
+        AppCategory.WORK.code -> "办公(2)"
+        AppCategory.FEED.code -> "动态(3)"
+        AppCategory.SERVICE.code -> "服务(4)"
+        else -> "未知($code)"
+    }
+
+    private fun messageTypeName(type: Int): String = when (type) {
+        1 -> "单聊(1)"
+        2 -> "群聊(2)"
+        3 -> "单向通知(3)"
+        else -> "未知($type)"
     }
 }

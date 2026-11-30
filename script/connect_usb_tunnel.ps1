@@ -29,12 +29,31 @@ function Resolve-AdbPath {
 }
 
 $adb = Resolve-AdbPath
-$deviceArgs = @()
-if ($Device -ne "") { $deviceArgs = @("-s", $Device) }
 
 Write-Host ">>> Checking connected Android USB device / emulator..." -ForegroundColor Cyan
 $devices = & $adb devices
-Write-Host $devices -ForegroundColor Gray
+Write-Host ($devices -join "`n") -ForegroundColor Gray
+
+if ($Device -eq "") {
+    $onlineSerials = @()
+    foreach ($line in $devices) {
+        if ($line -match "^(\S+)\s+device$") {
+            $onlineSerials += $Matches[1]
+        }
+    }
+    $physicalSerials = @($onlineSerials | Where-Object { $_ -notlike "emulator-*" })
+    if ($physicalSerials.Count -ge 1) {
+        $Device = $physicalSerials[0]
+        if ($onlineSerials.Count -gt 1) {
+            Write-Host ">>> Auto-selected physical USB device for tunnel: $Device" -ForegroundColor Cyan
+        }
+    } elseif ($onlineSerials.Count -ge 1) {
+        $Device = $onlineSerials[0]
+    }
+}
+
+$deviceArgs = @()
+if ($Device -ne "") { $deviceArgs = @("-s", $Device) }
 
 & $adb @deviceArgs reverse tcp:11434 tcp:11434
 if ($LASTEXITCODE -ne 0) {
