@@ -272,10 +272,18 @@ private object DebugReplayCoordinator {
                     }
 
                     val systemKey = "sim_remote_${batchId}_$index"
-                    val appCategoryCode = item.optInt(
-                        "appCategory",
-                        AppCategory.fromPackageName(packageName).code
-                    )
+                    val appCategoryCode = if (item.has("appCategory")) {
+                        item.optInt("appCategory", AppCategory.SERVICE.code)
+                    } else {
+                        AppCategory.inferCategory(
+                            packageName = packageName,
+                            messageType = messageType,
+                            title = title,
+                            senderName = senderName,
+                            groupName = groupName,
+                            content = content
+                        ).code
+                    }
 
                     val rawExtrasDump = buildString {
                         append("--- [$packageName 原始包裹 (RemoteSeed: $scenarioName #$index)] ---\n")

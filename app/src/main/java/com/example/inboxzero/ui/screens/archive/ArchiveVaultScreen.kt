@@ -349,8 +349,8 @@ fun ArchiveVaultScreen(
                     null,
                     MorandiGreen,
                     MorandiBlue,
-                    MorandiPurple,
-                    MorandiAmber
+                    MorandiAmber,
+                    MorandiPurple
                 )
             )
         }

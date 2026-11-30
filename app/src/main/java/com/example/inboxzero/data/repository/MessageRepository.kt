@@ -126,7 +126,8 @@ class MessageRepository(
         smartReplies: List<String> = emptyList(),
         isTimeSensitive: Boolean = false,
         expireAt: Long? = null,
-        extractedCode: String? = null
+        extractedCode: String? = null,
+        resolvedCategoryCode: Int? = null
     ) {
         val serializedReplies = smartReplies
             .map { it.trim() }
@@ -145,8 +146,15 @@ class MessageRepository(
             smartRepliesRaw = serializedReplies,
             isTimeSensitive = isTimeSensitive,
             expireAt = expireAt,
-            extractedCode = extractedCode
+            extractedCode = extractedCode,
+            resolvedCategoryCode = resolvedCategoryCode
         )
+        if (resolvedCategoryCode != null) {
+            messageDao.syncActiveSessionCategory(
+                sessionId = sessionId,
+                categoryCode = resolvedCategoryCode
+            )
+        }
     }
 
     suspend fun demoteExpiredTimeSensitiveMessages(

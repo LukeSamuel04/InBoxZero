@@ -98,13 +98,13 @@ fun AnalyticsScreen(
                 )
             }
 
-            // Tab 1：按四大来源平台分布
+            // Tab 1：按四大语义分类分布（聊天 / 办公 / 服务 / 动态）
             1 -> {
                 val total = snapshot.totalEvaluatedCount.coerceAtLeast(1)
                 val chatCnt = snapshot.countByCategory[AppCategory.CHAT] ?: 0
                 val workCnt = snapshot.countByCategory[AppCategory.WORK] ?: 0
-                val socialCnt = snapshot.countByCategory[AppCategory.SOCIAL] ?: 0
                 val serviceCnt = snapshot.countByCategory[AppCategory.SERVICE] ?: 0
+                val feedCnt = snapshot.countByCategory[AppCategory.FEED] ?: 0
 
                 listOf(
                     DonutSliceData(
@@ -112,28 +112,28 @@ fun AnalyticsScreen(
                         label = strings.slicePlatformWeChat,
                         value = chatCnt.toFloat(),
                         formattedValue = "$chatCnt $uCount (${((chatCnt * 100.0) / total).roundToInt()}%)",
-                        color = MorandiBlue
+                        color = MorandiGreen
                     ),
                     DonutSliceData(
                         id = "work",
                         label = strings.slicePlatformMail,
                         value = workCnt.toFloat(),
                         formattedValue = "$workCnt $uCount (${((workCnt * 100.0) / total).roundToInt()}%)",
-                        color = MorandiAmber
-                    ),
-                    DonutSliceData(
-                        id = "social",
-                        label = strings.slicePlatformSocial,
-                        value = socialCnt.toFloat(),
-                        formattedValue = "$socialCnt $uCount (${((socialCnt * 100.0) / total).roundToInt()}%)",
-                        color = MorandiPurple
+                        color = MorandiBlue
                     ),
                     DonutSliceData(
                         id = "service",
                         label = strings.slicePlatformSystem,
                         value = serviceCnt.toFloat(),
                         formattedValue = "$serviceCnt $uCount (${((serviceCnt * 100.0) / total).roundToInt()}%)",
-                        color = MorandiTeal
+                        color = MorandiAmber
+                    ),
+                    DonutSliceData(
+                        id = "feed",
+                        label = strings.slicePlatformSocial,
+                        value = feedCnt.toFloat(),
+                        formattedValue = "$feedCnt $uCount (${((feedCnt * 100.0) / total).roundToInt()}%)",
+                        color = MorandiPurple
                     )
                 )
             }
@@ -143,8 +143,8 @@ fun AnalyticsScreen(
                 val totalSec = snapshot.totalHandlingSeconds.coerceAtLeast(0.001)
                 val chatSec = snapshot.handlingSecondsByCategory[AppCategory.CHAT] ?: 0.0
                 val workSec = snapshot.handlingSecondsByCategory[AppCategory.WORK] ?: 0.0
-                val socialSec = snapshot.handlingSecondsByCategory[AppCategory.SOCIAL] ?: 0.0
                 val serviceSec = snapshot.handlingSecondsByCategory[AppCategory.SERVICE] ?: 0.0
+                val feedSec = snapshot.handlingSecondsByCategory[AppCategory.FEED] ?: 0.0
 
                 fun fmtSlice(sec: Double): String {
                     val pct = if (snapshot.totalHandlingSeconds > 0.4) {
@@ -159,28 +159,28 @@ fun AnalyticsScreen(
                         label = strings.slicePlatformWeChat,
                         value = chatSec.toFloat(),
                         formattedValue = fmtSlice(chatSec),
-                        color = MorandiBlue
+                        color = MorandiGreen
                     ),
                     DonutSliceData(
                         id = "t_work",
                         label = strings.slicePlatformMail,
                         value = workSec.toFloat(),
                         formattedValue = fmtSlice(workSec),
-                        color = MorandiAmber
-                    ),
-                    DonutSliceData(
-                        id = "t_social",
-                        label = strings.slicePlatformSocial,
-                        value = socialSec.toFloat(),
-                        formattedValue = fmtSlice(socialSec),
-                        color = MorandiPurple
+                        color = MorandiBlue
                     ),
                     DonutSliceData(
                         id = "t_service",
                         label = strings.slicePlatformSystem,
                         value = serviceSec.toFloat(),
                         formattedValue = fmtSlice(serviceSec),
-                        color = MorandiTeal
+                        color = MorandiAmber
+                    ),
+                    DonutSliceData(
+                        id = "t_feed",
+                        label = strings.slicePlatformSocial,
+                        value = feedSec.toFloat(),
+                        formattedValue = fmtSlice(feedSec),
+                        color = MorandiPurple
                     )
                 )
             }

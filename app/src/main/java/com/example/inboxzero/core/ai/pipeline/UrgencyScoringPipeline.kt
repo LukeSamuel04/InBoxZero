@@ -14,6 +14,7 @@ import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
+import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.EndpointHealthStatus
 import com.example.inboxzero.data.repository.MessageRepository
 import com.example.inboxzero.data.repository.RuleRepository
@@ -220,10 +221,17 @@ class UrgencyScoringPipeline(
                     else -> null
                 }
 
+                val resolvedCategory = when {
+                    isGoldenAuth -> AppCategory.SERVICE
+                    llmOutput.isPromoOrSpam -> AppCategory.FEED
+                    llmOutput.suggestedCategory != null -> llmOutput.suggestedCategory
+                    else -> AppCategory.fromCode(latestEntity.appCategory)
+                }
+
                 runCatching {
                     Log.i(
                         TAG,
-                        "✅ 会话分级完成 [$sessionId]: policy=${finalDecision.appliedPolicyTag}, final=$finalScore (ai=${llmOutput.aiScore}, rule=${localEval.ruleScore}, poisson=${localEval.poissonScore})"
+                        "✅ 会话分级完成 [$sessionId]: category=$resolvedCategory, policy=${finalDecision.appliedPolicyTag}, final=$finalScore (ai=${llmOutput.aiScore}, rule=${localEval.ruleScore}, poisson=${localEval.poissonScore})"
                     )
                 }
 
@@ -238,7 +246,8 @@ class UrgencyScoringPipeline(
                     smartReplies = if (isGoldenAuth || finalScore < 20) emptyList() else llmOutput.smartReplies,
                     isTimeSensitive = isGoldenAuth,
                     expireAt = expireAt,
-                    extractedCode = extractedCode
+                    extractedCode = extractedCode,
+                    resolvedCategoryCode = resolvedCategory.code
                 )
             },
             onFailure = { error ->
