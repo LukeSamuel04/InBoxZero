@@ -1,6 +1,10 @@
 package com.example.inboxzero.core.notificationlistening.service
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -10,7 +14,17 @@ class NotificationInterceptService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.i("InboxZero_Service", "✅ 通知拦截服务已成功连接，前台门卫就绪！")
+        isListenerConnected = true
+        Log.i(TAG, "✅ 通知拦截服务已成功连接，前台门卫就绪！")
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isListenerConnected = false
+        Log.w(TAG, "⚠️ 通知拦截服务被系统解绑，正在请求自动重连 (requestRebind)...")
+        runCatching {
+            requestRebind(ComponentName(applicationContext, NotificationInterceptService::class.java))
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -32,5 +46,50 @@ class NotificationInterceptService : NotificationListenerService() {
 
         // 3. 门卫将有效通知异步交由后台调度中心处理，零阻塞主线程
         NotificationProcessScheduler.processNotification(sbn)
+    }
+
+    companion object {
+        private const val TAG = "InboxZero_Service"
+
+        @Volatile
+        var isListenerConnected: Boolean = false
+            private set
+
+        /**
+         * 针对国产 ROM (vivo OriginOS / 小米 HyperOS / ColorOS) 覆盖更新 APK 或后台省电清理后的“假授权解绑”自愈机制：
+         * 当系统 `enabled_notification_listeners` 开关已开启、但底层 Binder 尚未连接时，
+         * 通过翻转组件启用状态 + `requestRebind` 强制触发系统 `NotificationManagerService` 重新绑定。
+         */
+        fun ensureBoundIfPermitted(context: Context) {
+            if (isListenerConnected) return
+            val appCtx = context.applicationContext
+            if (!isNotificationListenerPermitted(appCtx)) return
+
+            runCatching {
+                val component = ComponentName(appCtx, NotificationInterceptService::class.java)
+                val pm = appCtx.packageManager
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                requestRebind(component)
+                Log.i(TAG, "🔄 检测到权限已开但服务未绑定，已触发组件翻转 + requestRebind 自愈重连")
+            }.onFailure { err ->
+                Log.w(TAG, "触发通知监听服务自愈重连失败: ${err.message}")
+            }
+        }
+
+        fun isNotificationListenerPermitted(context: Context): Boolean {
+            val enabledListeners = runCatching {
+                Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            }.getOrNull().orEmpty()
+            return enabledListeners.contains(context.packageName)
+        }
     }
 }

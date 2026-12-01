@@ -30,11 +30,7 @@ class DefaultParser : NotificationParser {
         // ==========================================
         // 1. 多媒体附件类型推断
         // ==========================================
-        val attachmentType = when {
-            text.contains("[图片]") || text.contains("[Photo]") -> 1
-            text.contains("[语音]") || text.contains("[Voice]") -> 2
-            else -> 0
-        }
+        val attachmentType = TencentNotificationHelper.detectAttachmentType(text)
 
         // ==========================================
         // 2. 消息拓扑类型精准推断 (1=单聊, 2=群聊, 3=系统/服务单向通知)

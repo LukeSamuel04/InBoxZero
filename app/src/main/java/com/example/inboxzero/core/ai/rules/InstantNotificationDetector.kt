@@ -18,13 +18,20 @@ object InstantNotificationDetector {
         "优惠券", "优惠码", "福利码", "神券", "折扣特惠", "戳此抢购", "unsubscribe"
     )
 
+    // 已失效 / 已取消 / 已过期的验证或扫码状态提示（不再触发金色倒计时置顶）
+    private val EXPIRED_OR_CLOSED_AUTH_MARKERS = listOf(
+        "已失效", "已过期", "已取消", "已退出", "重新扫码", "超时未确认",
+        "expired", "cancelled", "canceled", "timed out"
+    )
+
     private val SUSPECTED_AUTH_KEYWORDS = listOf(
         // 短效动态验证码
         "验证码", "动态码", "校验码", "安全码", "授权码", "动态口令", "动态密码",
         "verification code", "security code", "authentication code",
         "two-factor", "2fa", "one-time password", "login code", "sign-in code",
-        // 新设备 / 异地登录二次确认
+        // 新设备 / 电脑平板扫码 / 异地登录二次确认
         "登录确认", "确认登录", "授权登录", "新设备登录", "尝试登录", "请求登录", "异地登录",
+        "登录 windows", "登录 mac", "登录 ipad", "登录 linux", "登录微信电脑版", "扫码登录确认",
         "approve sign-in", "sign-in request", "login attempt", "trying to sign in",
         "verify your sign-in", "tap to approve", "authenticator"
     )
@@ -78,12 +85,23 @@ object InstantNotificationDetector {
         if (PROMO_EXCLUDE_KEYWORDS.any { combinedLower.contains(it) }) {
             return false
         }
+        if (EXPIRED_OR_CLOSED_AUTH_MARKERS.any { combinedLower.contains(it) }) {
+            return false
+        }
 
         if (AUTHENTICATOR_PACKAGES.any { pkgLower.contains(it) }) {
             return true
         }
 
         return SUSPECTED_AUTH_KEYWORDS.any { combinedLower.contains(it) }
+    }
+
+    /**
+     * 判断是否为“二维码已失效 / 登录已取消”等作废状态通知
+     */
+    fun isExpiredOrClosedAuthNotice(title: String, content: String): Boolean {
+        val combinedLower = "$title $content".lowercase(Locale.ROOT)
+        return EXPIRED_OR_CLOSED_AUTH_MARKERS.any { combinedLower.contains(it) }
     }
 
     /**

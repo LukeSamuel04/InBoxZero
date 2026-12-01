@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
+import com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
 import com.example.inboxzero.ui.screens.analytics.AnalyticsViewModel
@@ -83,6 +84,11 @@ class MainActivity : ComponentActivity() {
             aiAnalysisCoordinator = app.aiAnalysisCoordinator,
             probeClient = app.aiAnalysisCoordinator.sharedClient
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        NotificationInterceptService.ensureBoundIfPermitted(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

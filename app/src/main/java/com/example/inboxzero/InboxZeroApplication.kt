@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.inboxzero.core.ai.config.AiConfigProvider
 import com.example.inboxzero.core.ai.scheduler.AiAnalysisCoordinator
 import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
+import com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService
 import com.example.inboxzero.data.local.AppDatabase
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.repository.MessageRepository
@@ -54,5 +55,6 @@ class InboxZeroApplication : Application() {
         NotificationProcessScheduler.messageRepository = repository
 
         aiAnalysisCoordinator.start()
+        NotificationInterceptService.ensureBoundIfPermitted(this)
     }
 }

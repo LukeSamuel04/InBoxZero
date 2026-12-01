@@ -34,7 +34,7 @@ object LocalRuleScoringEngine {
     const val BURST_WINDOW_MILLIS: Long = 3L * 60L * 1_000L
 
     private val MASS_MENTION_MARKERS = listOf(
-        "@所有人", "@全体成员", "@all", "@everyone", "@here"
+        "@所有人", "@全体成员", "[群公告]", "[有全体消息]", "@all", "@everyone", "@here"
     )
 
     private val MISSED_CALL_KEYWORDS = listOf(
@@ -66,8 +66,9 @@ object LocalRuleScoringEngine {
         // 生活基础设施预警与出行变更
         "停水", "停电", "停气", "燃气抢修", "暂停供水", "暂停供电",
         "航班", "登机口", "检票口", "改签", "延误", "停运", "已到达",
-        // 政务、求职与关键申请正式结果
-        "预约确认", "已确认", "审核通过", "审批通过", "办理结果", "录取", "录用", "offer", "成绩已出"
+        // 政务、求职、账号顶号预警与关键申请正式结果
+        "预约确认", "已确认", "审核通过", "审批通过", "办理结果", "录取", "录用", "offer", "成绩已出",
+        "下线通知", "当前设备已下线", "密码可能已经泄露", "另一台设备登录", "账号异常", "帐号异常"
     )
 
     /**
@@ -151,7 +152,10 @@ object LocalRuleScoringEngine {
 
         // 2. 基础四维启发式分（应用类别 × 会话形态 × 提及信号 × 全人群民生/工作特征）
         val category = AppCategory.fromCode(latest.appCategory)
+        val isExpiredAuthNotice = latest.senderInfo.messageType == 3 &&
+            InstantNotificationDetector.isExpiredOrClosedAuthNotice(latest.title, latest.content)
         var baseScore = when {
+            isExpiredAuthNotice -> 22
             hasAuthSignal -> 92
             isMissedCall -> 80
             CRITICAL_CREDENTIAL_KEYWORDS.any { combinedLower.contains(it) } && !hasPromoTail -> 82

@@ -27,6 +27,7 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
     companion object {
         private val AUTH_EXEMPT_KEYWORDS = listOf(
             "验证码", "动态码", "校验码", "安全码", "登录确认", "授权登录",
+            "登录 windows", "登录 mac", "登录 ipad", "二维码已失效", "重新扫码登录",
             "verification code", "security code", "two-factor", "authenticator"
         )
 
@@ -43,8 +44,10 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
         private val SERVICE_ENTITY_KEYWORDS = listOf(
             // 医疗健康
             "医院", "门诊", "急诊", "儿科", "内科", "外科", "消化科", "体检", "检验报告", "检查报告", "病理报告", "电子健康卡", "挂号",
-            // 银行金融与薪酬账单（已排除前序商业分期促销）
+            // 银行金融、账号安全与薪酬账单（已排除前序商业分期促销）
             "银行", "动账", "入账", "到账", "实发工资", "代发薪资", "储蓄", "尾号", "活期余额", "还款提醒",
+            "微信支付", "微信安全中心", "qq安全中心", "qq钱包",
+            "下线通知", "当前设备已下线", "密码可能已经泄露", "异地登录", "另一台设备登录", "账号异常", "帐号异常",
             // 政务、社保、使领馆与车管
             "医保", "社保", "人社", "公积金", "政务", "税务", "使馆", "大使馆", "领事", "居留许可", "生物信息采集", "交管", "12123", "车管",
             // 物业民生与公用事业
@@ -56,6 +59,8 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
             "财务处", "资金发放"
         )
 
+        private val CLASS_OR_GRADE_GROUP_REGEX = Regex("""\d{2,4}级.*班""")
+
         private val WORK_SESSION_KEYWORDS = listOf(
             // 职场、门店排班与财务协作
             "工作群", "全员群", "部门群", "班组", "门店", "店长", "副店长", "主管",
@@ -63,8 +68,8 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
             "报账", "报销", "发票", "会计", "公对公", "尾款", "结算", "合同", "审批",
             "项目", "研发", "运维", "人事", "行政", "招聘", "校招", "hr", "面试", "笔试",
             // 学业、科研与家校沟通
-            "学院", "年级", "专业", "课题", "实验室", "教务", "答辩", "开题",
-            "辅导员", "班主任", "家校", "家长", "导师", "教授", "老师"
+            "学院", "年级", "专业", "班级", "课程群", "课题", "实验室", "实验报告", "论文", "教务", "答辩", "开题",
+            "辅导员", "班主任", "学习委员", "家校", "家长", "导师", "教授", "老师", "qq邮箱提醒"
         )
 
         fun fromCode(code: Int): AppCategory {
@@ -131,10 +136,12 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
                 return FEED
             }
 
-            // 3. 双向单聊/群聊 (messageType != 3) 若本身就是工作/门店/项目/学院/家校容器，优先归入「办公」(WORK)，
+            // 3. 双向单聊/群聊 (messageType != 3) 若本身就是工作/门店/项目/学院/班级/家校容器，优先归入「办公」(WORK)，
             //    防止工作群里提到“送财务处/顺丰急件/去医院”被误吸进「服务」栏！
             if (messageType != 3 &&
-                (isDedicatedWorkPackage(pkg) || WORK_SESSION_KEYWORDS.any { sourceLower.contains(it) })
+                (isDedicatedWorkPackage(pkg) ||
+                    WORK_SESSION_KEYWORDS.any { sourceLower.contains(it) } ||
+                    CLASS_OR_GRADE_GROUP_REGEX.containsMatchIn(sourceLower))
             ) {
                 return WORK
             }
