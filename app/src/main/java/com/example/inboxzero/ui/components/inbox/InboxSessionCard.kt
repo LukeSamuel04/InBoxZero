@@ -371,7 +371,7 @@ fun InboxSessionCard(
 
     val latestRawText = remember(session.messages) {
         val lastMsg = session.messages.lastOrNull()
-        if (lastMsg != null) formatAttachmentPrefix(lastMsg.attachmentType) + lastMsg.content else ""
+        if (lastMsg != null) formatAttachmentPrefix(lastMsg.attachmentType, lastMsg.content) + lastMsg.content else ""
     }
 
     val summaryDisplay = if (!session.isAnalyzing && !session.aiSummary.isNullOrBlank() && !isBaselineMode) {
@@ -1045,7 +1045,9 @@ private fun RawMessageRow(
     isGroupChat: Boolean
 ) {
     val timeStr = remember(message.postTime) { formatPostTimeMillis(message.postTime) }
-    val attachmentTag = remember(message.attachmentType) { formatAttachmentPrefix(message.attachmentType) }
+    val attachmentTag = remember(message.attachmentType, message.content) {
+        formatAttachmentPrefix(message.attachmentType, message.content)
+    }
     val prefix = if (isGroupChat && message.senderName.isNotBlank()) {
         "${message.senderName}: "
     } else {
@@ -1083,10 +1085,16 @@ private fun formatPostTimeMillis(postTime: Long): String {
     }
 }
 
-private fun formatAttachmentPrefix(attachmentType: Int): String {
+private fun formatAttachmentPrefix(attachmentType: Int, content: String = ""): String {
+    if (content.trimStart().startsWith("[")) return ""
     return when (attachmentType) {
         1 -> "[图片] "
         2 -> "[语音] "
+        3 -> "[文件] "
+        4 -> "[视频] "
+        5 -> "[表情] "
+        6 -> "[红包/转账] "
+        7 -> "[卡片] "
         else -> ""
     }
 }

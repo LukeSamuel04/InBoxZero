@@ -798,14 +798,14 @@ class OpenAiCompatibleClient(
             - 85..98 (Critical/Red): Short-lived sign-in security codes/approvals (OTP/2FA); immediate time-critical deadlines or sudden schedule/shift changes within hours; urgent family/health/safety/work emergencies, missed-call follow-ups, or direct @me incident alerts.
             - 70..84 (High/Red): (1) Direct personal or work requests needing response/action today, or fulfillment pickup codes (parcel/food pickup, ride arrival); (2) High-stakes "peace-of-mind / closure" notifications that matter to the user even when no reply is needed — such as salary/pay/reimbursement/allowance arrival, bank balance changes or bills due, medical test reports, official application/permit/exam/approval results, flight/train schedule or gate changes, and utility outage alerts (water/power/gas).
             - 45..69 (Medium/Amber): Collective work/shift/community/parent/school group notices or multi-day task arrangements (even without personal @me); casual non-urgent 1-on-1 questions from friends, family, or coworkers; standard parcel shipping updates.
-            - 20..44 (Low/Green): Unrelated group idle chatter, memes, food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), or generic news/content digests.
+            - 20..44 (Low/Green): Unrelated group idle chatter, memes, food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), generic news/content digests, or expired/cancelled QR sign-in notices (e.g., QR code expired).
             - 5..19 (Noise/Gray): Commercial advertisements, shopping discounts/coupons, store/membership marketing pushes, game sales, and unsolicited promotional broadcasts.
 
             Summary & Classification Rules:
             - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
             - 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: "CHAT" (personal/family/friend/neighbor chats or casual hobby/community groups), "WORK" (workplace, shift scheduling, project/reimbursement, client, school/academic, or parent-teacher matters), "SERVICE" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or "FEED" (social media likes/follows, video/music/news updates, public account articles, and ALL commercial ads/coupons/promotions).
             - 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.
-            - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.
+            - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including expired/cancelled QR or login prompts (e.g., "二维码已失效"), urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.
             - 'isPromoOrSpam': true ONLY when the notification's primary intent is commercial solicitation, discount/coupon promotion, store/brand marketing, or mass unsolicited spam (even if sent via a chat account without an unsubscribe footer). MUST be false for ANY genuine human conversation or real personal/work/financial/medical/civic/logistics service notice — even if it coincidentally contains words like allowance, subsidy, benefit, or rebate.$optionalTopicSection
             - $replyRule
 
@@ -837,10 +837,19 @@ class OpenAiCompatibleClient(
 
         val timeline = contextMessages.joinToString("\n") { msg ->
             val tag = if (msg.aiMetadata.aiProcessStatus == 0) "[NEW]" else "[CONTEXT]"
-            val attach = when (msg.attachmentType) {
-                1 -> "[Image] "
-                2 -> "[Voice] "
-                else -> ""
+            val attach = if (msg.content.trimStart().startsWith("[")) {
+                ""
+            } else {
+                when (msg.attachmentType) {
+                    1 -> "[Image] "
+                    2 -> "[Voice] "
+                    3 -> "[File] "
+                    4 -> "[Video] "
+                    5 -> "[Sticker] "
+                    6 -> "[RedPacket/Transfer] "
+                    7 -> "[RichCard] "
+                    else -> ""
+                }
             }
             "$tag ${msg.senderInfo.senderName}: $attach${msg.content}"
         }

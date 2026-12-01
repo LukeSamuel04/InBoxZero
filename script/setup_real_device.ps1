@@ -107,15 +107,22 @@ if (-not $SkipInstall) {
 }
 
 $component = "com.example.inboxzero/com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService"
-Write-Host ">>> [3/5] Unlocking Restricted Settings & granting NotificationListenerService via ADB..." -ForegroundColor Cyan
+Write-Host ">>> [3/5] Unlocking Restricted Settings & force-rebinding NotificationListenerService via ADB..." -ForegroundColor Cyan
 $ErrorActionPreference = "Continue"
 & $adb @deviceArgs shell appops set com.example.inboxzero ACCESS_RESTRICTED_SETTINGS allow 2>&1 | Out-Null
+# Force false -> true transition so OEM NotificationManagerService rebinds after APK update (adb install -r)
+& $adb @deviceArgs shell cmd notification disallow_listener $component 2>&1 | Out-Null
+Start-Sleep -Milliseconds 400
 $grantOut = (& $adb @deviceArgs shell cmd notification allow_listener $component 2>&1) -join " "
+Start-Sleep -Milliseconds 600
 $listenersOut = (& $adb @deviceArgs shell settings get secure enabled_notification_listeners 2>&1) -join " "
+$liveDump = (& $adb @deviceArgs shell dumpsys notification --noredact 2>&1 | Select-String "NotificationInterceptService.*Stub") -join " "
 $ErrorActionPreference = "Stop"
 
-if ($listenersOut -match "com\.example\.inboxzero") {
-    Write-Host "[OK] NotificationInterceptService is ACTIVE and authorized!" -ForegroundColor Green
+if ($liveDump -ne "") {
+    Write-Host "[OK] NotificationInterceptService is LIVE and bound in system server!" -ForegroundColor Green
+} elseif ($listenersOut -match "com\.example\.inboxzero") {
+    Write-Host "[WARN] Permission is ON, but OEM ROM delayed live service binding. Opening InboxZero will auto-rebind." -ForegroundColor Yellow
 } else {
     Write-Host "[WARN] ADB auto-grant was blocked by OEM security ($grantOut)." -ForegroundColor Yellow
     Write-Host "       -> Either enable 'USB debugging (Security settings)' in Developer Options," -ForegroundColor Yellow
