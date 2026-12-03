@@ -4,6 +4,7 @@ import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DefaultParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -30,7 +31,7 @@ class WeChatAndQqParserTest {
         assertTrue(ParserFactory.getParser("com.tencent.wechat") is WeChatParser)
         assertTrue(ParserFactory.getParser("com.tencent.mobileqq") is QqParser)
         assertTrue(ParserFactory.getParser("com.tencent.tim") is QqParser)
-        assertTrue(ParserFactory.getParser("com.tencent.androidqqmail") is DefaultParser)
+        assertTrue(ParserFactory.getParser("com.tencent.androidqqmail") is EmailParser)
         assertTrue(ParserFactory.getParser("com.tencent.wework") is DefaultParser)
     }
 

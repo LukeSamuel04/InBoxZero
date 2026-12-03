@@ -341,7 +341,11 @@ fun InboxScreen(
                 activeSourceRuleAction = uiState.sessionRuleActions[session.sessionId],
                 onToggleSourceRule = if (uiState.isAiEnabled) {
                     { targetAction ->
-                        val label = session.uiDisplayTitle
+                        val label = if (session.messageType == 2 && !session.groupName.isNullOrBlank()) {
+                            session.groupName
+                        } else {
+                            session.senderName
+                        }
                         viewModel.toggleSessionSourceRule(
                             session = session,
                             targetAction = targetAction

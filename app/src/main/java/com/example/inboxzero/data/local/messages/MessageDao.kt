@@ -68,6 +68,25 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun getMessagesByIds(ids: List<Long>): List<MessageEntity>
 
+    /**
+     * 精确匹配未归档邮件回复链：当收到携带 `Re:/回复：/答复：` 的回复邮件时，查找同客户端+同收件箱+同发件人+同纯主题的最近活跃会话
+     */
+    @Query(
+        """
+        SELECT sessionId FROM messages
+        WHERE packageName = :packageName
+          AND isArchived = 0
+          AND (senderId = :rootMarker OR senderId = :replyMarker)
+        ORDER BY postTime DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestActiveMailChainSessionId(
+        packageName: String,
+        rootMarker: String,
+        replyMarker: String
+    ): String?
+
     // ==========================================
     // 3. 会话级交互状态快操 (双击已读 / 左划归档 / 内联回复 / 一键清杂音 / 人工提权)
     // ==========================================

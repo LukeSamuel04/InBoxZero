@@ -115,7 +115,11 @@ fun InboxSession.resolveUiCategory(): UiAppCategory {
 }
 
 val InboxSession.uiDisplayTitle: String
-    get() = if (messageType == 2 && !groupName.isNullOrBlank()) groupName else senderName
+    get() = when {
+        messageType == 2 && !groupName.isNullOrBlank() -> groupName
+        messageType == 3 && !groupName.isNullOrBlank() && groupName != senderName -> "$senderName · $groupName"
+        else -> senderName
+    }
 
 /**
  * 看板会话核心卡片
