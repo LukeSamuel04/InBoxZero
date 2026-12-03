@@ -8,6 +8,11 @@ import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+data class ActiveMailChainProjection(
+    val sessionId: String,
+    val senderId: String?
+)
+
 @Dao
 interface MessageDao {
 
@@ -85,6 +90,49 @@ interface MessageDao {
         packageName: String,
         rootMarker: String,
         replyMarker: String
+    ): String?
+
+    /**
+     * 读取指定邮箱包名下当前未归档的邮件回复链轻量候选集（供跨省电状态 `default_mailbox` 两级回退匹配，零 SQL 通配符注入风险）
+     */
+    @Query(
+        """
+        SELECT sessionId, senderId FROM messages
+        WHERE packageName = :packageName
+          AND isArchived = 0
+          AND senderId IS NOT NULL
+        ORDER BY postTime DESC
+        LIMIT 100
+        """
+    )
+    suspend fun getActiveMailChainCandidates(
+        packageName: String
+    ): List<ActiveMailChainProjection>
+
+    /**
+     * 邮箱客户端本地换壳重刷幂等查重（同时覆盖未归档与已归档记录）：
+     * 当 QQ邮箱等应用在冷启动时把收件箱存量未读邮件通过本地通道 (`local = 1` / `NO_SOUND_VIBRATE`) 批量重刷进通知栏时，
+     * 若近 [sinceMillis] 内已捕获过同包名+同发件人+同纯主题+同清洗内容的记录，直接命中并返回原 `sessionId` 静默忽略，
+     * 防止重复入库、倒序裂卡以及已归档推广邮件重新弹出。
+     */
+    @Query(
+        """
+        SELECT sessionId FROM messages
+        WHERE packageName = :packageName
+          AND postTime >= :sinceMillis
+          AND LOWER(senderName) = LOWER(:senderName)
+          AND LOWER(COALESCE(groupName, '')) = LOWER(:groupName)
+          AND content = :content
+        ORDER BY postTime DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findRecentMatchingEmailSessionId(
+        packageName: String,
+        senderName: String,
+        groupName: String,
+        content: String,
+        sinceMillis: Long
     ): String?
 
     // ==========================================

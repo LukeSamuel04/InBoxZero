@@ -41,5 +41,10 @@ data class InboxMessage(
     val isMentioned: Boolean = false,
     val groupName: String? = null,
     val senderName: String = "",
-    val senderId: String? = null
+    val senderId: String? = null,
+    /**
+     * 标记该通知是否由邮箱客户端在冷启动/前台同步时对收件箱存量未读邮件执行的「本地换壳重刷」
+     * （如 QQ邮箱携带 `extras.local = 1` 或 `channelId = NO_SOUND_VIBRATE`），供入库层执行跨时段幂等防重与倒序合卡。
+     */
+    val isLocalResync: Boolean = false
 )

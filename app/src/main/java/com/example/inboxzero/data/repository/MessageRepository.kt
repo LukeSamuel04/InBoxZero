@@ -81,8 +81,28 @@ class MessageRepository(
         inboxMessage: InboxMessage,
         rawDataLog: String? = null
     ): InsertedMessageReceipt {
+        // 拦截 QQ邮箱等客户端打开 App 时对存量未读邮件执行的「本地换壳重刷」(local = 1 / NO_SOUND_VIBRATE)
+        if (inboxMessage.isLocalResync) {
+            val sinceMillis = (inboxMessage.postTime - LOCAL_RESYNC_DEDUP_WINDOW_MILLIS).coerceAtLeast(0L)
+            val alreadyCapturedSessionId = messageDao.findRecentMatchingEmailSessionId(
+                packageName = inboxMessage.packageName,
+                senderName = inboxMessage.senderName.trim(),
+                groupName = inboxMessage.groupName?.trim().orEmpty(),
+                content = inboxMessage.content,
+                sinceMillis = sinceMillis
+            )
+            if (!alreadyCapturedSessionId.isNullOrBlank()) {
+                return InsertedMessageReceipt(
+                    rowId = -1L,
+                    sessionId = alreadyCapturedSessionId,
+                    isDuplicate = true
+                )
+            }
+        }
+
         val resolvedSessionId = resolveSessionIdOnInsert(inboxMessage)
-        val entity = mapToEntity(inboxMessage, resolvedSessionIdOverride = resolvedSessionId)
+        val deduplicatedMessage = deduplicateEmailTurnsOnInsert(inboxMessage, resolvedSessionId)
+        val entity = mapToEntity(deduplicatedMessage, resolvedSessionIdOverride = resolvedSessionId)
         val rowId = messageDao.insertMessage(entity)
 
         if (rowId != -1L && !rawDataLog.isNullOrBlank() && rawLogDao != null) {
@@ -106,7 +126,7 @@ class MessageRepository(
         if (rowId != -1L && entity.aiMetadata.aiProcessStatus == 0) {
             onPendingMessageInserted?.invoke(
                 entity.sessionId,
-                inboxMessage.copy(id = rowId, appCategory = entity.appCategory)
+                deduplicatedMessage.copy(id = rowId, appCategory = entity.appCategory)
             )
         }
 
@@ -594,6 +614,7 @@ class MessageRepository(
         private const val RAW_LOG_PRUNE_INTERVAL = 50L
         private const val RAW_LOG_MAX_COUNT = 1000
         private const val RAW_LOG_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000L
+        private const val LOCAL_RESYNC_DEDUP_WINDOW_MILLIS = 14L * 24 * 60 * 60 * 1000L
 
         fun computeSessionId(
             model: InboxMessage,
@@ -601,6 +622,10 @@ class MessageRepository(
         ): String {
             val marker = model.senderId.orEmpty()
             if (marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX)) {
+                // 若属于客户端冷启动倒序重刷存量未读（先推了最新 MAIL_REPLY 建卡、几毫秒后再补推更早的 MAIL_ROOT），并入刚建立的同链卡片防裂卡
+                if (model.isLocalResync && !existingMailChainSessionId.isNullOrBlank()) {
+                    return existingMailChainSessionId
+                }
                 val chainKey = marker.removePrefix(EmailParser.MAIL_ROOT_MARKER_PREFIX)
                 return "$chainKey#${model.postTime}"
             }
@@ -695,16 +720,57 @@ class MessageRepository(
 
     private suspend fun resolveSessionIdOnInsert(model: InboxMessage): String {
         val marker = model.senderId.orEmpty()
-        if (marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)) {
-            val chainKey = marker.removePrefix(EmailParser.MAIL_REPLY_MARKER_PREFIX)
-            val existing = messageDao.findLatestActiveMailChainSessionId(
+        val isReplyMail = marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+        val isOutOfOrderResyncRoot = model.isLocalResync &&
+            marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX)
+
+        if (isReplyMail || isOutOfOrderResyncRoot) {
+            val chainKey = if (isReplyMail) {
+                marker.removePrefix(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+            } else {
+                marker.removePrefix(EmailParser.MAIL_ROOT_MARKER_PREFIX)
+            }
+            val exactMatch = messageDao.findLatestActiveMailChainSessionId(
                 packageName = model.packageName,
                 rootMarker = "${EmailParser.MAIL_ROOT_MARKER_PREFIX}$chainKey",
                 replyMarker = "${EmailParser.MAIL_REPLY_MARKER_PREFIX}$chainKey"
             )
-            return computeSessionId(model, existingMailChainSessionId = existing)
+            val resolvedExisting = exactMatch ?: run {
+                val candidates = messageDao.getActiveMailChainCandidates(model.packageName)
+                EmailParser.resolveMatchingChainSessionId(
+                    incomingChainKey = chainKey,
+                    candidatesNewestFirst = candidates.map { it.sessionId to it.senderId }
+                )
+            }
+            return computeSessionId(model, existingMailChainSessionId = resolvedExisting)
         }
         return computeSessionId(model)
+    }
+
+    private suspend fun deduplicateEmailTurnsOnInsert(
+        model: InboxMessage,
+        resolvedSessionId: String
+    ): InboxMessage {
+        val marker = model.senderId.orEmpty()
+        if (!marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX) || !model.content.contains('\n')) {
+            return model
+        }
+        val existingEntitiesDesc = messageDao.getRecentSessionMessages(resolvedSessionId, limit = 10)
+        if (existingEntitiesDesc.isEmpty()) return model
+
+        val existingContentsChronological = existingEntitiesDesc
+            .sortedBy { it.postTime }
+            .map { it.content }
+
+        val deduplicatedContent = EmailParser.deduplicateEmailContentAgainstExisting(
+            newFormattedContent = model.content,
+            existingContentsChronological = existingContentsChronological
+        )
+        return if (deduplicatedContent == model.content) {
+            model
+        } else {
+            model.copy(content = deduplicatedContent)
+        }
     }
 
     private fun mapToEntity(

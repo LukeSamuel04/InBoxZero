@@ -375,7 +375,16 @@ fun InboxSessionCard(
 
     val latestRawText = remember(session.messages) {
         val lastMsg = session.messages.lastOrNull()
-        if (lastMsg != null) formatAttachmentPrefix(lastMsg.attachmentType, lastMsg.content) + lastMsg.content else ""
+        if (lastMsg != null) {
+            val latestTurnText = lastMsg.content
+                .lineSequence()
+                .map { it.trim() }
+                .lastOrNull { it.isNotEmpty() }
+                ?: lastMsg.content
+            formatAttachmentPrefix(lastMsg.attachmentType, latestTurnText) + latestTurnText
+        } else {
+            ""
+        }
     }
 
     val summaryDisplay = if (!session.isAnalyzing && !session.aiSummary.isNullOrBlank() && !isBaselineMode) {
@@ -1057,6 +1066,9 @@ private fun RawMessageRow(
     } else {
         ""
     }
+    val turnLines = remember(message.content) {
+        message.content.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1068,15 +1080,34 @@ private fun RawMessageRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier.width(36.dp)
         )
-        Text(
-            text = "$prefix$attachmentTag${message.content}",
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-            modifier = Modifier.weight(1f)
-        )
+        if (turnLines.size <= 1) {
+            Text(
+                text = "$prefix$attachmentTag${message.content}",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                turnLines.forEachIndexed { idx, line ->
+                    val lineLead = if (idx == 0) "$prefix$attachmentTag" else ""
+                    Text(
+                        text = "$lineLead$line",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                    )
+                }
+            }
+        }
     }
 }
 
