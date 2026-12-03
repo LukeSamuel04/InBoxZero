@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,6 +33,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,10 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -66,7 +71,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -395,10 +402,30 @@ fun InboxSessionCard(
 
     val cardShape = RoundedCornerShape(14.dp)
 
+    val ribbonBrush = remember(ribbonColor, frostedProgress, isDarkTheme, isGoldenActive) {
+        val gloss = 1f - frostedProgress
+        if (isGoldenActive && gloss > 0.5f) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    MorandiGoldHighlight.copy(alpha = 0.75f).compositeOver(ribbonColor),
+                    ribbonColor,
+                    MorandiGoldDeep.copy(alpha = 0.85f).compositeOver(ribbonColor)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = (if (isDarkTheme) 0.16f else 0.32f) * gloss)
+                        .compositeOver(ribbonColor),
+                    ribbonColor,
+                    Color.Black.copy(alpha = 0.09f * gloss).compositeOver(ribbonColor)
+                )
+            )
+        }
+    }
+
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
+        modifier = modifier.fillMaxWidth()
     ) {
         if (offsetX.value < -2f || isArchiveRevealed) {
             Box(
@@ -431,10 +458,10 @@ fun InboxSessionCard(
         }
 
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
                 .shadow(
                     elevation = cardElevation,
                     shape = cardShape,
@@ -542,6 +569,12 @@ fun InboxSessionCard(
                         }
                     }
                 }
+                .drawBehind {
+                    drawRect(
+                        brush = ribbonBrush,
+                        size = Size(46.dp.toPx(), size.height)
+                    )
+                }
                 .draggable(
                     enabled = !isFeedbackSliderOpen,
                     orientation = Orientation.Horizontal,
@@ -563,34 +596,9 @@ fun InboxSessionCard(
                     }
                 )
         ) {
-            val ribbonBrush = remember(ribbonColor, frostedProgress, isDarkTheme, isGoldenActive) {
-                val gloss = 1f - frostedProgress
-                if (isGoldenActive && gloss > 0.5f) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MorandiGoldHighlight.copy(alpha = 0.75f).compositeOver(ribbonColor),
-                            ribbonColor,
-                            MorandiGoldDeep.copy(alpha = 0.85f).compositeOver(ribbonColor)
-                        )
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = (if (isDarkTheme) 0.16f else 0.32f) * gloss)
-                                .compositeOver(ribbonColor),
-                            ribbonColor,
-                            Color.Black.copy(alpha = 0.09f * gloss).compositeOver(ribbonColor)
-                        )
-                    )
-                }
-            }
-
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(46.dp)
-                    .fillMaxHeight()
-                    .background(brush = ribbonBrush)
+                modifier = Modifier.width(46.dp)
             ) {
                 NotificationAppLogo(
                     packageName = session.packageName,
@@ -816,33 +824,39 @@ fun InboxSessionCard(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(
+                        // 8 行固定上限内部滚动视窗（短会话紧凑贴合，长水群锁高约 192dp + 滑到顶才露出 X/Total 点击加载更早记录）
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.5.dp)
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(ribbonColor)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                session.messages.forEach { msg ->
-                                    RawMessageRow(
-                                        message = msg,
-                                        isGroupChat = (session.messageType == 2)
+                                .drawBehind {
+                                    val barWidthPx = 2.5.dp.toPx()
+                                    val startPadPx = 10.dp.toPx()
+                                    val vertPadPx = 8.dp.toPx()
+                                    val barHeightPx = (size.height - vertPadPx * 2f).coerceAtLeast(barWidthPx)
+                                    drawRoundRect(
+                                        color = ribbonColor,
+                                        topLeft = Offset(startPadPx, vertPadPx),
+                                        size = Size(barWidthPx, barHeightPx),
+                                        cornerRadius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
                                     )
                                 }
+                                .padding(start = 20.5.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                        ) {
+                            BoundedSessionMessageViewport(
+                                sessionId = session.sessionId,
+                                messages = session.messages,
+                                isExpanded = isExpanded,
+                                accentColor = ribbonColor,
+                                maxViewportHeight = 192.dp,
+                                itemSpacing = 6.dp,
+                                endContentPadding = 6.dp
+                            ) { msg ->
+                                RawMessageRow(
+                                    message = msg,
+                                    isGroupChat = (session.messageType == 2)
+                                )
                             }
                         }
 
@@ -1111,10 +1125,160 @@ private fun RawMessageRow(
     }
 }
 
+private const val SCROLL_VIEWPORT_TRIGGER_COUNT = 8
+private const val INITIAL_LOADED_MESSAGES = 12
+private const val LOAD_MORE_STEP_MESSAGES = 30
+
+private val HH_MM_FORMATTER_CACHE = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+}
+
+/**
+ * 固定上限高度的会话消息滚动小视窗（方案 A）：
+ * - 当消息数 `<= 8` 时：采用轻量单遍 `Column` 自适应内容高度，零留白、零嵌套滑动拦截；
+ * - 当消息数 `> 8` 时：锁定最大高度 [maxViewportHeight]（约 8 行），内部采用 `LazyColumn(reverseLayout = true)`
+ *   天然锚定在最底部最新消息（初始预载 12 条，打开时完全无按钮干扰）；
+ * - 仅当用户在视窗内往上滑到当前批次顶端时，才会自然滚出 `↑ 12 / 105 · 点击加载更早消息` 提示条，
+ *   点击每次追加 30 条且当前阅读行原地锚定零跳动，同时避免无限内滚抢夺外层看板滑动手势。
+ */
+@Composable
+internal fun BoundedSessionMessageViewport(
+    sessionId: String,
+    messages: List<InboxMessage>,
+    isExpanded: Boolean,
+    accentColor: Color,
+    maxViewportHeight: Dp = 192.dp,
+    itemSpacing: Dp = 6.dp,
+    endContentPadding: Dp = 6.dp,
+    itemContent: @Composable (InboxMessage) -> Unit
+) {
+    val totalCount = messages.size
+    if (totalCount <= SCROLL_VIEWPORT_TRIGGER_COUNT) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = endContentPadding),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing)
+        ) {
+            messages.forEach { msg ->
+                itemContent(msg)
+            }
+        }
+        return
+    }
+
+    val strings = LocalAppStrings.current
+    var loadedCount by remember(sessionId) {
+        mutableIntStateOf(INITIAL_LOADED_MESSAGES)
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded) {
+            delay(260L)
+            loadedCount = INITIAL_LOADED_MESSAGES
+            listState.scrollToItem(0)
+        }
+    }
+
+    val effectiveLoadedCount = minOf(loadedCount, totalCount)
+    val hasMoreOlder = effectiveLoadedCount < totalCount
+
+    LazyColumn(
+        state = listState,
+        reverseLayout = true,
+        verticalArrangement = Arrangement.spacedBy(itemSpacing),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(maxViewportHeight)
+            .drawWithContent {
+                drawContent()
+                val layoutInfo = listState.layoutInfo
+                val totalItems = layoutInfo.totalItemsCount
+                val visibleItems = layoutInfo.visibleItemsInfo.size
+                if (totalItems > visibleItems && visibleItems > 0) {
+                    val trackPadVertPx = 2.dp.toPx()
+                    val trackHeightPx = (size.height - trackPadVertPx * 2f).coerceAtLeast(8f)
+                    val thumbRatio = (visibleItems.toFloat() / totalItems.toFloat()).coerceIn(0.14f, 0.82f)
+                    val thumbHeightPx = trackHeightPx * thumbRatio
+                    val maxFirstIdx = (totalItems - visibleItems).coerceAtLeast(1).toFloat()
+                    val scrollUpFraction = (listState.firstVisibleItemIndex.toFloat() / maxFirstIdx).coerceIn(0f, 1f)
+                    val thumbTopPx = trackPadVertPx + (1f - scrollUpFraction) * (trackHeightPx - thumbHeightPx)
+                    val thumbWidthPx = 2.dp.toPx()
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.34f),
+                        topLeft = Offset(size.width - thumbWidthPx, thumbTopPx),
+                        size = Size(thumbWidthPx, thumbHeightPx),
+                        cornerRadius = CornerRadius(thumbWidthPx / 2f, thumbWidthPx / 2f)
+                    )
+                }
+            }
+            .padding(end = endContentPadding)
+    ) {
+        items(
+            count = effectiveLoadedCount,
+            key = { revIdx ->
+                val msg = messages[totalCount - 1 - revIdx]
+                "${msg.id}_${msg.systemKey}_${msg.postTime}"
+            }
+        ) { revIdx ->
+            val msg = messages[totalCount - 1 - revIdx]
+            itemContent(msg)
+        }
+
+        // 位于 reverseLayout 最末端（即视觉最顶部），平时藏在滚动视口外，仅滑到当前批次顶端时自然露出
+        item(key = "viewport_top_loader_header") {
+            if (hasMoreOlder) {
+                val loadText = String.format(
+                    Locale.getDefault(),
+                    strings.inboxBtnLoadOlderViewportTemplate,
+                    effectiveLoadedCount,
+                    totalCount
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 2.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accentColor.copy(alpha = 0.10f))
+                        .border(0.65.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+                        .clickable {
+                            loadedCount = (loadedCount + LOAD_MORE_STEP_MESSAGES).coerceAtMost(totalCount)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = loadText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                val earliestText = String.format(
+                    Locale.getDefault(),
+                    strings.inboxLabelReachedEarliestTemplate,
+                    totalCount
+                )
+                Text(
+                    text = earliestText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.2.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
+
 private fun formatPostTimeMillis(postTime: Long): String {
     return try {
-        val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-        sdf.format(Date(postTime))
+        HH_MM_FORMATTER_CACHE.get()!!.format(Date(postTime))
     } catch (e: Exception) {
         "--:--"
     }

@@ -255,7 +255,9 @@ data class InboxStrings(
     val inboxVaultPeekPrefix: String,
     val inboxVaultBtnClearAll: String,
     val inboxEmptyTitle: String,
-    val inboxEmptySubtitle: String
+    val inboxEmptySubtitle: String,
+    val inboxBtnLoadOlderViewportTemplate: String,
+    val inboxLabelReachedEarliestTemplate: String
 )
 
 data class ArchiveStrings(
@@ -568,6 +570,8 @@ data class AppStrings(
     val inboxVaultBtnClearAll: String get() = inbox.inboxVaultBtnClearAll
     val inboxEmptyTitle: String get() = inbox.inboxEmptyTitle
     val inboxEmptySubtitle: String get() = inbox.inboxEmptySubtitle
+    val inboxBtnLoadOlderViewportTemplate: String get() = inbox.inboxBtnLoadOlderViewportTemplate
+    val inboxLabelReachedEarliestTemplate: String get() = inbox.inboxLabelReachedEarliestTemplate
     val inboxTopPillAiPrefix: String get() = archive.inboxTopPillAiPrefix
     val inboxTopPillArchiveTemplate: String get() = archive.inboxTopPillArchiveTemplate
     val inboxBtnOpenArchiveVault: String get() = archive.inboxBtnOpenArchiveVault
@@ -891,7 +895,9 @@ val ZhStrings = AppStrings(
         inboxVaultPeekPrefix = "包含：",
         inboxVaultBtnClearAll = "🧹 一键清空杂音",
         inboxEmptyTitle = "🎉 收件箱已清零 (Inbox Zero)",
-        inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧"
+        inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧",
+        inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · 点击加载更早消息",
+        inboxLabelReachedEarliestTemplate = "— 已到最早记录 · 共 %d 条 —"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI 降噪 ",
@@ -1215,7 +1221,9 @@ val EnStrings = AppStrings(
         inboxVaultPeekPrefix = "Includes: ",
         inboxVaultBtnClearAll = "🧹 Clear All Noise",
         inboxEmptyTitle = "🎉 You've reached Inbox Zero",
-        inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!"
+        inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!",
+        inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tap to load earlier",
+        inboxLabelReachedEarliestTemplate = "— Earliest message · %d total —"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI Triage ",
@@ -1539,7 +1547,9 @@ val SvStrings = AppStrings(
         inboxVaultPeekPrefix = "Innehåller: ",
         inboxVaultBtnClearAll = "🧹 Rensa allt brus",
         inboxEmptyTitle = "🎉 Inkorgen är tom (Inbox Zero)",
-        inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!"
+        inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!",
+        inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tryck för äldre",
+        inboxLabelReachedEarliestTemplate = "— Äldsta meddelandet · %d totalt —"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI-filter ",
