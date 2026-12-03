@@ -3,6 +3,7 @@ package com.example.inboxzero.data.repository
 import android.content.Context
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -80,7 +81,8 @@ class MessageRepository(
         inboxMessage: InboxMessage,
         rawDataLog: String? = null
     ): InsertedMessageReceipt {
-        val entity = mapToEntity(inboxMessage)
+        val resolvedSessionId = resolveSessionIdOnInsert(inboxMessage)
+        val entity = mapToEntity(inboxMessage, resolvedSessionIdOverride = resolvedSessionId)
         val rowId = messageDao.insertMessage(entity)
 
         if (rowId != -1L && !rawDataLog.isNullOrBlank() && rawLogDao != null) {
@@ -593,7 +595,23 @@ class MessageRepository(
         private const val RAW_LOG_MAX_COUNT = 1000
         private const val RAW_LOG_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000L
 
-        fun computeSessionId(model: InboxMessage): String {
+        fun computeSessionId(
+            model: InboxMessage,
+            existingMailChainSessionId: String? = null
+        ): String {
+            val marker = model.senderId.orEmpty()
+            if (marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX)) {
+                val chainKey = marker.removePrefix(EmailParser.MAIL_ROOT_MARKER_PREFIX)
+                return "$chainKey#${model.postTime}"
+            }
+            if (marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)) {
+                if (!existingMailChainSessionId.isNullOrBlank()) {
+                    return existingMailChainSessionId
+                }
+                val chainKey = marker.removePrefix(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+                return "$chainKey#${model.postTime}"
+            }
+
             return if (model.messageType == 2 && !model.groupName.isNullOrBlank()) {
                 "${model.packageName}|group|${model.groupName.trim()}"
             } else {
@@ -675,8 +693,25 @@ class MessageRepository(
         }
     }
 
-    private fun mapToEntity(model: InboxMessage): MessageEntity {
-        val sessionId = computeSessionId(model)
+    private suspend fun resolveSessionIdOnInsert(model: InboxMessage): String {
+        val marker = model.senderId.orEmpty()
+        if (marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)) {
+            val chainKey = marker.removePrefix(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+            val existing = messageDao.findLatestActiveMailChainSessionId(
+                packageName = model.packageName,
+                rootMarker = "${EmailParser.MAIL_ROOT_MARKER_PREFIX}$chainKey",
+                replyMarker = "${EmailParser.MAIL_REPLY_MARKER_PREFIX}$chainKey"
+            )
+            return computeSessionId(model, existingMailChainSessionId = existing)
+        }
+        return computeSessionId(model)
+    }
+
+    private fun mapToEntity(
+        model: InboxMessage,
+        resolvedSessionIdOverride: String? = null
+    ): MessageEntity {
+        val sessionId = resolvedSessionIdOverride ?: computeSessionId(model)
         val dedupKey = computeDedupKey(sessionId, model)
         val resolvedCategory = if (model.appCategory in 1..4) {
             model.appCategory

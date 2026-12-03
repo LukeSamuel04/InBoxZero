@@ -35,7 +35,7 @@ class DefaultParser : NotificationParser {
         // ==========================================
         // 2. 消息拓扑类型精准推断 (1=单聊, 2=群聊, 3=系统/服务单向通知)
         // ==========================================
-        val isMentioned = rawTitle.contains("@") || text.contains("@")
+        val isMentioned = containsChatMentionSignal(rawTitle) || containsChatMentionSignal(text)
         val isSystemCategory = notification.category in SYSTEM_SERVICE_CATEGORIES
 
         var messageType = 1
@@ -113,7 +113,16 @@ class DefaultParser : NotificationParser {
         }
     }
 
+    /**
+     * 探测聊天 @提及 信号，排除形如 `user@domain.com` 的普通电子邮箱地址
+     */
+    private fun containsChatMentionSignal(input: String): Boolean {
+        if (!input.contains("@")) return false
+        return NON_EMAIL_MENTION_REGEX.containsMatchIn(input)
+    }
+
     companion object {
+        private val NON_EMAIL_MENTION_REGEX = Regex("""(?<![A-Za-z0-9._%+-])@(?![\s@]|$)""")
         private val SYSTEM_SERVICE_CATEGORIES = setOf(
             Notification.CATEGORY_SYSTEM,
             Notification.CATEGORY_SERVICE,
