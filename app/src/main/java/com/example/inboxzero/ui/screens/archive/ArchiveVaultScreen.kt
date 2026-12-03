@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
@@ -88,6 +89,7 @@ import com.example.inboxzero.core.notificationlistening.service.NotificationInte
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.ui.components.inbox.BoundedSessionMessageViewport
 import com.example.inboxzero.ui.components.inbox.InboxFeedbackBar
 import com.example.inboxzero.ui.components.inbox.InboxUrgencyBadge
 import com.example.inboxzero.ui.components.inbox.uiDisplayTitle
@@ -687,9 +689,7 @@ private fun ArchivedSessionCard(
     val cardShape = RoundedCornerShape(14.dp)
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min)
+        modifier = Modifier.fillMaxWidth()
     ) {
         // 底层：左划露出的莫兰迪青绿色「↩ 恢复」抽屉（与首页左划归档对称）
         if (offsetX.value < -2f || isRestoreRevealed) {
@@ -724,12 +724,18 @@ private fun ArchivedSessionCard(
 
         // 顶层：极简两行归档会话卡片
         Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
                 .clip(cardShape)
                 .background(cardBgColor)
+                .drawBehind {
+                    drawRect(
+                        color = stripeColor,
+                        size = Size(44.dp.toPx(), size.height)
+                    )
+                }
                 .border(
                     width = 0.8.dp,
                     color = baseAccent.copy(alpha = if (isExpanded) 0.36f else 0.18f),
@@ -761,13 +767,10 @@ private fun ArchivedSessionCard(
                     onClick = onExpandToggle
                 )
         ) {
-            // 左侧莫兰迪磨砂色带 + 应用几何剪影图标（代替文字来源名）
+            // 左侧莫兰迪磨砂色带 + 应用几何剪影图标（色带由 Row.drawBehind 单遍铺满，彻底消除 IntrinsicSize.Min）
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(44.dp)
-                    .fillMaxHeight()
-                    .background(stripeColor)
+                modifier = Modifier.width(44.dp)
             ) {
                 NotificationAppLogo(
                     packageName = session.packageName,
@@ -868,13 +871,19 @@ private fun ArchivedSessionCard(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            session.messages.forEach { msg ->
-                                ArchivedMessageBubble(
-                                    message = msg,
-                                    isGroupChat = (session.messageType == 2)
-                                )
-                            }
+                        BoundedSessionMessageViewport(
+                            sessionId = session.sessionId,
+                            messages = session.messages,
+                            isExpanded = isExpanded,
+                            accentColor = baseAccent,
+                            maxViewportHeight = 232.dp,
+                            itemSpacing = 6.dp,
+                            endContentPadding = 6.dp
+                        ) { msg ->
+                            ArchivedMessageBubble(
+                                message = msg,
+                                isGroupChat = (session.messageType == 2)
+                            )
                         }
 
                         if (!session.extractedCode.isNullOrBlank() || session.isTimeSensitive) {
@@ -982,13 +991,17 @@ private fun ArchivedSessionCard(
     }
 }
 
+private val ARCHIVE_BUBBLE_TIME_FORMATTER = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+}
+
 @Composable
 private fun ArchivedMessageBubble(
     message: InboxMessage,
     isGroupChat: Boolean
 ) {
     val timeText = remember(message.postTime) {
-        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(message.postTime))
+        ARCHIVE_BUBBLE_TIME_FORMATTER.get()!!.format(Date(message.postTime))
     }
 
     Column(
