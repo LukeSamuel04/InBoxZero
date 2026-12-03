@@ -9,6 +9,7 @@ import com.example.inboxzero.core.ai.adapter.CloudErrorCategory
 import com.example.inboxzero.core.ai.adapter.ServerQuotaFeedback
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.CloudAccountTier
@@ -803,7 +804,8 @@ class OpenAiCompatibleClient(
 
             Summary & Classification Rules:
             - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
-            - 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: "CHAT" (personal/family/friend/neighbor chats or casual hobby/community groups), "WORK" (workplace, shift scheduling, project/reimbursement, client, school/academic, or parent-teacher matters), "SERVICE" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or "FEED" (social media likes/follows, video/music/news updates, public account articles, and ALL commercial ads/coupons/promotions).
+            - Multi-turn progression: Messages are ordered strictly from oldest to newest. When '[CONTEXT]' turns precede '[NEW]' turns, evaluate 'urgencyScore' and 'summary' based on the CURRENT state reached at the latest '[NEW]' turn (e.g., if an earlier question or request has now been answered, acknowledged, or resolved in '[NEW]', summarize that latest progress/closure and lower urgency accordingly instead of repeating the initial unresolved request).
+            - 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: "CHAT" (personal/family/friend/neighbor instant-messaging chats or casual hobby/community groups — NEVER assign "CHAT" to Email Thread sessions), "WORK" (workplace, shift scheduling, project/reimbursement, client, school/academic, parent-teacher matters, or human email correspondence), "SERVICE" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or "FEED" (social media likes/follows, video/music/news updates, public account articles, newsletters, and ALL commercial ads/coupons/promotions).
             - 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.
             - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including expired/cancelled QR or login prompts (e.g., "二维码已失效"), urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.
             - 'isPromoOrSpam': true ONLY when the notification's primary intent is commercial solicitation, discount/coupon promotion, store/brand marketing, or mass unsolicited spam (even if sent via a chat account without an unsubscribe footer). MUST be false for ANY genuine human conversation or real personal/work/financial/medical/civic/logistics service notice — even if it coincidentally contains words like allowance, subsidy, benefit, or rebate.$optionalTopicSection
@@ -821,9 +823,18 @@ class OpenAiCompatibleClient(
         recentBurstCount3m: Int = 0
     ): String {
         val latest = contextMessages.last()
-        val typeLabel = when (latest.senderInfo.messageType) {
-            1 -> "Private Chat"
-            2 -> "Group Chat (${latest.senderInfo.groupName ?: latest.title})"
+        val latestMarker = latest.senderInfo.senderId.orEmpty()
+        val isEmailSession = EmailParser.isEmailPackage(latest.packageName) ||
+            latestMarker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+            latestMarker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+
+        val typeLabel = when {
+            isEmailSession -> {
+                val subj = latest.senderInfo.groupName?.takeIf { it.isNotBlank() } ?: latest.title
+                "Email Thread (Subject: $subj)"
+            }
+            latest.senderInfo.messageType == 1 -> "Private Chat"
+            latest.senderInfo.messageType == 2 -> "Group Chat (${latest.senderInfo.groupName ?: latest.title})"
             else -> "System/Service Notification"
         }
         val unreadOrLatest = contextMessages.filter { !it.interactionState.isRead }
@@ -837,21 +848,36 @@ class OpenAiCompatibleClient(
 
         val timeline = contextMessages.joinToString("\n") { msg ->
             val tag = if (msg.aiMetadata.aiProcessStatus == 0) "[NEW]" else "[CONTEXT]"
-            val attach = if (msg.content.trimStart().startsWith("[")) {
-                ""
-            } else {
-                when (msg.attachmentType) {
-                    1 -> "[Image] "
-                    2 -> "[Voice] "
-                    3 -> "[File] "
-                    4 -> "[Video] "
-                    5 -> "[Sticker] "
-                    6 -> "[RedPacket/Transfer] "
-                    7 -> "[RichCard] "
-                    else -> ""
+            if (isEmailSession) {
+                val emailLines = msg.content.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                if (emailLines.isEmpty()) {
+                    "$tag ${msg.senderInfo.senderName}: ${msg.content}"
+                } else {
+                    emailLines.joinToString("\n") { line ->
+                        if (line.contains("：") || line.contains(":")) {
+                            "$tag $line"
+                        } else {
+                            "$tag ${msg.senderInfo.senderName}：$line"
+                        }
+                    }
                 }
+            } else {
+                val attach = if (msg.content.trimStart().startsWith("[")) {
+                    ""
+                } else {
+                    when (msg.attachmentType) {
+                        1 -> "[Image] "
+                        2 -> "[Voice] "
+                        3 -> "[File] "
+                        4 -> "[Video] "
+                        5 -> "[Sticker] "
+                        6 -> "[RedPacket/Transfer] "
+                        7 -> "[RichCard] "
+                        else -> ""
+                    }
+                }
+                "$tag ${msg.senderInfo.senderName}: $attach${msg.content}"
             }
-            "$tag ${msg.senderInfo.senderName}: $attach${msg.content}"
         }
 
         val extraMetaLines = buildList {
