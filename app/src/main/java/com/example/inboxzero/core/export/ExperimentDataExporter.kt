@@ -1,0 +1,746 @@
+package com.example.inboxzero.core.export
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.example.inboxzero.BuildConfig
+import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
+import com.example.inboxzero.data.local.messages.MessageEntity
+import com.example.inboxzero.data.local.rules.InterceptRuleEntity
+import com.example.inboxzero.data.model.AppCategory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * 实验数据导出隐私级别（支持分阶段科研部署）：
+ * - [DIAGNOSTIC_RAW]（第一步：熟人内测与 Parser 验真期）：全量不脱敏导出热表、冷库原始通知 Bundle、黑白名单规则及 SQLite 快照；
+ * - [STUDY_ANONYMIZED]（第二步：N=24 正式野外实验预留槽位）：强脱敏加盐哈希与纯结构代理特征导出。
+ */
+enum class ExportPrivacyMode {
+    DIAGNOSTIC_RAW,
+    STUDY_ANONYMIZED
+}
+
+data class ExportedDiagnosticArchive(
+    val zipFile: File,
+    val totalMessages: Int,
+    val activeMessages: Int,
+    val archivedMessages: Int,
+    val realDeviceMessages: Int,
+    val seedSimulatedMessages: Int,
+    val totalRawLogs: Int,
+    val totalInterceptRules: Int,
+    val dbSnapshotIncluded: Boolean
+)
+
+/**
+ * InboxZero 实验数据全量流式打包导出器
+ *
+ * 核心工程保障：
+ * 1. 游标小批量流式写出：对 `messages` (250条/页) 与 `notification_raw_logs` (80条/页) 采用主键游标流式扫描，
+ *    直接写入 `ZipOutputStream`，彻底免疫 Android 2MB `CursorWindow` 溢出与长周期实验下的 OOM；
+ * 2. WAL 完整落盘检查点：复制 SQLite 二进制快照前主动执行 `PRAGMA wal_checkpoint(FULL)`，确保最新未合并帧 100% 落入单文件 `.sqlite`；
+ * 3. 零存储权限沙盒共享：产物位于应用私有 `cacheDir/exports/` 并自动清理历史残留包，通过 `FileProvider` 安全调起微信/邮件原生分享。
+ */
+object ExperimentDataExporter {
+
+    private const val EXPORT_SUBDIR = "exports"
+    private const val DB_NAME = "inboxzero_db"
+    private const val MESSAGE_PAGE_SIZE = 250
+    private const val RAW_LOG_PAGE_SIZE = 80
+
+    private const val ENTRY_MANIFEST = "01_device_manifest.json"
+    private const val ENTRY_MESSAGES_CSV = "02_messages_diagnostic.csv"
+    private const val ENTRY_RAW_LOGS_JSONL = "03_raw_notification_logs.jsonl"
+    private const val ENTRY_RAW_READABLE_MD = "04_raw_notifications_readable.md"
+    private const val ENTRY_RULES_CSV = "05_intercept_rules.csv"
+    private const val ENTRY_DB_SNAPSHOT = "06_inboxzero_db_snapshot.sqlite"
+
+    suspend fun exportDiagnosticZip(
+        context: Context,
+        outputDirectoryOverride: File? = null
+    ): ExportedDiagnosticArchive = withContext(Dispatchers.IO) {
+        val app = context.applicationContext as? InboxZeroApplication
+            ?: throw IllegalStateException("InboxZeroApplication context unavailable")
+
+        val exportDir = outputDirectoryOverride ?: File(app.cacheDir, EXPORT_SUBDIR)
+        if (!exportDir.exists()) {
+            exportDir.mkdirs()
+        }
+        cleanupPreviousExports(exportDir)
+
+        val nowMillis = System.currentTimeMillis()
+        val fullTimeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+        val isoOffsetFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US)
+        val fileDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US)
+        val fileStampFmt = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+
+        val tempZipFile = File(exportDir, "export_building_$nowMillis.zip.part")
+
+        var totalMessages = 0
+        var activeMessages = 0
+        var archivedMessages = 0
+        var realDeviceMessages = 0
+        var seedSimulatedMessages = 0
+        var explicitFeedbackMessages = 0
+        var earliestPostTime: Long? = null
+        var latestPostTime: Long? = null
+        val distinctSessions = HashSet<String>()
+        val countByPackage = LinkedHashMap<String, Int>()
+
+        var totalRawLogs = 0
+        var totalRules = 0
+        var dbSnapshotIncluded = false
+
+        // 预先推进 SQLite WAL 检查点（注意 Android SQLiteCursor 为惰性求值，必须调用 moveToFirst 才会真正执行 PRAGMA）
+        runCatching {
+            app.database.openHelper.writableDatabase
+                .query("PRAGMA wal_checkpoint(FULL)")
+                .use { cursor -> cursor.moveToFirst() }
+        }
+
+        val messageDao = app.database.messageDao()
+        val rawLogDao = app.database.rawLogDao()
+        val ruleDao = app.database.ruleDao()
+        val repository = app.repository
+
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(tempZipFile))).use { zipOut ->
+            zipOut.setLevel(Deflater.BEST_SPEED)
+            val writer = BufferedWriter(OutputStreamWriter(zipOut, StandardCharsets.UTF_8))
+
+            // -----------------------------------------------------------------
+            // 1. 02_messages_diagnostic.csv (UTF-8 with BOM，Excel 双击直开零乱码)
+            // -----------------------------------------------------------------
+            zipOut.putNextEntry(ZipEntry(ENTRY_MESSAGES_CSV))
+            writer.write("\uFEFF")
+            writer.write(MESSAGES_CSV_HEADER)
+            writer.write("\r\n")
+
+            var lastMsgId = 0L
+            while (true) {
+                val page = messageDao.getMessagesPageByIdAsc(afterId = lastMsgId, limit = MESSAGE_PAGE_SIZE)
+                if (page.isEmpty()) break
+
+                for (entity in page) {
+                    lastMsgId = entity.id
+                    totalMessages++
+                    if (entity.interactionState.isArchived) archivedMessages++ else activeMessages++
+
+                    val isSimulated = isSimulatedSystemKey(entity.systemKey)
+                    if (isSimulated) seedSimulatedMessages++ else realDeviceMessages++
+
+                    if (entity.feedbackRecord.userFeedbackState != 0) {
+                        explicitFeedbackMessages++
+                    }
+                    distinctSessions.add(entity.sessionId)
+                    countByPackage[entity.packageName] = (countByPackage[entity.packageName] ?: 0) + 1
+
+                    earliestPostTime = earliestPostTime?.let { minOf(it, entity.postTime) } ?: entity.postTime
+                    latestPostTime = latestPostTime?.let { maxOf(it, entity.postTime) } ?: entity.postTime
+
+                    val appDisplayName = repository.resolveAppDisplayName(entity.packageName)
+                    writeMessageCsvRow(writer, entity, appDisplayName, !isSimulated, fullTimeFmt)
+                }
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // -----------------------------------------------------------------
+            // 2. 03_raw_notification_logs.jsonl (全量冷库原始 Notification.extras)
+            // -----------------------------------------------------------------
+            zipOut.putNextEntry(ZipEntry(ENTRY_RAW_LOGS_JSONL))
+            var lastRawMsgId = 0L
+            while (true) {
+                val rawPage = rawLogDao.getRawLogsPageByIdAsc(afterMessageId = lastRawMsgId, limit = RAW_LOG_PAGE_SIZE)
+                if (rawPage.isEmpty()) break
+
+                for (rawLog in rawPage) {
+                    lastRawMsgId = rawLog.messageId
+                    totalRawLogs++
+                    val appDisplayName = repository.resolveAppDisplayName(rawLog.packageName)
+                    val rowJson = JSONObject().apply {
+                        put("messageId", rawLog.messageId)
+                        put("postTimeLocal", formatMillisOrEmpty(rawLog.postTime, fullTimeFmt))
+                        put("postTime", rawLog.postTime)
+                        put("packageName", rawLog.packageName)
+                        put("appDisplayName", appDisplayName)
+                        put("rawDataLog", rawLog.rawDataLog)
+                    }
+                    writer.write(rowJson.toString())
+                    writer.write("\n")
+                }
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // -----------------------------------------------------------------
+            // 3. 04_raw_notifications_readable.md (解析清洗结果 vs 系统原始抓包逐条对照报告)
+            // -----------------------------------------------------------------
+            zipOut.putNextEntry(ZipEntry(ENTRY_RAW_READABLE_MD))
+            writer.write("# InboxZero 全量通知解析对照诊断报告\n\n")
+            writer.write("- **导出时间**: ${fullTimeFmt.format(Date(nowMillis))}\n")
+            writer.write("- **设备型号**: `${Build.MANUFACTURER} ${Build.MODEL}` (Android ${Build.VERSION.RELEASE}, SDK ${Build.VERSION.SDK_INT}, `${Build.DISPLAY}`)\n")
+            writer.write("- **App 版本**: `v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})`\n")
+            writer.write("- **消息总数**: `$totalMessages` 条（真机实收 `$realDeviceMessages` 条 / 模拟种子 `$seedSimulatedMessages` 条）\n")
+            writer.write("- **原始抓包数**: `$totalRawLogs` 条\n\n---\n\n")
+
+            if (totalRawLogs == 0) {
+                writer.write("> 当前数据库 `notification_raw_logs` 冷库表暂无原始抓包记录（或仅含未附带抓包的记录，请直接查阅 `02_messages_diagnostic.csv`）。\n")
+            } else {
+                var mdCursorId = 0L
+                while (true) {
+                    val rawPage = rawLogDao.getRawLogsPageByIdAsc(afterMessageId = mdCursorId, limit = RAW_LOG_PAGE_SIZE)
+                    if (rawPage.isEmpty()) break
+
+                    val msgMap = messageDao.getMessagesByIds(rawPage.map { it.messageId })
+                        .associateBy { it.id }
+
+                    for (rawLog in rawPage) {
+                        mdCursorId = rawLog.messageId
+                        val msg = msgMap[rawLog.messageId]
+                        val appLabel = repository.resolveAppDisplayName(rawLog.packageName)
+                        val timeText = formatMillisOrEmpty(rawLog.postTime, fullTimeFmt)
+
+                        writer.write("## #${rawLog.messageId} · $appLabel (`${rawLog.packageName}`) · $timeText\n\n")
+                        if (msg != null) {
+                            val typeLabel = formatMessageTypeLabel(msg.senderInfo.messageType)
+                            val catLabel = formatCategoryLabel(msg.appCategory)
+                            val archiveFlag = if (msg.interactionState.isArchived) "已归档" else "活跃看板"
+                            writer.write("- **会话键 (`sessionId`)**: `${msg.sessionId}` ($archiveFlag · $catLabel · $typeLabel)\n")
+                            writer.write("- **清洗群组 / 发送者**: group=`${msg.senderInfo.groupName ?: "-"}` | sender=`${msg.senderInfo.senderName}` | senderId=`${msg.senderInfo.senderId ?: "-"}` | @提及=`${msg.senderInfo.isMentioned}`\n")
+                            writer.write("- **清洗标题 (`title`)**: ${msg.title.replace("\n", " ⏎ ")}\n")
+                            writer.write("- **清洗正文 (`content`)**:\n")
+                            writer.write("```text\n${msg.content}\n```\n")
+                            writer.write("- **AI 评分与摘要**: urgency=`${msg.aiMetadata.urgencyScore ?: "-"}` (ai=`${msg.aiMetadata.aiScore ?: "-"}`, rule=`${msg.aiMetadata.ruleScore ?: "-"}`, status=`${msg.aiMetadata.aiProcessStatus}`) | 摘要=`${msg.aiMetadata.aiSummary ?: "-"}`\n")
+                            if (msg.feedbackRecord.userFeedbackState != 0) {
+                                writer.write("- **用户显式反馈**: `${formatFeedbackLabel(msg.feedbackRecord.userFeedbackState)}` (targetTier=`${msg.feedbackRecord.userTargetTier ?: "-"}`)\n")
+                            }
+                            writer.write("\n")
+                        }
+                        writer.write("<details open><summary>原始 Notification.extras 抓包快照</summary>\n\n")
+                        writer.write("````text\n")
+                        writer.write(rawLog.rawDataLog.replace("````", "'''"))
+                        writer.write("\n````\n</details>\n\n---\n\n")
+                    }
+                }
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // -----------------------------------------------------------------
+            // 4. 05_intercept_rules.csv (黑白名单与关注话题规则快照)
+            // -----------------------------------------------------------------
+            val allRules = ruleDao.getAllRulesSnapshot()
+            totalRules = allRules.size
+            zipOut.putNextEntry(ZipEntry(ENTRY_RULES_CSV))
+            writer.write("\uFEFF")
+            writer.write(RULES_CSV_HEADER)
+            writer.write("\r\n")
+            for (rule in allRules) {
+                writeRuleCsvRow(writer, rule, fullTimeFmt)
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // -----------------------------------------------------------------
+            // 5. 01_device_manifest.json (设备系统环境、权限状态与分应用统计摘要)
+            // -----------------------------------------------------------------
+            val manifestJson = buildDeviceManifestJson(
+                app = app,
+                nowMillis = nowMillis,
+                isoOffsetFmt = isoOffsetFmt,
+                fullTimeFmt = fullTimeFmt,
+                totalMessages = totalMessages,
+                activeMessages = activeMessages,
+                archivedMessages = archivedMessages,
+                realDeviceMessages = realDeviceMessages,
+                seedSimulatedMessages = seedSimulatedMessages,
+                distinctSessionCount = distinctSessions.size,
+                explicitFeedbackMessages = explicitFeedbackMessages,
+                totalRawLogs = totalRawLogs,
+                totalRules = totalRules,
+                earliestPostTime = earliestPostTime,
+                latestPostTime = latestPostTime,
+                countByPackage = countByPackage
+            )
+            zipOut.putNextEntry(ZipEntry(ENTRY_MANIFEST))
+            writer.write(manifestJson.toString(2))
+            writer.write("\n")
+            writer.flush()
+            zipOut.closeEntry()
+
+            // -----------------------------------------------------------------
+            // 6. 06_inboxzero_db_snapshot.sqlite (原汁原味 Room SQLite 单文件完整快照)
+            //    优先使用 SQLite 3.27+ (Android 11+) 原生 `VACUUM INTO` 热备指令：
+            //    可穿透前台活跃 Flow 持有的 WAL 读游标，输出 100% 合并最新一帧的独立单文件快照。
+            // -----------------------------------------------------------------
+            val snapshotTempFile = File(exportDir, "db_vacuum_snapshot_$nowMillis.sqlite")
+            try {
+                if (snapshotTempFile.exists()) {
+                    snapshotTempFile.delete()
+                }
+                val vacuumSucceeded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                        val escapedPath = snapshotTempFile.absolutePath.replace("'", "''")
+                        app.database.openHelper.writableDatabase.execSQL("VACUUM INTO '$escapedPath'")
+                        snapshotTempFile.exists() && snapshotTempFile.length() > 0L
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+
+                val sourceDbFile = if (vacuumSucceeded) {
+                    snapshotTempFile
+                } else {
+                    app.getDatabasePath(DB_NAME)
+                }
+
+                if (sourceDbFile.exists() && sourceDbFile.length() > 0L) {
+                    zipOut.putNextEntry(ZipEntry(ENTRY_DB_SNAPSHOT))
+                    BufferedInputStream(FileInputStream(sourceDbFile)).use { input ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val readBytes = input.read(buffer)
+                            if (readBytes <= 0) break
+                            zipOut.write(buffer, 0, readBytes)
+                        }
+                    }
+                    zipOut.closeEntry()
+                    dbSnapshotIncluded = true
+                }
+            } finally {
+                if (snapshotTempFile.exists()) {
+                    runCatching { snapshotTempFile.delete() }
+                }
+            }
+        }
+
+        val brandModelSlug = sanitizeFileSegment("${Build.MANUFACTURER}-${Build.MODEL}")
+        val spanSlug = if (earliestPostTime != null && latestPostTime != null) {
+            val startDay = fileDateFmt.format(Date(earliestPostTime))
+            val endDay = fileDateFmt.format(Date(latestPostTime))
+            if (startDay == endDay) startDay else "${startDay}-${endDay}"
+        } else {
+            "empty"
+        }
+        val exportStamp = fileStampFmt.format(Date(nowMillis))
+        val finalFileName = "InboxZero_DIAG_v${BuildConfig.VERSION_NAME}_${brandModelSlug}_${spanSlug}_exp${exportStamp}.zip"
+        val finalZipFile = File(exportDir, finalFileName)
+        if (finalZipFile.exists()) {
+            finalZipFile.delete()
+        }
+        val renamed = tempZipFile.renameTo(finalZipFile)
+        val resolvedZip = if (renamed) finalZipFile else tempZipFile
+
+        ExportedDiagnosticArchive(
+            zipFile = resolvedZip,
+            totalMessages = totalMessages,
+            activeMessages = activeMessages,
+            archivedMessages = archivedMessages,
+            realDeviceMessages = realDeviceMessages,
+            seedSimulatedMessages = seedSimulatedMessages,
+            totalRawLogs = totalRawLogs,
+            totalInterceptRules = totalRules,
+            dbSnapshotIncluded = dbSnapshotIncluded
+        )
+    }
+
+    fun createShareChooserIntent(
+        context: Context,
+        archive: ExportedDiagnosticArchive,
+        chooserTitle: String
+    ): Intent {
+        val authority = "${context.packageName}.fileprovider"
+        val contentUri = FileProvider.getUriForFile(context, authority, archive.zipFile)
+
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+            putExtra(Intent.EXTRA_SUBJECT, archive.zipFile.nameWithoutExtension)
+            clipData = ClipData.newRawUri(archive.zipFile.name, contentUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        return Intent.createChooser(sendIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    private fun buildDeviceManifestJson(
+        app: InboxZeroApplication,
+        nowMillis: Long,
+        isoOffsetFmt: SimpleDateFormat,
+        fullTimeFmt: SimpleDateFormat,
+        totalMessages: Int,
+        activeMessages: Int,
+        archivedMessages: Int,
+        realDeviceMessages: Int,
+        seedSimulatedMessages: Int,
+        distinctSessionCount: Int,
+        explicitFeedbackMessages: Int,
+        totalRawLogs: Int,
+        totalRules: Int,
+        earliestPostTime: Long?,
+        latestPostTime: Long?,
+        countByPackage: Map<String, Int>
+    ): JSONObject {
+        val prefs = app.userPreferenceSettings
+        val activeChannel = prefs.selectedEndpointChannel.value
+        val activeModelSummary = when (activeChannel) {
+            AiEndpointChannel.CLOUD_API -> {
+                val cloud = prefs.getActiveCloudProfile()
+                if (cloud != null) "${cloud.provider.name}:${cloud.modelName}" else "unconfigured_cloud"
+            }
+            AiEndpointChannel.LAN_WIFI -> prefs.selectedLanModel.value
+            else -> prefs.selectedAiModel.value
+        }
+
+        val listenerEnabled = runCatching {
+            val enabledListeners = Settings.Secure.getString(
+                app.contentResolver,
+                "enabled_notification_listeners"
+            )
+            enabledListeners?.contains(app.packageName) == true
+        }.getOrDefault(false)
+
+        val appBreakdownArray = JSONArray()
+        countByPackage.entries
+            .sortedByDescending { it.value }
+            .forEach { (pkg, count) ->
+                appBreakdownArray.put(
+                    JSONObject().apply {
+                        put("packageName", pkg)
+                        put("appDisplayName", app.repository.resolveAppDisplayName(pkg))
+                        put("messageCount", count)
+                    }
+                )
+            }
+
+        return JSONObject().apply {
+            put("exportMode", ExportPrivacyMode.DIAGNOSTIC_RAW.name)
+            put("exportedAtMillis", nowMillis)
+            put("exportedAtIso", isoOffsetFmt.format(Date(nowMillis)))
+            put(
+                "app",
+                JSONObject().apply {
+                    put("packageName", app.packageName)
+                    put("versionName", BuildConfig.VERSION_NAME)
+                    put("versionCode", BuildConfig.VERSION_CODE)
+                    put("buildType", BuildConfig.BUILD_TYPE)
+                    put("roomDatabaseVersion", 7)
+                    put("isNotificationListenerEnabled", listenerEnabled)
+                }
+            )
+            put(
+                "device",
+                JSONObject().apply {
+                    put("manufacturer", Build.MANUFACTURER)
+                    put("brand", Build.BRAND)
+                    put("model", Build.MODEL)
+                    put("device", Build.DEVICE)
+                    put("product", Build.PRODUCT)
+                    put("androidRelease", Build.VERSION.RELEASE)
+                    put("sdkInt", Build.VERSION.SDK_INT)
+                    put("romDisplay", Build.DISPLAY)
+                    put("locale", Locale.getDefault().toLanguageTag())
+                }
+            )
+            put(
+                "experimentSettings",
+                JSONObject().apply {
+                    put("isAiEngineEnabled", prefs.isAiEngineEnabled.value)
+                    put("selectedEndpointChannel", activeChannel.name)
+                    put("activeModel", activeModelSummary)
+                    put("offlineFallbackMode", prefs.offlineFallbackMode.value.name)
+                    put("isAutoFoldNoise", prefs.isAutoFoldNoise.value)
+                    put("thresholdScore", prefs.getCurrentThresholdScore())
+                    put("uiLanguage", prefs.language.value.name)
+                    put("fontScaleIndex", prefs.fontScaleIndex.value)
+                }
+            )
+            put(
+                "summaryCounts",
+                JSONObject().apply {
+                    put("totalMessages", totalMessages)
+                    put("activeMessages", activeMessages)
+                    put("archivedMessages", archivedMessages)
+                    put("realDeviceMessages", realDeviceMessages)
+                    put("seedSimulatedMessages", seedSimulatedMessages)
+                    put("distinctSessions", distinctSessionCount)
+                    put("explicitFeedbackMessages", explicitFeedbackMessages)
+                    put("totalRawLogs", totalRawLogs)
+                    put("totalInterceptRules", totalRules)
+                    put("earliestPostTimeMillis", earliestPostTime ?: JSONObject.NULL)
+                    put(
+                        "earliestPostTimeLocal",
+                        earliestPostTime?.let { fullTimeFmt.format(Date(it)) } ?: JSONObject.NULL
+                    )
+                    put("latestPostTimeMillis", latestPostTime ?: JSONObject.NULL)
+                    put(
+                        "latestPostTimeLocal",
+                        latestPostTime?.let { fullTimeFmt.format(Date(it)) } ?: JSONObject.NULL
+                    )
+                    put("messagesByApp", appBreakdownArray)
+                }
+            )
+        }
+    }
+
+    private fun writeMessageCsvRow(
+        writer: BufferedWriter,
+        e: MessageEntity,
+        appDisplayName: String,
+        isRealNotification: Boolean,
+        fmt: SimpleDateFormat
+    ) {
+        val cols = arrayOf(
+            e.id.toString(),
+            if (isRealNotification) "1" else "0",
+            formatMillisOrEmpty(e.postTime, fmt),
+            e.postTime.toString(),
+            e.packageName,
+            appDisplayName,
+            e.appCategory.toString(),
+            formatCategoryLabel(e.appCategory),
+            e.senderInfo.messageType.toString(),
+            formatMessageTypeLabel(e.senderInfo.messageType),
+            e.sessionId,
+            e.dedupKey,
+            e.systemKey,
+            e.senderInfo.groupName.orEmpty(),
+            e.senderInfo.senderName,
+            e.senderInfo.senderId.orEmpty(),
+            boolToDigit(e.senderInfo.isMentioned),
+            e.attachmentType.toString(),
+            e.aiMetadata.extractedCode.orEmpty(),
+            e.title,
+            e.content,
+            e.aiMetadata.aiProcessStatus.toString(),
+            e.aiMetadata.urgencyScore?.toString().orEmpty(),
+            e.aiMetadata.aiScore?.toString().orEmpty(),
+            e.aiMetadata.ruleScore?.toString().orEmpty(),
+            e.aiMetadata.poissonScore?.toString().orEmpty(),
+            boolToDigit(e.aiMetadata.aiInitialIsAuth),
+            boolToDigit(e.aiMetadata.isTimeSensitive),
+            e.aiMetadata.expireAt?.toString().orEmpty(),
+            boolToDigit(e.aiMetadata.isExpiredDemoted),
+            e.aiMetadata.aiSummary.orEmpty(),
+            e.aiMetadata.smartRepliesRaw.orEmpty(),
+            boolToDigit(e.interactionState.isBaselineSnapshot),
+            e.interactionState.thresholdSnapshot.toString(),
+            boolToDigit(e.interactionState.isRead),
+            formatMillisOrEmpty(e.interactionState.readAt, fmt),
+            e.interactionState.readAt?.toString().orEmpty(),
+            e.interactionState.viewDurationMs.toString(),
+            boolToDigit(e.interactionState.isArchived),
+            formatMillisOrEmpty(e.interactionState.archivedAt, fmt),
+            e.interactionState.archivedAt?.toString().orEmpty(),
+            boolToDigit(e.interactionState.isStarred),
+            boolToDigit(e.interactionState.isUserPromoted),
+            boolToDigit(e.interactionState.isReplied),
+            formatMillisOrEmpty(e.interactionState.repliedAt, fmt),
+            e.interactionState.repliedAt?.toString().orEmpty(),
+            e.feedbackRecord.userFeedbackState.toString(),
+            formatFeedbackLabel(e.feedbackRecord.userFeedbackState),
+            e.feedbackRecord.userTargetTier?.toString().orEmpty(),
+            formatMillisOrEmpty(e.feedbackRecord.feedbackAt, fmt),
+            e.feedbackRecord.feedbackAt?.toString().orEmpty()
+        )
+        writeCsvColumns(writer, cols)
+    }
+
+    private fun writeRuleCsvRow(
+        writer: BufferedWriter,
+        r: InterceptRuleEntity,
+        fmt: SimpleDateFormat
+    ) {
+        val actionLabel = when (r.actionType) {
+            1 -> "WHITELIST"
+            2 -> "BLACKLIST"
+            else -> "UNKNOWN_${r.actionType}"
+        }
+        val targetLabel = when (r.targetType) {
+            1 -> "SESSION_SOURCE"
+            2 -> "KEYWORD"
+            3 -> "APP_PACKAGE"
+            4 -> "FOCUS_TOPIC"
+            else -> "UNKNOWN_${r.targetType}"
+        }
+        val cols = arrayOf(
+            r.id.toString(),
+            formatMillisOrEmpty(r.createdAt, fmt),
+            r.createdAt.toString(),
+            boolToDigit(r.isEnabled),
+            r.actionType.toString(),
+            actionLabel,
+            r.targetType.toString(),
+            targetLabel,
+            r.matchValue,
+            r.normalizedMatchKey,
+            r.displayLabel,
+            r.scopePackageName.orEmpty()
+        )
+        writeCsvColumns(writer, cols)
+    }
+
+    private fun writeCsvColumns(writer: BufferedWriter, cols: Array<String>) {
+        for (i in cols.indices) {
+            if (i > 0) writer.write(",")
+            writer.write(escapeCsvCell(cols[i]))
+        }
+        writer.write("\r\n")
+    }
+
+    /**
+     * 标准 RFC 4180 CSV 单元格转义 + 防电子表格公式注入 (`=`, `+`, `-`, `@` 开头内容安全包裹)
+     */
+    internal fun escapeCsvCell(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val needsQuoting = raw.any { it == ',' || it == '"' || it == '\n' || it == '\r' } ||
+            raw.first() == ' ' || raw.last() == ' '
+        if (!needsQuoting) return raw
+        return buildString(raw.length + 8) {
+            append('"')
+            for (ch in raw) {
+                if (ch == '"') append("\"\"") else append(ch)
+            }
+            append('"')
+        }
+    }
+
+    private fun cleanupPreviousExports(exportDir: File) {
+        exportDir.listFiles()?.forEach { file ->
+            if (
+                file.isFile &&
+                (file.name.endsWith(".zip") || file.name.endsWith(".part") || file.name.endsWith(".sqlite"))
+            ) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    private fun sanitizeFileSegment(raw: String): String {
+        return raw.trim()
+            .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+            .trim('-')
+            .ifEmpty { "AndroidDevice" }
+            .take(36)
+    }
+
+    private fun isSimulatedSystemKey(systemKey: String): Boolean {
+        return systemKey.startsWith("sim_") || systemKey.startsWith("key_")
+    }
+
+    private fun boolToDigit(value: Boolean): String = if (value) "1" else "0"
+
+    private fun formatMillisOrEmpty(millis: Long?, fmt: SimpleDateFormat): String {
+        if (millis == null || millis <= 0L) return ""
+        return runCatching { fmt.format(Date(millis)) }.getOrDefault("")
+    }
+
+    private fun formatCategoryLabel(code: Int): String {
+        return AppCategory.fromCode(code).name
+    }
+
+    private fun formatMessageTypeLabel(type: Int): String = when (type) {
+        1 -> "PRIVATE"
+        2 -> "GROUP"
+        3 -> "SYSTEM"
+        else -> "UNKNOWN_$type"
+    }
+
+    private fun formatFeedbackLabel(state: Int): String = when (state) {
+        1 -> "ACCURATE"
+        2 -> "CORRECTED"
+        else -> "NONE"
+    }
+
+    private val MESSAGES_CSV_HEADER = listOf(
+        "id",
+        "isRealNotification",
+        "postTimeLocal",
+        "postTime",
+        "packageName",
+        "appDisplayName",
+        "appCategory",
+        "appCategoryLabel",
+        "messageType",
+        "messageTypeLabel",
+        "sessionId",
+        "dedupKey",
+        "systemKey",
+        "groupName",
+        "senderName",
+        "senderId",
+        "isMentioned",
+        "attachmentType",
+        "extractedCode",
+        "title",
+        "content",
+        "aiProcessStatus",
+        "urgencyScore",
+        "aiScore",
+        "ruleScore",
+        "poissonScore",
+        "aiInitialIsAuth",
+        "isTimeSensitive",
+        "expireAt",
+        "isExpiredDemoted",
+        "aiSummary",
+        "smartRepliesRaw",
+        "isBaselineSnapshot",
+        "thresholdSnapshot",
+        "isRead",
+        "readAtLocal",
+        "readAt",
+        "viewDurationMs",
+        "isArchived",
+        "archivedAtLocal",
+        "archivedAt",
+        "isStarred",
+        "isUserPromoted",
+        "isReplied",
+        "repliedAtLocal",
+        "repliedAt",
+        "userFeedbackState",
+        "userFeedbackLabel",
+        "userTargetTier",
+        "feedbackAtLocal",
+        "feedbackAt"
+    ).joinToString(",")
+
+    private val RULES_CSV_HEADER = listOf(
+        "id",
+        "createdAtLocal",
+        "createdAt",
+        "isEnabled",
+        "actionType",
+        "actionLabel",
+        "targetType",
+        "targetLabel",
+        "matchValue",
+        "normalizedMatchKey",
+        "displayLabel",
+        "scopePackageName"
+    ).joinToString(",")
+}

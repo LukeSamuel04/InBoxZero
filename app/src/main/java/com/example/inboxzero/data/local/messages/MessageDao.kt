@@ -70,6 +70,15 @@ interface MessageDao {
     @Query("SELECT * FROM messages ORDER BY postTime ASC")
     suspend fun getAllMessagesSnapshot(): List<MessageEntity>
 
+    /**
+     * 按主键游标分页顺序扫描全量消息（覆盖未归档与已归档），规避超大数据量下单次 CursorWindow 内存峰值
+     */
+    @Query("SELECT * FROM messages WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getMessagesPageByIdAsc(afterId: Long, limit: Int = 250): List<MessageEntity>
+
+    @Query("SELECT COUNT(*) FROM messages")
+    suspend fun getTotalMessageCount(): Int
+
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun getMessagesByIds(ids: List<Long>): List<MessageEntity>
 

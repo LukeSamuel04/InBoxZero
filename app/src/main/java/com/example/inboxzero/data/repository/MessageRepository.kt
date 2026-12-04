@@ -656,7 +656,7 @@ class MessageRepository(
         }
     }
 
-    private fun resolveAppDisplayName(packageName: String): String {
+    fun resolveAppDisplayName(packageName: String): String {
         appLabelCache[packageName]?.let { return it }
 
         val resolvedFromSystem = try {

@@ -15,6 +15,9 @@ interface RuleDao {
     @Query("SELECT * FROM intercept_rules WHERE isEnabled = 1 ORDER BY createdAt DESC, id DESC")
     suspend fun getEnabledRulesSnapshot(): List<InterceptRuleEntity>
 
+    @Query("SELECT * FROM intercept_rules ORDER BY id ASC")
+    suspend fun getAllRulesSnapshot(): List<InterceptRuleEntity>
+
     @Query("SELECT COUNT(*) FROM intercept_rules WHERE isEnabled = 1")
     fun getEnabledRuleCountFlow(): Flow<Int>
 

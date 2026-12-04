@@ -13,6 +13,7 @@ import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.InstantCardConstants
+import com.example.inboxzero.core.export.ExperimentDataExporter
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -169,6 +170,34 @@ class DebugSeedReceiver : BroadcastReceiver() {
                     }
                 }
             }
+
+            ACTION_EXPORT_DIAGNOSTIC_ZIP -> {
+                val pendingResult = goAsync()
+                DebugReplayCoordinator.scope.launch {
+                    try {
+                        val internalArchive = ExperimentDataExporter.exportDiagnosticZip(app)
+                        app.externalCacheDir?.let { extRoot ->
+                            val extExportsDir = File(extRoot, "exports").apply { mkdirs() }
+                            extExportsDir.listFiles()?.forEach { old ->
+                                if (old.isFile && old.name.endsWith(".zip")) runCatching { old.delete() }
+                            }
+                            internalArchive.zipFile.copyTo(
+                                File(extExportsDir, internalArchive.zipFile.name),
+                                overwrite = true
+                            )
+                        }
+                        val summary = "OK|file=${internalArchive.zipFile.name}|msgs=${internalArchive.totalMessages}|raws=${internalArchive.totalRawLogs}|rules=${internalArchive.totalInterceptRules}"
+                        pendingResult.resultData = summary
+                        Log.i(TAG, "📦 全量测试诊断包已生成: $summary")
+                    } catch (e: Exception) {
+                        val errMsg = "ERROR|${e.javaClass.simpleName}: ${e.message}"
+                        pendingResult.resultData = errMsg
+                        Log.e(TAG, "生成全量测试诊断包失败: ${e.message}", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
         }
     }
 
@@ -176,6 +205,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
         const val ACTION_RESET_DB = "com.example.inboxzero.debug.ACTION_RESET_DB"
         const val ACTION_INJECT_SEED = "com.example.inboxzero.debug.ACTION_INJECT_SEED"
         const val ACTION_DUMP_RAW_LOGS = "com.example.inboxzero.debug.ACTION_DUMP_RAW_LOGS"
+        const val ACTION_EXPORT_DIAGNOSTIC_ZIP = "com.example.inboxzero.debug.ACTION_EXPORT_DIAGNOSTIC_ZIP"
 
         const val EXTRA_FILE_NAME = "file_name"
         const val EXTRA_RESET_PREFS = "reset_prefs"
