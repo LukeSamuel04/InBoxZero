@@ -55,6 +55,7 @@ import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
+import com.example.inboxzero.core.export.ExperimentDataExporter
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.ui.components.settings.AiModelEndpointPanel
 import com.example.inboxzero.ui.components.settings.SettingActionItem
@@ -130,9 +131,10 @@ fun SettingsScreen(
     var isAppearanceExpanded by rememberSaveable { mutableStateOf(false) }
     var isDataExpanded by rememberSaveable { mutableStateOf(false) }
 
-    // 4. AI 当前展示模型简述同步
+    // 4. AI 当前展示模型简述同步与全量数据导出状态锁
     var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var isExportingData by remember { mutableStateOf(false) }
 
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -576,11 +578,67 @@ fun SettingsScreen(
 
                 SettingItemDivider()
 
-                SettingActionItem(
+                SettingItemBase(
                     title = strings.itemExportCsv,
                     subtitle = strings.itemExportCsvSub,
                     onClick = {
-                        Toast.makeText(context, strings.toastExportPending, Toast.LENGTH_SHORT).show()
+                        if (isExportingData) return@SettingItemBase
+                        isExportingData = true
+                        coroutineScope.launch {
+                            try {
+                                val archive = ExperimentDataExporter.exportDiagnosticZip(context)
+                                val okMsg = String.format(
+                                    java.util.Locale.getDefault(),
+                                    strings.toastExportReadyTemplate,
+                                    archive.totalMessages,
+                                    archive.totalRawLogs
+                                )
+                                Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
+                                val chooserIntent = ExperimentDataExporter.createShareChooserIntent(
+                                    context = context,
+                                    archive = archive,
+                                    chooserTitle = strings.exportShareChooserTitle
+                                )
+                                context.startActivity(chooserIntent)
+                            } catch (e: Exception) {
+                                val errMsg = String.format(
+                                    java.util.Locale.getDefault(),
+                                    strings.toastExportFailedTemplate,
+                                    e.message ?: "Unknown error"
+                                )
+                                Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                            } finally {
+                                isExportingData = false
+                            }
+                        }
+                    },
+                    trailingContent = {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    MorandiAmber.copy(alpha = if (isExportingData) 0.08f else 0.14f)
+                                )
+                                .border(
+                                    0.8.dp,
+                                    MorandiAmber.copy(alpha = if (isExportingData) 0.22f else 0.42f),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (isExportingData) {
+                                    strings.exportBtnBuildingShort
+                                } else {
+                                    strings.exportBtnActionShort
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface.copy(
+                                    alpha = if (isExportingData) 0.55f else 0.88f
+                                )
+                            )
+                        }
                     }
                 )
 

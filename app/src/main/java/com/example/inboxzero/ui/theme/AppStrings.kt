@@ -172,6 +172,11 @@ data class PrefsAndDataStrings(
     val itemExportCsv: String,
     val itemExportCsvSub: String,
     val toastExportPending: String,
+    val exportBtnActionShort: String,
+    val exportBtnBuildingShort: String,
+    val exportShareChooserTitle: String,
+    val toastExportReadyTemplate: String,
+    val toastExportFailedTemplate: String,
     val itemClearDb: String,
     val itemClearDbSub: String,
     val dialogClearTitle: String,
@@ -492,6 +497,11 @@ data class AppStrings(
     val itemExportCsv: String get() = prefsAndData.itemExportCsv
     val itemExportCsvSub: String get() = prefsAndData.itemExportCsvSub
     val toastExportPending: String get() = prefsAndData.toastExportPending
+    val exportBtnActionShort: String get() = prefsAndData.exportBtnActionShort
+    val exportBtnBuildingShort: String get() = prefsAndData.exportBtnBuildingShort
+    val exportShareChooserTitle: String get() = prefsAndData.exportShareChooserTitle
+    val toastExportReadyTemplate: String get() = prefsAndData.toastExportReadyTemplate
+    val toastExportFailedTemplate: String get() = prefsAndData.toastExportFailedTemplate
     val itemClearDb: String get() = prefsAndData.itemClearDb
     val itemClearDbSub: String get() = prefsAndData.itemClearDbSub
     val dialogClearTitle: String get() = prefsAndData.dialogClearTitle
@@ -803,9 +813,14 @@ val ZhStrings = AppStrings(
         summaryDataRightDebug = "全通道调试",
         itemDebugAllChannels = "显示全部连接通道（调试模式）",
         itemDebugAllChannelsSub = "解除虚拟机与真机环境裁剪，展示直连 / USB / 局域网 / 云端全部通道",
-        itemExportCsv = "导出实验行为日志",
-        itemExportCsvSub = "将脱敏后的紧急度评分与交互时延导出为 CSV 文件",
-        toastExportPending = "日志导出功能将在统计模块完成后接入",
+        itemExportCsv = "导出全量测试诊断包 (.zip)",
+        itemExportCsvSub = "打包全部消息、原始通知抓包、黑白名单规则与数据库快照（内测排错专用）",
+        toastExportPending = "正在生成全量测试诊断包…",
+        exportBtnActionShort = "一键导出 ▸",
+        exportBtnBuildingShort = "打包中…",
+        exportShareChooserTitle = "发送 InboxZero 测试诊断包",
+        toastExportReadyTemplate = "✅ 已打包 %1\$d 条消息与 %2\$d 条抓包，请选择发送方式",
+        toastExportFailedTemplate = "❌ 导出失败：%s",
         itemClearDb = "清空本地消息数据库",
         itemClearDbSub = "物理抹除所有已拦截的历史通知记录（不可逆）",
         dialogClearTitle = "确认清空本地数据库？",
@@ -1129,9 +1144,14 @@ val EnStrings = AppStrings(
         summaryDataRightDebug = "Debug All",
         itemDebugAllChannels = "Show All Endpoint Channels (Debug)",
         itemDebugAllChannelsSub = "Bypass device filtering to expose Emulator, USB, LAN & Cloud modes",
-        itemExportCsv = "Export Interaction Logs (CSV)",
-        itemExportCsvSub = "Export anonymized urgency scores and latency logs",
-        toastExportPending = "CSV export will be connected with the Insights module",
+        itemExportCsv = "Export Full Diagnostic Bundle (.zip)",
+        itemExportCsvSub = "Bundle all messages, raw notification extras, rules & SQLite snapshot",
+        toastExportPending = "Building diagnostic bundle…",
+        exportBtnActionShort = "Export ▸",
+        exportBtnBuildingShort = "Packing…",
+        exportShareChooserTitle = "Share InboxZero Diagnostic Bundle",
+        toastExportReadyTemplate = "✅ Packed %1\$d msgs & %2\$d raw logs",
+        toastExportFailedTemplate = "❌ Export failed: %s",
         itemClearDb = "Clear Local Message Database",
         itemClearDbSub = "Permanently wipe all intercepted notification records",
         dialogClearTitle = "Clear Local Database?",
@@ -1455,9 +1475,14 @@ val SvStrings = AppStrings(
         summaryDataRightDebug = "Felsökning",
         itemDebugAllChannels = "Visa alla anslutningskanaler (Felsökning)",
         itemDebugAllChannelsSub = "Kringgå enhetsfilter och visa Emulator, USB, LAN & Moln samtidigt",
-        itemExportCsv = "Exportera interaktionsloggar (CSV)",
-        itemExportCsvSub = "Exportera anonymiserade poäng och svarstider",
-        toastExportPending = "CSV-export aktiveras när statistikmodulen är klar",
+        itemExportCsv = "Exportera diagnostikpaket (.zip)",
+        itemExportCsvSub = "Paketera alla meddelanden, rådata, regler och databassnapshot",
+        toastExportPending = "Skapar diagnostikpaket…",
+        exportBtnActionShort = "Exportera ▸",
+        exportBtnBuildingShort = "Packar…",
+        exportShareChooserTitle = "Dela InboxZero diagnostikpaket",
+        toastExportReadyTemplate = "✅ Packade %1\$d meddelanden & %2\$d råloggar",
+        toastExportFailedTemplate = "❌ Export misslyckades: %s",
         itemClearDb = "Rensa lokal meddelandedatabas",
         itemClearDbSub = "Radera alla sparade aviseringar permanent (kan ej ångras)",
         dialogClearTitle = "Rensa lokal databas?",
