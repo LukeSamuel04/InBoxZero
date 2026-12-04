@@ -12,6 +12,7 @@ import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleEvaluation
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -223,9 +224,12 @@ class UrgencyScoringPipeline(
                 }
 
                 val isEmailPkg = EmailParser.isEmailPackage(latestEntity.packageName)
+                val isDingTalkPkg = DingTalkParser.isDingTalkPackage(latestEntity.packageName)
                 val resolvedCategory = when {
                     isGoldenAuth -> AppCategory.SERVICE
                     llmOutput.isPromoOrSpam -> AppCategory.FEED
+                    isDingTalkPkg && llmOutput.suggestedCategory == AppCategory.FEED && llmOutput.aiScore <= 25 -> AppCategory.FEED
+                    isDingTalkPkg -> AppCategory.WORK
                     llmOutput.suggestedCategory == AppCategory.CHAT && isEmailPkg -> AppCategory.WORK
                     llmOutput.suggestedCategory != null -> llmOutput.suggestedCategory
                     else -> AppCategory.fromCode(latestEntity.appCategory)

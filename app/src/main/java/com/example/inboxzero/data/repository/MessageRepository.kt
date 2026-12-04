@@ -3,6 +3,7 @@ package com.example.inboxzero.data.repository
 import android.content.Context
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
@@ -100,8 +101,54 @@ class MessageRepository(
             }
         }
 
-        val resolvedSessionId = resolveSessionIdOnInsert(inboxMessage)
-        val deduplicatedMessage = deduplicateEmailTurnsOnInsert(inboxMessage, resolvedSessionId)
+        // 1. 议题 1 第4层：钉钉候选群聊与历史确凿单聊拓扑交叉核验（防曾发过普通单聊的同事后续发带冒号文本被误拆为群）
+        val topologyResolvedMessage = reconcileDingTalkTopologyWithHistory(inboxMessage)
+
+        // 2. 议题 2.3：钉钉系统通知冷启动打开 App 换标题重刷吸收（如离线 title="钉钉" -> 本地 dt_msg1 title="企业审批统计已生成"）
+        val dingTalkResyncReceipt = absorbDingTalkColdStartSystemResyncIfApplicable(topologyResolvedMessage)
+        if (dingTalkResyncReceipt != null) {
+            return dingTalkResyncReceipt
+        }
+
+        val resolvedSessionId = resolveSessionIdOnInsert(topologyResolvedMessage)
+        val deduplicatedMessage = deduplicateEmailTurnsOnInsert(topologyResolvedMessage, resolvedSessionId)
+
+        // 3. 议题 2.4 (选项 A)：钉钉同一未归档工作通知卡片内，相同 [审批] 跨小时流转原地更新时间并递增次数
+        val mergedApprovalReceipt = mergeDingTalkRepeatedApprovalInPlaceIfApplicable(
+            model = deduplicatedMessage,
+            resolvedSessionId = resolvedSessionId
+        )
+        if (mergedApprovalReceipt != null) {
+            return mergedApprovalReceipt
+        }
+
+        // 4. 议题 2.2：钉钉单聊同秒“XXX给你发来一条消息”废话占位符与紧随卡片双向吸收
+        val droppedPlaceholderReceipt = reconcileDingTalkPrivatePlaceholder(
+            model = deduplicatedMessage,
+            resolvedSessionId = resolvedSessionId
+        )
+        if (droppedPlaceholderReceipt != null) {
+            return droppedPlaceholderReceipt
+        }
+
+        // 5. 议题 2.1：15 秒跨通道同会话同内容重复广播幂等防重（拦截推送网关 4~10 秒级重投递）
+        if (!isSimulatedSystemKey(deduplicatedMessage.systemKey)) {
+            val recentDupId = messageDao.findRecentIdenticalMessageId(
+                sessionId = resolvedSessionId,
+                senderName = deduplicatedMessage.senderName.trim(),
+                content = deduplicatedMessage.content,
+                postTime = deduplicatedMessage.postTime,
+                windowMillis = GATEWAY_DUPLICATE_WINDOW_MILLIS
+            )
+            if (recentDupId != null) {
+                return InsertedMessageReceipt(
+                    rowId = -1L,
+                    sessionId = resolvedSessionId,
+                    isDuplicate = true
+                )
+            }
+        }
+
         val entity = mapToEntity(deduplicatedMessage, resolvedSessionIdOverride = resolvedSessionId)
         val rowId = messageDao.insertMessage(entity)
 
@@ -615,6 +662,13 @@ class MessageRepository(
         private const val RAW_LOG_MAX_COUNT = 1000
         private const val RAW_LOG_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000L
         private const val LOCAL_RESYNC_DEDUP_WINDOW_MILLIS = 14L * 24 * 60 * 60 * 1000L
+        private const val DINGTALK_COLD_START_RESYNC_WINDOW_MILLIS = 24L * 60 * 60 * 1000L
+        private const val DINGTALK_PLACEHOLDER_WINDOW_MILLIS = 3_000L
+        private const val GATEWAY_DUPLICATE_WINDOW_MILLIS = 15_000L
+
+        private fun isSimulatedSystemKey(systemKey: String): Boolean {
+            return systemKey.startsWith("sim_") || systemKey.startsWith("key_")
+        }
 
         fun computeSessionId(
             model: InboxMessage,
@@ -771,6 +825,167 @@ class MessageRepository(
         } else {
             model.copy(content = deduplicatedContent)
         }
+    }
+
+    private suspend fun reconcileDingTalkTopologyWithHistory(model: InboxMessage): InboxMessage {
+        if (!DingTalkParser.isDingTalkPackage(model.packageName)) return model
+        val marker = model.senderId.orEmpty()
+        if (!marker.startsWith(DingTalkParser.DINGTALK_CANDIDATE_GROUP_MARKER)) return model
+
+        val candidateContactName = model.title.trim()
+        if (candidateContactName.isEmpty()) return model
+        val directSessionId = "${model.packageName}|direct|$candidateContactName"
+        val isKnownPrivateContact = messageDao.hasConfirmedPrivateSession(directSessionId)
+        if (!isKnownPrivateContact) return model
+
+        val originalBodyWithColon = "${model.senderName}: ${model.content}"
+        return model.copy(
+            messageType = 1,
+            groupName = null,
+            senderName = candidateContactName,
+            content = originalBodyWithColon,
+            senderId = DingTalkParser.DINGTALK_CONFIRMED_PRIVATE_MARKER
+        )
+    }
+
+    private suspend fun absorbDingTalkColdStartSystemResyncIfApplicable(
+        model: InboxMessage
+    ): InsertedMessageReceipt? {
+        if (!DingTalkParser.isDingTalkPackage(model.packageName)) return null
+        if (model.messageType != 3 || !model.isLocalResync) return null
+
+        val sinceMillis = (model.postTime - DINGTALK_COLD_START_RESYNC_WINDOW_MILLIS).coerceAtLeast(0L)
+        val existing = messageDao.findRecentMatchingSystemNotice(
+            packageName = model.packageName,
+            content = model.content,
+            sinceMillis = sinceMillis
+        ) ?: return null
+
+        if (existing.senderInfo.senderId == DingTalkParser.DINGTALK_GENERIC_SYSTEM_MARKER &&
+            model.senderId != DingTalkParser.DINGTALK_GENERIC_SYSTEM_MARKER
+        ) {
+            val upgradedSessionId = computeSessionId(model)
+            val upgradedDedupKey = computeDedupKey(upgradedSessionId, model)
+            runCatching {
+                messageDao.updateMessage(
+                    existing.copy(
+                        sessionId = upgradedSessionId,
+                        dedupKey = upgradedDedupKey,
+                        title = model.title,
+                        senderInfo = existing.senderInfo.copy(
+                            senderName = model.senderName,
+                            senderId = model.senderId
+                        )
+                    )
+                )
+            }
+            return InsertedMessageReceipt(
+                rowId = -1L,
+                sessionId = upgradedSessionId,
+                isDuplicate = true
+            )
+        }
+
+        return InsertedMessageReceipt(
+            rowId = -1L,
+            sessionId = existing.sessionId,
+            isDuplicate = true
+        )
+    }
+
+    private suspend fun mergeDingTalkRepeatedApprovalInPlaceIfApplicable(
+        model: InboxMessage,
+        resolvedSessionId: String
+    ): InsertedMessageReceipt? {
+        val marker = model.senderId.orEmpty()
+        if (!marker.startsWith(DingTalkParser.DINGTALK_OA_APPROVAL_MARKER)) return null
+
+        val activeInSession = messageDao.getRecentSessionMessages(resolvedSessionId, limit = 30)
+        if (activeInSession.isEmpty()) return null
+
+        val incomingBase = DingTalkParser.normalizeBaseApprovalContent(model.content)
+        val existingMatch = activeInSession.firstOrNull {
+            DingTalkParser.normalizeBaseApprovalContent(it.content) == incomingBase
+        } ?: return null
+
+        if (kotlin.math.abs(model.postTime - existingMatch.postTime) <= GATEWAY_DUPLICATE_WINDOW_MILLIS) {
+            return InsertedMessageReceipt(
+                rowId = -1L,
+                sessionId = resolvedSessionId,
+                isDuplicate = true
+            )
+        }
+
+        val nextCount = DingTalkParser.extractApprovalFlowCount(existingMatch.content) + 1
+        val updatedContent = DingTalkParser.formatApprovalFlowUpdatedContent(incomingBase, nextCount)
+        val nextPostTime = maxOf(existingMatch.postTime, model.postTime)
+        val updatedDedupKey = computeDedupKey(
+            resolvedSessionId,
+            model.copy(postTime = nextPostTime, content = updatedContent)
+        )
+
+        runCatching {
+            messageDao.updateMessage(
+                existingMatch.copy(
+                    postTime = nextPostTime,
+                    content = updatedContent,
+                    dedupKey = updatedDedupKey,
+                    interactionState = existingMatch.interactionState.copy(
+                        isRead = false,
+                        readAt = null
+                    )
+                )
+            )
+        }
+
+        return InsertedMessageReceipt(
+            rowId = -1L,
+            sessionId = resolvedSessionId,
+            isDuplicate = true
+        )
+    }
+
+    private suspend fun reconcileDingTalkPrivatePlaceholder(
+        model: InboxMessage,
+        resolvedSessionId: String
+    ): InsertedMessageReceipt? {
+        if (!DingTalkParser.isDingTalkPackage(model.packageName) || model.messageType != 1) {
+            return null
+        }
+
+        val nearby = messageDao.findActiveSessionMessagesInWindow(
+            sessionId = resolvedSessionId,
+            minPostTime = model.postTime - DINGTALK_PLACEHOLDER_WINDOW_MILLIS,
+            maxPostTime = model.postTime + DINGTALK_PLACEHOLDER_WINDOW_MILLIS
+        )
+        if (nearby.isEmpty()) return null
+
+        val isIncomingPlaceholder = (model.senderId == DingTalkParser.DINGTALK_PRIVATE_PLACEHOLDER_MARKER)
+        if (isIncomingPlaceholder) {
+            val hasSubstantiveSibling = nearby.any {
+                it.senderInfo.senderId != DingTalkParser.DINGTALK_PRIVATE_PLACEHOLDER_MARKER
+            }
+            if (hasSubstantiveSibling) {
+                return InsertedMessageReceipt(
+                    rowId = -1L,
+                    sessionId = resolvedSessionId,
+                    isDuplicate = true
+                )
+            }
+            return null
+        }
+
+        val placeholderIds = nearby
+            .filter {
+                it.senderInfo.senderId == DingTalkParser.DINGTALK_PRIVATE_PLACEHOLDER_MARKER ||
+                    it.content == "${model.senderName}给你发来一条消息"
+            }
+            .map { it.id }
+
+        if (placeholderIds.isNotEmpty()) {
+            messageDao.deleteMessagesByIds(placeholderIds)
+        }
+        return null
     }
 
     private fun mapToEntity(
