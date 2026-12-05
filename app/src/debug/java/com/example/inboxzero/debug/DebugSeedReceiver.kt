@@ -11,9 +11,13 @@ import android.widget.Toast
 import androidx.room.withTransaction
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
+import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.export.ExperimentDataExporter
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -108,6 +112,8 @@ class DebugSeedReceiver : BroadcastReceiver() {
                     ?: DEFAULT_PAYLOAD_FILE
 
                 val switchModel = intent.getStringExtra(EXTRA_SET_MODEL)?.trim()
+                val switchChannel = intent.getStringExtra(EXTRA_SET_CHANNEL)?.trim()
+                val thresholdIdx = intent.getIntExtra(EXTRA_SET_THRESHOLD_INDEX, -1)
                 val forceClear = intent.getBooleanExtra(EXTRA_CLEAR_BEFORE, false)
                 val applyRules = intent.getBooleanExtra(EXTRA_APPLY_RULES, false)
                 val pendingResult = goAsync()
@@ -125,6 +131,13 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         val rawJson = payloadFile.readText(StandardCharsets.UTF_8)
                         payloadFile.delete()
 
+                        if (thresholdIdx in 0..2) {
+                            app.userPreferenceSettings.setThresholdIndex(thresholdIdx)
+                        }
+                        if (!switchChannel.isNullOrEmpty()) {
+                            runCatching { AiEndpointChannel.valueOf(switchChannel.uppercase(Locale.ROOT)) }
+                                .onSuccess { ch -> app.userPreferenceSettings.setSelectedEndpointChannel(ch) }
+                        }
                         if (!switchModel.isNullOrEmpty()) {
                             switchLocalModelSafely(app, switchModel)
                         }
@@ -213,6 +226,8 @@ class DebugSeedReceiver : BroadcastReceiver() {
         const val EXTRA_CLEAR_BEFORE = "clear_before"
         const val EXTRA_APPLY_RULES = "apply_rules"
         const val EXTRA_SET_MODEL = "set_model"
+        const val EXTRA_SET_CHANNEL = "set_channel"
+        const val EXTRA_SET_THRESHOLD_INDEX = "set_threshold_index"
         const val EXTRA_LIMIT = "limit"
         const val EXTRA_PKG_FILTER = "pkg_filter"
         const val EXTRA_EXCLUDE_SEED = "exclude_seed"
@@ -262,8 +277,13 @@ private object DebugReplayCoordinator {
                 val scenarioName = root.optString("name", "未命名测试用例")
                 val clearBefore = forceClearOverride || root.optBoolean("clearBefore", false)
                 val triggerAiForPresets = root.optBoolean("triggerAiForPresets", false)
+                val coalesceAiPerSession = root.optBoolean("coalesceAiPerSession", false)
                 val recommendedRulesArray = root.optJSONArray("recommendedRules")
                 val messagesArray = root.optJSONArray("messages") ?: return@launch
+
+                val dingTalkParser = DingTalkParser()
+                val weChatParser = WeChatParser()
+                val emailParser = EmailParser()
 
                 if (clearBefore) {
                     app.aiAnalysisCoordinator.cancelAllPendingTimers()
@@ -311,6 +331,99 @@ private object DebugReplayCoordinator {
                     val delayMs = item.optLong("delayMs", 0L).coerceAtLeast(0L)
                     if (delayMs > 0L) {
                         delay(delayMs)
+                    }
+
+                    val rawSbnObj = item.optJSONObject("rawSbn")
+                    if (rawSbnObj != null) {
+                        val rawPkg = rawSbnObj.optString("packageName", "com.alibaba.android.rimet").trim()
+                        val rawSysKey = rawSbnObj.optString("systemKey", "0|$rawPkg|$index|null|10000")
+                        val rawPostTime = rawSbnObj.optLong("postTime", System.currentTimeMillis())
+                        val rawChannelId = rawSbnObj.optString("channelId", "")
+                        val rawCategory = if (rawSbnObj.isNull("category")) null else rawSbnObj.optString("category", "").ifEmpty { null }
+                        val rawTag = if (rawSbnObj.isNull("sbnTag")) null else rawSbnObj.optString("sbnTag", "").ifEmpty { null }
+                        val rawFlags = rawSbnObj.optInt("flags", 0x10)
+                        val rawHasIntent = rawSbnObj.optBoolean("hasContentIntent", true)
+                        val sbnTitle = rawSbnObj.optString("rawTitle", "")
+                        val sbnPrimaryText = rawSbnObj.optString("primaryText", "")
+                        val sbnBigText = rawSbnObj.optString("bigText", "")
+                        val sbnSubText = if (rawSbnObj.isNull("subText")) null else rawSbnObj.optString("subText", "").ifEmpty { null }
+                        val sbnSummaryText = if (rawSbnObj.isNull("summaryText")) null else rawSbnObj.optString("summaryText", "").ifEmpty { null }
+                        val sbnTicker = if (rawSbnObj.isNull("tickerText")) null else rawSbnObj.optString("tickerText", "").ifEmpty { null }
+                        val sbnConvTitle = if (rawSbnObj.isNull("conversationTitle")) null else rawSbnObj.optString("conversationTitle", "").ifEmpty { null }
+                        val sbnIsGroup = rawSbnObj.optBoolean("isSystemGroup", false)
+                        val sbnRawLog = rawSbnObj.optString("rawDataLog", "")
+
+                        val parsedMsg = when {
+                            DingTalkParser.isDingTalkPackage(rawPkg) -> {
+                                val effectiveBody = if (sbnBigText.trim().length > sbnPrimaryText.trim().length) sbnBigText else sbnPrimaryText
+                                dingTalkParser.parseFields(
+                                    systemKey = rawSysKey,
+                                    packageName = rawPkg,
+                                    postTime = rawPostTime,
+                                    channelId = rawChannelId,
+                                    rawTitle = sbnTitle,
+                                    rawBody = effectiveBody,
+                                    tickerText = sbnTicker,
+                                    conversationTitle = sbnConvTitle,
+                                    isSystemGroup = sbnIsGroup
+                                )
+                            }
+                            rawPkg == "com.tencent.mm" || rawPkg == "com.tencent.wechat" -> {
+                                weChatParser.parseFields(
+                                    systemKey = rawSysKey,
+                                    packageName = rawPkg,
+                                    postTime = rawPostTime,
+                                    channelId = rawChannelId,
+                                    category = rawCategory,
+                                    rawTitle = sbnTitle,
+                                    rawBody = sbnPrimaryText.ifEmpty { sbnBigText },
+                                    tickerText = sbnTicker,
+                                    conversationTitle = sbnConvTitle,
+                                    isSystemGroup = sbnIsGroup
+                                )
+                            }
+                            EmailParser.isEmailPackage(rawPkg) -> {
+                                emailParser.parseFields(
+                                    systemKey = rawSysKey,
+                                    packageName = rawPkg,
+                                    postTime = rawPostTime,
+                                    sbnTag = rawTag,
+                                    channelId = rawChannelId,
+                                    flags = rawFlags,
+                                    hasContentIntent = rawHasIntent,
+                                    rawTitle = sbnTitle,
+                                    primaryText = sbnPrimaryText,
+                                    bigText = sbnBigText,
+                                    subText = sbnSubText,
+                                    summaryText = sbnSummaryText,
+                                    tickerText = sbnTicker,
+                                    hasLocalResyncExtra = false
+                                )
+                            }
+                            else -> {
+                                val body = sbnPrimaryText.ifEmpty { sbnBigText }
+                                InboxMessage(
+                                    systemKey = rawSysKey,
+                                    packageName = rawPkg,
+                                    appCategory = AppCategory.fromPackageName(rawPkg).code,
+                                    postTime = rawPostTime,
+                                    title = sbnTitle,
+                                    content = body,
+                                    messageType = if (sbnIsGroup) 2 else 3,
+                                    groupName = sbnConvTitle,
+                                    senderName = sbnTitle.ifEmpty { "系统通知" }
+                                )
+                            }
+                        }
+
+                        if (parsedMsg.content.isNotBlank()) {
+                            app.repository.insertMessage(
+                                inboxMessage = parsedMsg,
+                                rawDataLog = sbnRawLog,
+                                suppressImmediateAiTrigger = coalesceAiPerSession
+                            )
+                        }
+                        continue
                     }
 
                     val now = System.currentTimeMillis()
@@ -403,7 +516,10 @@ private object DebugReplayCoordinator {
                     }
                 }
 
-                Log.i(TAG, "✅ 测试剧本 [$scenarioName] 全部投递完毕 ($totalCount 条)")
+                if (coalesceAiPerSession) {
+                    app.aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                }
+                Log.i(TAG, "✅ 测试剧本 [$scenarioName] 全部投递完毕 ($totalCount 条, coalesceAi=$coalesceAiPerSession)")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 Log.i(TAG, "⏹️ 测试剧本回放已被重置指令中断")
             } catch (e: Exception) {

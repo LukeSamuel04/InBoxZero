@@ -19,7 +19,7 @@ import com.example.inboxzero.data.local.rules.RuleDao
         NotificationRawLogEntity::class,
         InterceptRuleEntity::class
     ],
-    version = 7, // v7：新增 intercept_rules 黑白名单优先与静默规则表（含 v6->v7 无损迁移）
+    version = 8, // v8：messages 表新增 spamConfidence 营销杂音置信度列（含 v6->v7->v8 全链路无损迁移）
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -60,6 +60,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `spamConfidence` REAL")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             val appContext = context.applicationContext
             return INSTANCE ?: synchronized(this) {
@@ -68,7 +74,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "inboxzero_db"
                 )
-                    .addMigrations(MIGRATION_6_7)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
 

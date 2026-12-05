@@ -12,6 +12,7 @@ import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleEvaluation
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -198,13 +199,16 @@ class UrgencyScoringPipeline(
                     RuleEngineEvaluator.matchSessionRules(chronologicalContext, latestRules)
                 }
 
+                val currentSpamCutoff = userPreferenceSettings.getCurrentSpamFoldThreshold()
                 val finalDecision = RuleEngineEvaluator.arbitrateOnlineScore(
                     aiScore = llmOutput.aiScore,
                     isGoldenAuth = isGoldenAuth,
                     isPromoOrSpam = llmOutput.isPromoOrSpam,
                     matchesFocusTopic = llmOutput.matchesFocusTopic,
                     ruleMatch = freshRuleMatch,
-                    localEval = localEval
+                    localEval = localEval,
+                    spamConfidence = llmOutput.spamConfidence,
+                    spamFoldThreshold = currentSpamCutoff
                 )
                 val finalScore = finalDecision.finalScore
 
@@ -223,9 +227,13 @@ class UrgencyScoringPipeline(
                 }
 
                 val isEmailPkg = EmailParser.isEmailPackage(latestEntity.packageName)
+                val isDingTalkPkg = DingTalkParser.isDingTalkPackage(latestEntity.packageName)
                 val resolvedCategory = when {
                     isGoldenAuth -> AppCategory.SERVICE
-                    llmOutput.isPromoOrSpam -> AppCategory.FEED
+                    llmOutput.spamConfidence >= currentSpamCutoff -> AppCategory.FEED
+                    isDingTalkPkg && llmOutput.suggestedCategory == AppCategory.FEED &&
+                        llmOutput.spamConfidence >= RuleEngineEvaluator.SOFT_MUTE_SPAM_THRESHOLD -> AppCategory.FEED
+                    isDingTalkPkg -> AppCategory.WORK
                     llmOutput.suggestedCategory == AppCategory.CHAT && isEmailPkg -> AppCategory.WORK
                     llmOutput.suggestedCategory != null -> llmOutput.suggestedCategory
                     else -> AppCategory.fromCode(latestEntity.appCategory)
@@ -234,7 +242,7 @@ class UrgencyScoringPipeline(
                 runCatching {
                     Log.i(
                         TAG,
-                        "✅ 会话分级完成 [$sessionId]: category=$resolvedCategory, policy=${finalDecision.appliedPolicyTag}, final=$finalScore (ai=${llmOutput.aiScore}, rule=${localEval.ruleScore}, poisson=${localEval.poissonScore})"
+                        "✅ 会话分级完成 [$sessionId]: category=$resolvedCategory, policy=${finalDecision.appliedPolicyTag}, final=$finalScore (ai=${llmOutput.aiScore}, spam=${String.format(Locale.US, "%.2f", llmOutput.spamConfidence)}, rule=${localEval.ruleScore}, poisson=${localEval.poissonScore})"
                     )
                 }
 
@@ -244,9 +252,10 @@ class UrgencyScoringPipeline(
                     summary = llmOutput.summary.ifBlank { null },
                     score = finalScore,
                     aiScore = llmOutput.aiScore,
+                    spamConfidence = llmOutput.spamConfidence,
                     ruleScore = localEval.ruleScore,
                     poissonScore = localEval.poissonScore,
-                    smartReplies = if (isGoldenAuth || finalScore < 20) emptyList() else llmOutput.smartReplies,
+                    smartReplies = if (isGoldenAuth || finalScore < RuleEngineEvaluator.NOISE_VAULT_SCORE_CEILING) emptyList() else llmOutput.smartReplies,
                     isTimeSensitive = isGoldenAuth,
                     expireAt = expireAt,
                     extractedCode = extractedCode,

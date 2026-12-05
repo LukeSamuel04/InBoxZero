@@ -35,6 +35,7 @@ data class AiMetadata(
     val aiProcessStatus: Int = 0,
     val urgencyScore: Int? = null,         // 最终综合生效总分 (0..100)，UI 渲染与排序唯一读取口径
     val aiScore: Int? = null,              // 纯 LLM 原始语义评分快照 (0..100，永不被用户改判覆盖)
+    val spamConfidence: Float? = null,     // 纯 LLM 原始商业广告/营销号置信度快照 (0.00..1.00，永不被用户改判覆盖)
     val aiInitialIsAuth: Boolean = false,  // 纯 LLM 原始短效验证判定快照 (永不被用户改判覆盖)
     val ruleScore: Int? = null,            // 本地规则直通或加减分
     val poissonScore: Int? = null,         // 预留：泊松过程突发到达率评分
@@ -56,7 +57,7 @@ data class InteractionState(
     val repliedAt: Long? = null,
     val archivedAt: Long? = null,
     val isBaselineSnapshot: Boolean = false,
-    val thresholdSnapshot: Int = 40,
+    val thresholdSnapshot: Int = 20,
     /** 用户在 InboxZero 看板内对该会话真实产生的有效阅读与交互累计毫秒数（含防发呆截断） */
     val viewDurationMs: Long = 0L
 )

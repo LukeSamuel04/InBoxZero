@@ -426,7 +426,7 @@ fun InboxScreen(
                 val canOpenRuleConfig = uiState.isAiEnabled && onOpenRuleManage != null
                 val leftPillText = if (uiState.isAiEnabled) {
                     val thresholdShort = if (uiState.isAutoFoldEnabled) {
-                        "${uiState.thresholdScore}${strings.badgeUnitScore}"
+                        String.format(java.util.Locale.US, "≥%.2f", uiState.spamFoldThreshold)
                     } else {
                         strings.summaryFilteringOff
                     }

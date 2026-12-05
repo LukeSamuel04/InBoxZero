@@ -49,7 +49,8 @@ data class InboxUiState(
     val isLoading: Boolean = true,
     val isAiEnabled: Boolean = true,
     val isAutoFoldEnabled: Boolean = true,
-    val thresholdScore: Int = 40,
+    val thresholdScore: Int = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
+    val spamFoldThreshold: Float = UserPreferenceSettings.spamFoldThresholdForIndex(1),
     val isHapticEnabled: Boolean = true,
     val selectedCategoryTab: Int = 0,
     val expandedCardKey: String? = null,
@@ -66,6 +67,7 @@ private data class FilterPrefsSnapshot(
     val isAiEnabled: Boolean,
     val isAutoFoldEnabled: Boolean,
     val thresholdScore: Int,
+    val spamFoldThreshold: Float,
     val isHapticEnabled: Boolean
 )
 
@@ -118,15 +120,11 @@ class InboxViewModel(
         userPreferenceSettings.thresholdIndex,
         userPreferenceSettings.isHapticEnabled
     ) { isAiEnabled, isAutoFold, thresholdIndex, isHaptic ->
-        val thresholdScore = when (thresholdIndex) {
-            0 -> 20
-            2 -> 60
-            else -> 40
-        }
         FilterPrefsSnapshot(
             isAiEnabled = isAiEnabled,
             isAutoFoldEnabled = isAutoFold,
-            thresholdScore = thresholdScore,
+            thresholdScore = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
+            spamFoldThreshold = UserPreferenceSettings.spamFoldThresholdForIndex(thresholdIndex),
             isHapticEnabled = isHaptic
         )
     }
@@ -160,6 +158,7 @@ class InboxViewModel(
                 isAiEnabled = false,
                 isAutoFoldEnabled = prefs.isAutoFoldEnabled,
                 thresholdScore = prefs.thresholdScore,
+                spamFoldThreshold = prefs.spamFoldThreshold,
                 isHapticEnabled = prefs.isHapticEnabled,
                 selectedCategoryTab = selectedTab,
                 expandedCardKey = lock?.cardKey,
@@ -257,6 +256,7 @@ class InboxViewModel(
                 isAiEnabled = true,
                 isAutoFoldEnabled = prefs.isAutoFoldEnabled,
                 thresholdScore = prefs.thresholdScore,
+                spamFoldThreshold = prefs.spamFoldThreshold,
                 isHapticEnabled = prefs.isHapticEnabled,
                 selectedCategoryTab = selectedTab,
                 expandedCardKey = effectiveExpandedKey,

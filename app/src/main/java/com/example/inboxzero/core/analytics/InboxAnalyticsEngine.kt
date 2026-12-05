@@ -77,7 +77,7 @@ object InboxAnalyticsEngine {
      */
     fun computeSnapshot(
         messages: List<MessageEntity>,
-        currentThreshold: Int = 40,
+        currentThreshold: Int = 20,
         isAutoFoldEnabled: Boolean = true,
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
@@ -309,9 +309,8 @@ object InboxAnalyticsEngine {
         if (isAuthSecurityMessage(msg)) return false
         if (msg.interactionState.isUserPromoted) return false
 
-        val effectiveThreshold = msg.interactionState.thresholdSnapshot.takeIf { it > 0 } ?: fallbackThreshold
         val score = msg.aiMetadata.urgencyScore ?: 50
-        return score < effectiveThreshold
+        return score < fallbackThreshold
     }
 
     private const val TRADITIONAL_NOISE_INTERRUPT_SEC = 25.0

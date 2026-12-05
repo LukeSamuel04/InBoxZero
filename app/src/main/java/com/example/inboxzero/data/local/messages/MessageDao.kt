@@ -82,6 +82,74 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun getMessagesByIds(ids: List<Long>): List<MessageEntity>
 
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun deleteMessagesByIds(ids: List<Long>)
+
+    /**
+     * 检查某个会话键下是否已存在确凿的真人单聊 (`messageType = 1`) 历史记录（供钉钉状态机防单聊带冒号误切群聊）
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE sessionId = :directSessionId AND messageType = 1 LIMIT 1)")
+    suspend fun hasConfirmedPrivateSession(directSessionId: String): Boolean
+
+    /**
+     * 15 秒级跨通道重复广播幂等查重（过滤荣耀/小米/vivo 系统推送网关数秒内的重复投递）
+     */
+    @Query(
+        """
+        SELECT id FROM messages
+        WHERE sessionId = :sessionId
+          AND senderName = :senderName
+          AND content = :content
+          AND ABS(postTime - :postTime) <= :windowMillis
+        LIMIT 1
+        """
+    )
+    suspend fun findRecentIdenticalMessageId(
+        sessionId: String,
+        senderName: String,
+        content: String,
+        postTime: Long,
+        windowMillis: Long = 15_000L
+    ): Long?
+
+    /**
+     * 查询指定会话在极短时间窗 (`[minPostTime, maxPostTime]`) 内的未归档消息（供吸收钉钉同秒“给你发来一条消息”废话占位符）
+     */
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE sessionId = :sessionId
+          AND isArchived = 0
+          AND postTime BETWEEN :minPostTime AND :maxPostTime
+        ORDER BY postTime DESC
+        """
+    )
+    suspend fun findActiveSessionMessagesInWindow(
+        sessionId: String,
+        minPostTime: Long,
+        maxPostTime: Long
+    ): List<MessageEntity>
+
+    /**
+     * 钉钉系统通知冷启动换壳查重（覆盖未归档与已归档）：匹配同包名近 24h 内正文完全一致的系统通知
+     */
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE packageName = :packageName
+          AND messageType = 3
+          AND postTime >= :sinceMillis
+          AND content = :content
+        ORDER BY postTime DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findRecentMatchingSystemNotice(
+        packageName: String,
+        content: String,
+        sinceMillis: Long
+    ): MessageEntity?
+
     /**
      * 精确匹配未归档邮件回复链：当收到携带 `Re:/回复：/答复：` 的回复邮件时，查找同客户端+同收件箱+同发件人+同纯主题的最近活跃会话
      */
@@ -563,6 +631,7 @@ interface MessageDao {
             appCategory = COALESCE(:resolvedCategoryCode, appCategory),
             aiSummary = :summary,
             aiScore = :aiScore,
+            spamConfidence = COALESCE(:spamConfidence, spamConfidence),
             aiInitialIsAuth = CASE WHEN :isTimeSensitive = 1 THEN 1 ELSE aiInitialIsAuth END,
             ruleScore = COALESCE(:ruleScore, ruleScore),
             poissonScore = COALESCE(:poissonScore, poissonScore),
@@ -582,6 +651,7 @@ interface MessageDao {
         summary: String?,
         finalScore: Int,
         aiScore: Int? = finalScore,
+        spamConfidence: Float? = null,
         ruleScore: Int? = null,
         poissonScore: Int? = null,
         smartRepliesRaw: String? = null,

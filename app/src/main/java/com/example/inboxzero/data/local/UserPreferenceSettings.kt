@@ -373,23 +373,26 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_FOLD, enabled).apply()
     }
 
-    // --- 8. 免打扰过滤阈值档位索引 (0: 20分, 1: 40分, 2: 60分) ---
+    // --- 8. 自动折叠垃圾营销置信度严格度档位索引 (0: 极严 ≥0.98, 1: 标准 ≥0.94, 2: 宽松 ≥0.90) ---
     private val _thresholdIndex = MutableStateFlow(prefs.getInt(KEY_THRESHOLD_INDEX, 1))
     val thresholdIndex: StateFlow<Int> = _thresholdIndex.asStateFlow()
 
     fun setThresholdIndex(index: Int) {
-        _thresholdIndex.value = index
-        prefs.edit().putInt(KEY_THRESHOLD_INDEX, index).apply()
+        _thresholdIndex.value = index.coerceIn(0, 2)
+        prefs.edit().putInt(KEY_THRESHOLD_INDEX, _thresholdIndex.value).apply()
     }
 
-    fun getCurrentThresholdScore(): Int {
-        return when (_thresholdIndex.value) {
-            0 -> 20
-            1 -> 40
-            2 -> 60
-            else -> 40
-        }
+    /**
+     * 当前自动折叠所要求的 AI 商业广告/营销号置信度门槛 (`0.98 / 0.94 / 0.90`)
+     */
+    fun getCurrentSpamFoldThreshold(): Float {
+        return spamFoldThresholdForIndex(_thresholdIndex.value)
     }
+
+    /**
+     * 杂音折叠舱 (`NOISE_VAULT`) 的统一综合分数上界（所有非折叠常规会话保底 `>= 22`，仅确认折叠项落入 `< 20`）
+     */
+    fun getCurrentThresholdScore(): Int = NOISE_VAULT_SCORE_CEILING
 
     // --- 9. 全局触觉反馈开关 ---
     private val _isHapticEnabled = MutableStateFlow(prefs.getBoolean(KEY_HAPTIC, true))
@@ -401,6 +404,15 @@ class UserPreferenceSettings(context: Context) {
     }
 
     companion object {
+        const val NOISE_VAULT_SCORE_CEILING: Int = 20
+
+        fun spamFoldThresholdForIndex(index: Int): Float = when (index) {
+            0 -> 0.98f
+            1 -> 0.94f
+            2 -> 0.90f
+            else -> 0.94f
+        }
+
         private const val KEY_LANGUAGE = "pref_language"
         private const val KEY_DARK_MODE = "pref_dark_mode"
         private const val KEY_FONT_SCALE_INDEX = "pref_font_scale_index"
