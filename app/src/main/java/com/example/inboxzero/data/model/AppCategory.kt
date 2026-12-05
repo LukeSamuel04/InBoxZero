@@ -207,9 +207,14 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
                 pkg.contains("bili") || pkg.contains("steam") ||
                 pkg.contains("zhihu") || pkg.contains("reddit") ||
                 pkg.contains("cloudmusic") || pkg.contains("qqmusic") ||
+                pkg.contains("hnmusic") || pkg.contains("kugou") ||
+                pkg.contains("kuwo") || pkg.contains("ximalaya") ||
                 pkg.contains("qiyi") || pkg.contains("gifmaker") ||
+                pkg.contains("youku") || pkg.contains("qqlive") ||
                 pkg.contains("dianping") || pkg.contains("duapp") ||
-                pkg.contains("chaoxing") || pkg.contains("toutiao")
+                pkg.contains("chaoxing") || pkg.contains("toutiao") ||
+                pkg.contains("browser") || pkg.contains("ucmobile") ||
+                pkg.contains("tencent.mtt") || pkg.contains("quark")
         }
 
         private fun isSmsPackage(pkg: String): Boolean {

@@ -86,13 +86,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
+import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.ui.components.inbox.BoundedSessionMessageViewport
 import com.example.inboxzero.ui.components.inbox.InboxFeedbackBar
 import com.example.inboxzero.ui.components.inbox.InboxUrgencyBadge
-import com.example.inboxzero.ui.components.inbox.uiDisplayTitle
+import com.example.inboxzero.ui.components.inbox.resolveLocalizedTitle
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.theme.AppStrings
@@ -159,7 +160,7 @@ fun ArchiveVaultScreen(
         if (revealedRestoreSessionId == session.sessionId) {
             revealedRestoreSessionId = null
         }
-        val title = session.uiDisplayTitle
+        val title = session.resolveLocalizedTitle(strings)
         viewModel.restoreSessionToInbox(session.sessionId)
         Toast.makeText(
             context,
@@ -656,10 +657,21 @@ private fun ArchivedSessionCard(
     )
 
     val latestMessage = session.messages.lastOrNull()
+    val rawLatestSingleLine = remember(latestMessage) {
+        latestMessage?.content
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.joinToString(" ")
+            .orEmpty()
+    }
+    val isFoldedNoiseTier = isAiEnabled &&
+        !isGoldInstantStyle &&
+        effectiveScore < UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING
     val collapsedBody = when {
-        !isAiEnabled -> latestMessage?.content.orEmpty()
+        !isAiEnabled || isFoldedNoiseTier -> rawLatestSingleLine
         !session.aiSummary.isNullOrBlank() -> session.aiSummary
-        else -> latestMessage?.content.orEmpty()
+        else -> rawLatestSingleLine
     }
 
     val primaryTimestamp = when (sortMode) {
@@ -795,7 +807,7 @@ private fun ArchivedSessionCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = session.uiDisplayTitle,
+                            text = session.resolveLocalizedTitle(strings),
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.3.sp),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),

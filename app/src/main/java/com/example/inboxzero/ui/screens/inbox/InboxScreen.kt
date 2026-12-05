@@ -64,9 +64,10 @@ import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.RuleActionType
+import com.example.inboxzero.data.repository.RuleRepository
 import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
-import com.example.inboxzero.ui.components.inbox.uiDisplayTitle
+import com.example.inboxzero.ui.components.inbox.resolveLocalizedTitle
 import com.example.inboxzero.ui.components.shared.containers.CollapsibleContainer
 import com.example.inboxzero.ui.components.shared.containers.SecondaryContainer
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
@@ -339,13 +340,13 @@ fun InboxScreen(
                     { viewModel.resetSessionFeedback(session.sessionId) }
                 } else null,
                 activeSourceRuleAction = uiState.sessionRuleActions[session.sessionId],
+                directSourceRuleAction = uiState.directSessionRuleActions[session.sessionId],
+                isAppPackageMuted = (
+                    RuleRepository.normalizeMatchKey(session.packageName) in uiState.mutedAppPackages
+                    ),
                 onToggleSourceRule = if (uiState.isAiEnabled) {
                     { targetAction ->
-                        val label = if (session.messageType == 2 && !session.groupName.isNullOrBlank()) {
-                            session.groupName
-                        } else {
-                            session.senderName
-                        }
+                        val label = session.resolveLocalizedTitle(strings)
                         viewModel.toggleSessionSourceRule(
                             session = session,
                             targetAction = targetAction
@@ -358,6 +359,22 @@ fun InboxScreen(
                             Toast.makeText(
                                 context,
                                 toastTemplate.replace("%s", label),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } else null,
+                onToggleMuteApp = if (uiState.isAiEnabled && session.messageType == 3) {
+                    {
+                        viewModel.toggleAppPackageMute(session) { isNowMuted ->
+                            val toastTemplate = if (isNowMuted) {
+                                strings.sourceRuleToastAppMuted
+                            } else {
+                                strings.sourceRuleToastAppUnmuted
+                            }
+                            Toast.makeText(
+                                context,
+                                toastTemplate.replace("%s", session.appDisplayName),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -710,7 +727,9 @@ fun InboxScreen(
                 // =============================================================
                 if (uiState.foldedNoiseSessions.isNotEmpty()) {
                     val safetyPeekNames = remember(uiState.foldedNoiseSessions, strings) {
-                        val topNames = uiState.foldedNoiseSessions.take(3).joinToString("、") { it.uiDisplayTitle }
+                        val topNames = uiState.foldedNoiseSessions
+                            .take(3)
+                            .joinToString("、") { it.resolveLocalizedTitle(strings) }
                         val suffix = if (uiState.foldedNoiseSessions.size > 3) " ..." else ""
                         "${strings.inboxVaultPeekPrefix}$topNames$suffix"
                     }

@@ -113,7 +113,7 @@ class UrgencyScoringPipeline(
         }
 
         val currentLanguage = userPreferenceSettings.language.value
-        val appName = resolveSimpleAppName(latestEntity.packageName)
+        val appName = repository.resolveAppDisplayName(latestEntity.packageName)
 
         // 本地/局域网单卡串行锁内：任务启动前若检测到显存驻留异构旧模型，先同步清空释放，再装载目标模型防 OOM
         if (endpoint.isLocalOrLanEndpoint) {
@@ -365,37 +365,6 @@ class UrgencyScoringPipeline(
             recentCountIn3m = messages.size,
             ruleMatch = emptyMatch
         ).ruleScore
-    }
-
-    private fun resolveSimpleAppName(packageName: String): String {
-        val lower = packageName.lowercase(Locale.ROOT)
-        return when {
-            lower.contains("apps.messaging") || lower.endsWith(".mms") || lower.contains("android.mms") -> "SMS (Text Message)"
-            lower.contains("tencent.mm") || lower.contains("wechat") -> "WeChat"
-            lower.contains("wework") -> "WeCom (Work)"
-            lower.contains("rimet") || lower.contains("ding") -> "DingTalk"
-            lower.contains("feishu") || lower.contains("lark") -> "Feishu"
-            lower.contains("mobileqq") || lower.contains(".qq") -> "QQ"
-            lower.contains("outlook") || lower.contains("gm") && lower.contains("google") -> "Email"
-            lower.contains("canvas") -> "Canvas"
-            lower.contains("telegram") -> "Telegram"
-            lower.contains("whatsapp") -> "WhatsApp"
-            lower.contains("xhs") || lower.contains("xingin") -> "Xiaohongshu"
-            lower.contains("aweme") || lower.contains("tiktok") -> "Douyin/TikTok"
-            lower.contains("jingdong") || lower.contains(".jd.") -> "JD"
-            lower.contains("taobao") -> "Taobao"
-            lower.contains("pinduoduo") -> "Pinduoduo"
-            lower.contains("meituan") || lower.contains("sankuai") -> "Meituan"
-            lower.contains("ele") -> "Eleme"
-            lower.contains("alipay") || lower.contains("eg.android.alipaygphone") -> "Alipay"
-            lower.contains("cmbchina") || lower.contains("icbc") || lower.contains("ccb") || lower.contains("abchina") || lower.contains("bank") -> "Bank App"
-            lower.contains("railway") || lower.contains("12306") -> "Railway 12306"
-            lower.contains("cainiao") || lower.contains("sf.activity") -> "Parcel Logistics"
-            lower.contains("authenticator") -> "Authenticator"
-            lower.contains("github") -> "GitHub"
-            lower.contains("steam") -> "Steam"
-            else -> packageName.substringAfterLast('.')
-        }
     }
 
     companion object {

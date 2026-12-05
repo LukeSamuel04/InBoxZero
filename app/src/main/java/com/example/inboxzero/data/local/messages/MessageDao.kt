@@ -59,6 +59,12 @@ interface MessageDao {
     fun getGlobalUnreadCount(): Flow<Int>
 
     /**
+     * 动态发现手机近期实际收到过通知的应用包名列表（供黑白名单规则管理页一键展示已捕获应用胶囊，免手输包名）
+     */
+    @Query("SELECT packageName FROM messages GROUP BY packageName ORDER BY MAX(postTime) DESC LIMIT 40")
+    fun getRecentDistinctPackagesFlow(): Flow<List<String>>
+
+    /**
      * 统计洞察页与近 N 天趋势查询 (涵盖未归档与已归档历史消息，命中 postTime 索引)
      */
     @Query("SELECT * FROM messages WHERE postTime >= :sinceMillis ORDER BY postTime ASC")

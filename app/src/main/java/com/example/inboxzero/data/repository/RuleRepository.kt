@@ -122,6 +122,46 @@ class RuleRepository(
         return targetAction
     }
 
+    /**
+     * 首页看板单向通知卡片展开态一键切换「🚫 静默应用」整包黑名单规则：
+     * - 若该包名已处于启用态黑名单，再次点击则移除规则（解除整包静默，返回 false）；
+     * - 否则写入或切换为整包黑名单（返回 true）。
+     */
+    suspend fun toggleAppPackageMuteRule(
+        packageName: String,
+        appDisplayName: String
+    ): Boolean {
+        val cleanPkg = packageName.trim()
+        if (cleanPkg.isEmpty()) return false
+
+        val normalizedKey = normalizeMatchKey(cleanPkg)
+        val existing = ruleDao.findRuleByTargetAndKey(
+            targetType = RuleTargetType.APP_PACKAGE.code,
+            normalizedKey = normalizedKey
+        )
+
+        if (existing != null && existing.isEnabled && existing.actionType == RuleActionType.BLACKLIST.code) {
+            ruleDao.deleteRuleById(existing.id)
+            onRulesChanged?.invoke()
+            return false
+        }
+
+        val updated = InterceptRuleEntity(
+            id = existing?.id ?: 0L,
+            actionType = RuleActionType.BLACKLIST.code,
+            targetType = RuleTargetType.APP_PACKAGE.code,
+            matchValue = cleanPkg,
+            normalizedMatchKey = normalizedKey,
+            displayLabel = appDisplayName.trim().ifEmpty { cleanPkg },
+            scopePackageName = cleanPkg,
+            isEnabled = true,
+            createdAt = System.currentTimeMillis()
+        )
+        ruleDao.upsertRule(updated)
+        onRulesChanged?.invoke()
+        return true
+    }
+
     suspend fun setRuleEnabled(ruleId: Long, enabled: Boolean) {
         ruleDao.setRuleEnabled(ruleId, enabled)
         onRulesChanged?.invoke()
@@ -203,6 +243,60 @@ class RuleRepository(
             }
 
             return null
+        }
+
+        /**
+         * 仅解析单向通知会话自身（`SESSION_SOURCE` 粒度，不含整包黑名单穿透）的常驻规则动作，
+         * 确保展开态下「🔕 静默推送」与「🚫 静默应用」两个胶囊的选中态彼此独立、互不串亮。
+         */
+        fun resolveDirectSessionOnlyRuleAction(
+            session: InboxSession,
+            enabledRules: List<InterceptRule>
+        ): RuleActionType? {
+            if (enabledRules.isEmpty()) return null
+            val displayTitle = if (session.messageType == 2 && !session.groupName.isNullOrBlank()) {
+                session.groupName
+            } else {
+                session.senderName
+            }
+            val normalizedTitle = normalizeMatchKey(displayTitle)
+            val normalizedSender = normalizeMatchKey(session.senderName)
+            val normalizedPkg = normalizeMatchKey(session.packageName)
+
+            val hasSourceWhitelist = enabledRules.any { rule ->
+                rule.isEnabled &&
+                    rule.actionType == RuleActionType.WHITELIST &&
+                    (
+                        (rule.targetType == RuleTargetType.SESSION_SOURCE &&
+                            (normalizeMatchKey(rule.matchValue) == normalizedTitle ||
+                                normalizeMatchKey(rule.matchValue) == normalizedSender)) ||
+                            (rule.targetType == RuleTargetType.APP_PACKAGE &&
+                                normalizeMatchKey(rule.matchValue) == normalizedPkg)
+                        )
+            }
+            if (hasSourceWhitelist) return RuleActionType.WHITELIST
+
+            val hasSourceBlacklist = enabledRules.any { rule ->
+                rule.isEnabled &&
+                    rule.actionType == RuleActionType.BLACKLIST &&
+                    rule.targetType == RuleTargetType.SESSION_SOURCE &&
+                    normalizeMatchKey(rule.matchValue) == normalizedTitle
+            }
+            return if (hasSourceBlacklist) RuleActionType.BLACKLIST else null
+        }
+
+        fun isAppPackageBlacklisted(
+            packageName: String,
+            enabledRules: List<InterceptRule>
+        ): Boolean {
+            if (enabledRules.isEmpty()) return false
+            val normalizedPkg = normalizeMatchKey(packageName)
+            return enabledRules.any { rule ->
+                rule.isEnabled &&
+                    rule.targetType == RuleTargetType.APP_PACKAGE &&
+                    rule.actionType == RuleActionType.BLACKLIST &&
+                    normalizeMatchKey(rule.matchValue) == normalizedPkg
+            }
         }
 
         private fun InterceptRuleEntity.toDomainModel(): InterceptRule {

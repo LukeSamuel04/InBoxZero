@@ -5,6 +5,7 @@ import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -121,6 +122,15 @@ class MessageRepository(
         )
         if (mergedApprovalReceipt != null) {
             return mergedApprovalReceipt
+        }
+
+        // 3b. 模块 1.5：单向系统/服务/动态通知在【同一未归档会话】内跨时段重发一字不差的相同提醒（如重复极端天气预警、双通道同文资讯），原地刷新时间免堆叠
+        val refreshedOneWayReceipt = refreshRepeatedOneWayNoticeInPlaceIfApplicable(
+            model = deduplicatedMessage,
+            resolvedSessionId = resolvedSessionId
+        )
+        if (refreshedOneWayReceipt != null) {
+            return refreshedOneWayReceipt
         }
 
         // 4. 议题 2.2：钉钉单聊同秒“XXX给你发来一条消息”废话占位符与紧随卡片双向吸收
@@ -482,6 +492,10 @@ class MessageRepository(
         return messageDao.getGlobalUnreadCount()
     }
 
+    fun getRecentDistinctPackagesFlow(): Flow<List<String>> {
+        return messageDao.getRecentDistinctPackagesFlow()
+    }
+
     fun getMessagesSinceFlow(sinceMillis: Long): Flow<List<MessageEntity>> {
         return messageDao.getMessagesSinceFlow(sinceMillis)
     }
@@ -740,45 +754,7 @@ class MessageRepository(
     }
 
     private fun fallbackAppLabel(packageName: String): String {
-        val pkg = packageName.lowercase(Locale.ROOT)
-        return when {
-            pkg.contains("apps.messaging") || pkg.endsWith(".mms") || pkg.contains("android.mms") -> "短信"
-            pkg.contains("wework") -> "企业微信"
-            pkg.contains("tencent.mm") || pkg.contains("wechat") -> "微信"
-            pkg.contains("mobileqq") || pkg.contains(".qq") -> "QQ"
-            pkg.contains("whatsapp") -> "WhatsApp"
-            pkg.contains("telegram") -> "Telegram"
-            pkg.contains("rimet") || pkg.contains("ding") -> "钉钉"
-            pkg.contains("canvas") -> "Canvas"
-            pkg.contains("linkedin") -> "LinkedIn"
-            pkg.contains("google.android.gm") || pkg.contains("gmail") -> "Gmail"
-            pkg.contains("qqmail") -> "QQ邮箱"
-            pkg.contains("mobimail") || pkg.contains("netease.mail") -> "网易邮箱"
-            pkg.contains("outlook") -> "Outlook"
-            pkg.contains("slack") -> "Slack"
-            pkg.contains("teams") -> "Teams"
-            pkg.contains("feishu") || pkg.contains("lark") -> "飞书"
-            pkg.contains("xhs") || pkg.contains("xingin") -> "小红书"
-            pkg.contains("instagram") -> "Instagram"
-            pkg.contains("tiktok") || pkg.contains("aweme") -> "抖音"
-            pkg.contains("weibo") -> "微博"
-            pkg.contains("bili") -> "Bilibili"
-            pkg.contains("steam") -> "Steam"
-            pkg.contains("jingdong") || pkg.contains(".jd.") -> "京东"
-            pkg.contains("taobao") -> "淘宝"
-            pkg.contains("pinduoduo") -> "拼多多"
-            pkg.contains("meituan") || pkg.contains("sankuai") -> "美团"
-            pkg.contains("ele") -> "饿了么"
-            pkg.contains("alipay") || pkg.contains("alipaygphone") -> "支付宝"
-            pkg.contains("cainiao") -> "菜鸟"
-            pkg.contains("railway") || pkg.contains("12306") -> "铁路12306"
-            pkg.contains("sf.activity") -> "顺丰速运"
-            pkg.contains("cmbchina") -> "招商银行"
-            pkg.contains("authenticator") -> "Authenticator"
-            pkg.contains("github") -> "GitHub"
-            pkg.contains("android") -> "系统"
-            else -> packageName.substringAfterLast('.').replaceFirstChar { it.uppercase() }
-        }
+        return FeedAndServiceParser.resolveFallbackAppDisplayName(packageName)
     }
 
     private suspend fun resolveSessionIdOnInsert(model: InboxMessage): String {
@@ -938,6 +914,54 @@ class MessageRepository(
                 existingMatch.copy(
                     postTime = nextPostTime,
                     content = updatedContent,
+                    dedupKey = updatedDedupKey,
+                    interactionState = existingMatch.interactionState.copy(
+                        isRead = false,
+                        readAt = null
+                    )
+                )
+            )
+        }
+
+        return InsertedMessageReceipt(
+            rowId = -1L,
+            sessionId = resolvedSessionId,
+            isDuplicate = true
+        )
+    }
+
+    private suspend fun refreshRepeatedOneWayNoticeInPlaceIfApplicable(
+        model: InboxMessage,
+        resolvedSessionId: String
+    ): InsertedMessageReceipt? {
+        if (model.messageType != 3 || model.content.isBlank()) return null
+        if (FeedAndServiceParser.isNonCollapsibleLedgerNotice(model.content)) return null
+
+        val activeInSession = messageDao.getRecentSessionMessages(resolvedSessionId, limit = 25)
+        if (activeInSession.isEmpty()) return null
+
+        val existingMatch = activeInSession.firstOrNull {
+            it.senderInfo.messageType == 3 && it.content == model.content
+        } ?: return null
+
+        if (kotlin.math.abs(model.postTime - existingMatch.postTime) <= GATEWAY_DUPLICATE_WINDOW_MILLIS) {
+            return InsertedMessageReceipt(
+                rowId = -1L,
+                sessionId = resolvedSessionId,
+                isDuplicate = true
+            )
+        }
+
+        val nextPostTime = maxOf(existingMatch.postTime, model.postTime)
+        val updatedDedupKey = computeDedupKey(
+            resolvedSessionId,
+            model.copy(postTime = nextPostTime)
+        )
+
+        runCatching {
+            messageDao.updateMessage(
+                existingMatch.copy(
+                    postTime = nextPostTime,
                     dedupKey = updatedDedupKey,
                     interactionState = existingMatch.interactionState.copy(
                         isRead = false,

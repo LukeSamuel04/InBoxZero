@@ -10,6 +10,7 @@ import com.example.inboxzero.core.ai.adapter.ServerQuotaFeedback
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.CloudAccountTier
@@ -805,8 +806,13 @@ class OpenAiCompatibleClient(
             appendLine("- 0.94..0.97 (Direct Brand / Store Promotional Push): Store/e-commerce promotional campaigns, membership upsells, holiday sale pushes, or unsolicited brand marketing messages.")
             appendLine("- 0.98..1.00 (Unmistakable Pure Commercial Ad): Blatant commercial advertisements, flash-sale/coupon/discount solicitations, loan/credit/insurance cold-marketing, or bulk ad blasts (such as messages with unsubscribe footers).")
             appendLine()
+            appendLine("Anti-Disguise & Channel Signal Rules:")
+            appendLine("- Deceptive Loan / Reserve-Fund / Coupon Lures: Pre-approved loan, credit-line, cash-advance, reserve-fund (\"备用金\"), or rate/discount voucher promotions — carrying cues like approximate/up-to amounts (\"约XX元\", \"最高可借\"), subject-to-approval disclaimers (\"以审核为准\"), withdrawal lures (\"待提现\", \"点击提现/借钱\"), or loan/discount vouchers (\"利率券\", \"免息券\", \"立减金\") — are NEVER real bank deposits or salary arrivals, even if titled \"到账成功\". Score 5..18, 'category' = \"FEED\", 'spamConfidence' >= 0.95.")
+            appendLine("- Fake Transactional Clickbait Titles: News, browser, map, or utility apps disguising public articles, holiday overtime trivia, gamified draws, or marketing hooks under fake personal-notice titles (such as fake \"工资提醒\", \"退款通知\", \"余额请认领\", \"收到请确认\", or fake friend-request tips) MUST be judged by true body intent rather than the bait title ('category' = \"FEED\", 'urgencyScore' = 5..18, 'spamConfidence' >= 0.92).")
+            appendLine("- '[OS Low-Priority/Promo Push Channel]' in Type indicates the OS push gateway tagged the channel as low-priority/promotional; treat vague hooks on this channel as promotional unless the body contains concrete personal account/order proof (e.g., card tail digits, real paid receipt).")
+            appendLine()
             appendLine("Summary & Classification Rules:")
-            appendLine("- 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like \"验证码：无\".")
+            appendLine("- 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam; when 'spamConfidence' >= 0.98 (blatant ad that will be auto-folded), output \"\" to save tokens. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like \"验证码：无\".")
             appendLine("- Multi-turn & temporal awareness: Messages are ordered strictly from oldest to newest with optional local '[HH:mm]' timestamps. Evaluate 'urgencyScore' and 'summary' based on the CURRENT state at the latest '[NEW]' turn (e.g., if an earlier question has now been answered or closed in '[NEW]', summarize that closure and lower urgency accordingly; if a 1-on-1 venue/room/time notice arrives right around that time of day, recognize its immediate coordination value).")
             appendLine("- 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: \"CHAT\" (personal/family/friend/neighbor instant-messaging chats or casual hobby/community groups — NEVER assign \"CHAT\" to Email Thread sessions), \"WORK\" (workplace, shift scheduling, project/reimbursement, client, school/academic, parent-teacher matters, or human email correspondence), \"SERVICE\" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or \"FEED\" (social media likes/follows, video/music/news updates, public account articles, newsletters, and ALL commercial ads/coupons/promotions).")
             appendLine("- 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.")
@@ -854,6 +860,12 @@ class OpenAiCompatibleClient(
             latest.senderInfo.messageType != 2 &&
             distinctSenders.size <= 1
 
+        val unreadOrLatest = effectiveMessages.filter { !it.interactionState.isRead }
+            .ifEmpty { listOf(effectiveMessages.last()) }
+        val hasOsLowChannelSignal = !isEmailSession &&
+            latest.senderInfo.messageType == 3 &&
+            unreadOrLatest.all { FeedAndServiceParser.hasOsLowChannelMarker(it.senderInfo.senderId) }
+
         val typeLabel = when {
             isEmailSession -> {
                 val subj = latest.senderInfo.groupName?.takeIf { it.isNotBlank() } ?: latest.title
@@ -861,11 +873,10 @@ class OpenAiCompatibleClient(
             }
             latest.senderInfo.messageType == 1 -> "Private Chat (1-on-1 with $primarySource)"
             latest.senderInfo.messageType == 2 -> "Group Chat (${latest.senderInfo.groupName ?: latest.title})"
+            hasOsLowChannelSignal -> "System/Service Notification (Source: $primarySource) [OS Low-Priority/Promo Push Channel]"
             else -> "System/Service Notification (Source: $primarySource)"
         }
 
-        val unreadOrLatest = effectiveMessages.filter { !it.interactionState.isRead }
-            .ifEmpty { listOf(effectiveMessages.last()) }
         val (hasPersonalMention, hasMassMentionOnly) = LocalRuleScoringEngine.resolveMentionSignals(unreadOrLatest)
         val mentionStatus = when {
             hasPersonalMention -> "Direct @me (personal mention)"

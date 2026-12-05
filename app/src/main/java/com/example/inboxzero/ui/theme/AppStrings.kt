@@ -298,14 +298,21 @@ data class RuleStrings(
     val itemPriorityRulesSub: String,
     val itemPriorityRulesSubEmpty: String,
     val btnManageRulesShort: String,
+    val feedPushCardTitleTemplate: String,
     val sourceRuleLabelContact: String,
     val sourceRuleLabelGroup: String,
     val sourceRuleLabelChannel: String,
+    val sourceRuleLabelPushTrack: String,
     val sourceRuleBtnWhitelist: String,
     val sourceRuleBtnBlacklist: String,
+    val sourceRuleBtnMutePush: String,
+    val sourceRuleBtnMuteChannelItem: String,
+    val sourceRuleBtnMuteApp: String,
     val sourceRuleToastWhitelisted: String,
     val sourceRuleToastBlacklisted: String,
     val sourceRuleToastRemoved: String,
+    val sourceRuleToastAppMuted: String,
+    val sourceRuleToastAppUnmuted: String,
     val ruleManageTitle: String,
     val ruleBtnAddToggle: String,
     val ruleBtnCloseAdd: String,
@@ -611,14 +618,21 @@ data class AppStrings(
     val itemPriorityRulesSub: String get() = rules.itemPriorityRulesSub
     val itemPriorityRulesSubEmpty: String get() = rules.itemPriorityRulesSubEmpty
     val btnManageRulesShort: String get() = rules.btnManageRulesShort
+    val feedPushCardTitleTemplate: String get() = rules.feedPushCardTitleTemplate
     val sourceRuleLabelContact: String get() = rules.sourceRuleLabelContact
     val sourceRuleLabelGroup: String get() = rules.sourceRuleLabelGroup
     val sourceRuleLabelChannel: String get() = rules.sourceRuleLabelChannel
+    val sourceRuleLabelPushTrack: String get() = rules.sourceRuleLabelPushTrack
     val sourceRuleBtnWhitelist: String get() = rules.sourceRuleBtnWhitelist
     val sourceRuleBtnBlacklist: String get() = rules.sourceRuleBtnBlacklist
+    val sourceRuleBtnMutePush: String get() = rules.sourceRuleBtnMutePush
+    val sourceRuleBtnMuteChannelItem: String get() = rules.sourceRuleBtnMuteChannelItem
+    val sourceRuleBtnMuteApp: String get() = rules.sourceRuleBtnMuteApp
     val sourceRuleToastWhitelisted: String get() = rules.sourceRuleToastWhitelisted
     val sourceRuleToastBlacklisted: String get() = rules.sourceRuleToastBlacklisted
     val sourceRuleToastRemoved: String get() = rules.sourceRuleToastRemoved
+    val sourceRuleToastAppMuted: String get() = rules.sourceRuleToastAppMuted
+    val sourceRuleToastAppUnmuted: String get() = rules.sourceRuleToastAppUnmuted
     val ruleManageTitle: String get() = rules.ruleManageTitle
     val ruleBtnAddToggle: String get() = rules.ruleBtnAddToggle
     val ruleBtnCloseAdd: String get() = rules.ruleBtnCloseAdd
@@ -946,14 +960,21 @@ val ZhStrings = AppStrings(
         itemPriorityRulesSub = "已启用 %d 条自定义高亮或静默规则",
         itemPriorityRulesSubEmpty = "管理常驻高优联系人、群组与静默关键词",
         btnManageRulesShort = "管理 ▸",
+        feedPushCardTitleTemplate = "%s的推送通知",
         sourceRuleLabelContact = "该联系人：",
         sourceRuleLabelGroup = "该群组：",
         sourceRuleLabelChannel = "该来源：",
+        sourceRuleLabelPushTrack = "该推送：",
         sourceRuleBtnWhitelist = "★ 白名单",
         sourceRuleBtnBlacklist = "🔕 静默",
+        sourceRuleBtnMutePush = "🔕 静默推送",
+        sourceRuleBtnMuteChannelItem = "🔕 静默此项",
+        sourceRuleBtnMuteApp = "🚫 静默应用",
         sourceRuleToastWhitelisted = "★ 已将「%s」加入高优白名单",
         sourceRuleToastBlacklisted = "🔕 已将「%s」设为静默黑名单",
         sourceRuleToastRemoved = "已取消「%s」的常驻规则",
+        sourceRuleToastAppMuted = "🚫 已静默「%s」整款应用的通知",
+        sourceRuleToastAppUnmuted = "已解除对「%s」整款应用的静默",
         ruleManageTitle = "降噪规则与门槛",
         ruleBtnAddToggle = "+ 添加",
         ruleBtnCloseAdd = "收起",
@@ -1277,14 +1298,21 @@ val EnStrings = AppStrings(
         itemPriorityRulesSub = "%d custom highlight or mute rules active",
         itemPriorityRulesSubEmpty = "Manage VIP contacts, groups & muted keywords",
         btnManageRulesShort = "Manage ▸",
+        feedPushCardTitleTemplate = "%s Push",
         sourceRuleLabelContact = "Contact:",
         sourceRuleLabelGroup = "Group:",
         sourceRuleLabelChannel = "Source:",
+        sourceRuleLabelPushTrack = "Push:",
         sourceRuleBtnWhitelist = "★ VIP",
         sourceRuleBtnBlacklist = "🔕 Mute",
+        sourceRuleBtnMutePush = "🔕 Mute Push",
+        sourceRuleBtnMuteChannelItem = "🔕 Mute Item",
+        sourceRuleBtnMuteApp = "🚫 Mute App",
         sourceRuleToastWhitelisted = "★ Added \"%s\" to VIP Whitelist",
         sourceRuleToastBlacklisted = "🔕 Muted \"%s\" via Blacklist",
         sourceRuleToastRemoved = "Removed rule for \"%s\"",
+        sourceRuleToastAppMuted = "🚫 Muted all notifications from \"%s\"",
+        sourceRuleToastAppUnmuted = "Unmuted app \"%s\"",
         ruleManageTitle = "Rules & Threshold",
         ruleBtnAddToggle = "+ Add",
         ruleBtnCloseAdd = "Close",
@@ -1608,14 +1636,21 @@ val SvStrings = AppStrings(
         itemPriorityRulesSub = "%d aktiva anpassade regler",
         itemPriorityRulesSubEmpty = "Hantera VIP-kontakter, grupper & tystade ord",
         btnManageRulesShort = "Hantera ▸",
+        feedPushCardTitleTemplate = "%s-notiser",
         sourceRuleLabelContact = "Kontakt:",
         sourceRuleLabelGroup = "Grupp:",
         sourceRuleLabelChannel = "Källa:",
+        sourceRuleLabelPushTrack = "Flöde:",
         sourceRuleBtnWhitelist = "★ VIP",
         sourceRuleBtnBlacklist = "🔕 Tysta",
+        sourceRuleBtnMutePush = "🔕 Tysta flöde",
+        sourceRuleBtnMuteChannelItem = "🔕 Tysta källa",
+        sourceRuleBtnMuteApp = "🚫 Tysta app",
         sourceRuleToastWhitelisted = "★ Lade till \"%s\" i VIP-listan",
         sourceRuleToastBlacklisted = "🔕 Tystade \"%s\" via svartlistan",
         sourceRuleToastRemoved = "Tog bort regel för \"%s\"",
+        sourceRuleToastAppMuted = "🚫 Tystade alla notiser från \"%s\"",
+        sourceRuleToastAppUnmuted = "Återställde notiser för \"%s\"",
         ruleManageTitle = "Regler & gräns",
         ruleBtnAddToggle = "+ Lägg till",
         ruleBtnCloseAdd = "Stäng",

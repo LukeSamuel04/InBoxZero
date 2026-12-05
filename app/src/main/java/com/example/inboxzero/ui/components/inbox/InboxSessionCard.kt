@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.ai.config.InstantCardConstants
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
@@ -85,6 +87,7 @@ import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
+import com.example.inboxzero.ui.theme.AppStrings
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
@@ -128,6 +131,13 @@ val InboxSession.uiDisplayTitle: String
         else -> senderName
     }
 
+fun InboxSession.resolveLocalizedTitle(strings: AppStrings): String {
+    if (FeedAndServiceParser.isFeedPushTrack(senderId)) {
+        return strings.feedPushCardTitleTemplate.replace("%s", appDisplayName)
+    }
+    return uiDisplayTitle
+}
+
 /**
  * 看板会话核心卡片
  *
@@ -157,7 +167,10 @@ fun InboxSessionCard(
     onSelectFeedbackTier: ((tier: FeedbackRatingTier) -> Unit)? = null,
     onResetFeedback: (() -> Unit)? = null,
     activeSourceRuleAction: RuleActionType? = null,
-    onToggleSourceRule: ((RuleActionType) -> Unit)? = null
+    directSourceRuleAction: RuleActionType? = activeSourceRuleAction,
+    isAppPackageMuted: Boolean = false,
+    onToggleSourceRule: ((RuleActionType) -> Unit)? = null,
+    onToggleMuteApp: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
@@ -380,21 +393,36 @@ fun InboxSessionCard(
 
     val collapsedMaxLines = if (isGoldenActive || score >= 70) 2 else 1
 
-    val latestRawText = remember(session.messages) {
+    val latestRawText = remember(session.messages, session.packageName, session.senderId) {
         val lastMsg = session.messages.lastOrNull()
         if (lastMsg != null) {
-            val latestTurnText = lastMsg.content
+            val marker = session.senderId.orEmpty()
+            val isEmailThread = EmailParser.isEmailPackage(session.packageName) ||
+                marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+                marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+            val nonEmptyLines = lastMsg.content
                 .lineSequence()
                 .map { it.trim() }
-                .lastOrNull { it.isNotEmpty() }
-                ?: lastMsg.content
+                .filter { it.isNotEmpty() }
+            val latestTurnText = if (isEmailThread) {
+                nonEmptyLines.lastOrNull() ?: lastMsg.content.trim()
+            } else {
+                nonEmptyLines.joinToString(" ").ifEmpty { lastMsg.content.trim() }
+            }
             formatAttachmentPrefix(lastMsg.attachmentType, latestTurnText) + latestTurnText
         } else {
             ""
         }
     }
 
-    val summaryDisplay = if (!session.isAnalyzing && !session.aiSummary.isNullOrBlank() && !isBaselineMode) {
+    // 折叠收纳舱内的低优与商业推广卡片无需展示 AI 概括，直接呈现最新一条通知的原始清洗内容
+    val isFoldedNoiseTier = !isBaselineMode && !isGoldenActive && !isVisualInstantExpired && score < threshold
+    val summaryDisplay = if (
+        !isFoldedNoiseTier &&
+        !session.isAnalyzing &&
+        !session.aiSummary.isNullOrBlank() &&
+        !isBaselineMode
+    ) {
         session.aiSummary
     } else {
         latestRawText
@@ -641,7 +669,7 @@ fun InboxSessionCard(
                             modifier = Modifier.weight(1f, fill = false)
                         ) {
                             Text(
-                                text = session.uiDisplayTitle,
+                                text = session.resolveLocalizedTitle(strings),
                                 style = MaterialTheme.typography.titleSmall.copy(fontSize = titleFontSize),
                                 fontWeight = if (session.isRead) FontWeight.Medium else FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface.copy(
@@ -1013,9 +1041,20 @@ fun InboxSessionCard(
                                 Spacer(modifier = Modifier.height(7.dp))
                                 InboxSourceRuleBar(
                                     messageType = session.messageType,
-                                    activeRuleAction = activeSourceRuleAction,
+                                    activeRuleAction = if (session.messageType == 3) {
+                                        directSourceRuleAction
+                                    } else {
+                                        activeSourceRuleAction
+                                    },
                                     isHapticEnabled = isHapticEnabled,
-                                    onToggleRuleAction = onToggleSourceRule
+                                    onToggleRuleAction = onToggleSourceRule,
+                                    isFeedPushTrack = FeedAndServiceParser.isFeedPushTrack(session.senderId),
+                                    showMuteEntireAppOption = (
+                                        session.messageType == 3 &&
+                                            !FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)
+                                        ),
+                                    isAppPackageMuted = isAppPackageMuted,
+                                    onToggleMuteApp = onToggleMuteApp
                                 )
                             }
                         }
