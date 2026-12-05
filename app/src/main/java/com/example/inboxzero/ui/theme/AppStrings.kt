@@ -299,6 +299,7 @@ data class RuleStrings(
     val itemPriorityRulesSubEmpty: String,
     val btnManageRulesShort: String,
     val feedPushCardTitleTemplate: String,
+    val smsPromoCardTitleTemplate: String,
     val sourceRuleLabelContact: String,
     val sourceRuleLabelGroup: String,
     val sourceRuleLabelChannel: String,
@@ -619,6 +620,7 @@ data class AppStrings(
     val itemPriorityRulesSubEmpty: String get() = rules.itemPriorityRulesSubEmpty
     val btnManageRulesShort: String get() = rules.btnManageRulesShort
     val feedPushCardTitleTemplate: String get() = rules.feedPushCardTitleTemplate
+    val smsPromoCardTitleTemplate: String get() = rules.smsPromoCardTitleTemplate
     val sourceRuleLabelContact: String get() = rules.sourceRuleLabelContact
     val sourceRuleLabelGroup: String get() = rules.sourceRuleLabelGroup
     val sourceRuleLabelChannel: String get() = rules.sourceRuleLabelChannel
@@ -961,6 +963,7 @@ val ZhStrings = AppStrings(
         itemPriorityRulesSubEmpty = "管理常驻高优联系人、群组与静默关键词",
         btnManageRulesShort = "管理 ▸",
         feedPushCardTitleTemplate = "%s的推送通知",
+        smsPromoCardTitleTemplate = "%s的推送短信",
         sourceRuleLabelContact = "该联系人：",
         sourceRuleLabelGroup = "该群组：",
         sourceRuleLabelChannel = "该来源：",
@@ -1299,6 +1302,7 @@ val EnStrings = AppStrings(
         itemPriorityRulesSubEmpty = "Manage VIP contacts, groups & muted keywords",
         btnManageRulesShort = "Manage ▸",
         feedPushCardTitleTemplate = "%s Push",
+        smsPromoCardTitleTemplate = "%s Promo SMS",
         sourceRuleLabelContact = "Contact:",
         sourceRuleLabelGroup = "Group:",
         sourceRuleLabelChannel = "Source:",
@@ -1637,6 +1641,7 @@ val SvStrings = AppStrings(
         itemPriorityRulesSubEmpty = "Hantera VIP-kontakter, grupper & tystade ord",
         btnManageRulesShort = "Hantera ▸",
         feedPushCardTitleTemplate = "%s-notiser",
+        smsPromoCardTitleTemplate = "%s Reklam-SMS",
         sourceRuleLabelContact = "Kontakt:",
         sourceRuleLabelGroup = "Grupp:",
         sourceRuleLabelChannel = "Källa:",

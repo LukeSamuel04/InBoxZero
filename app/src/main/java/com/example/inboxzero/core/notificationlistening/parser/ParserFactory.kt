@@ -4,6 +4,7 @@ import com.example.inboxzero.core.notificationlistening.parser.implementations.D
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
 import java.util.Locale
 
@@ -17,6 +18,7 @@ object ParserFactory {
     private val qqParser = QqParser()
     private val dingTalkParser = DingTalkParser()
     private val emailParser = EmailParser()
+    private val smsParser = SmsParser()
     private val defaultParser = DefaultParser()
 
     fun getParser(packageName: String): NotificationParser {
@@ -29,6 +31,8 @@ object ParserFactory {
             DingTalkParser.isDingTalkPackage(pkg) -> dingTalkParser
 
             EmailParser.isEmailPackage(pkg) -> emailParser
+
+            SmsParser.isSmsPackage(pkg) -> smsParser
 
             else -> defaultParser
         }

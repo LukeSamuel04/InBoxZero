@@ -2,6 +2,7 @@ package com.example.inboxzero.core.ai.rules
 
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
 import java.util.Locale
@@ -55,7 +56,7 @@ object LocalRuleScoringEngine {
     )
 
     private val EXPLICIT_BULK_PROMO_MARKERS = listOf(
-        "退订", "回t", "回n", "满减", "限时疯抢", "百亿补贴", "领券",
+        "退订", "拒收请回复", "回t", "回n", "满减", "限时疯抢", "百亿补贴", "领券",
         "优惠券", "优惠码", "福利码", "神券", "折扣特惠", "戳此", "折起",
         "爆款", "秒杀", "内购", "unsubscribe", "flash sale"
     )
@@ -66,7 +67,7 @@ object LocalRuleScoringEngine {
     private val HIGH_CLOSURE_AFFAIR_KEYWORDS = listOf(
         // 个人资金入账、账务与社保医保
         "工资", "薪水", "薪资", "薪酬", "劳务费", "货款", "到账", "入账", "已发放", "发放至",
-        "动账", "扣款", "还款", "欠费", "余额不足", "账单", "医保", "社保", "公积金",
+        "动账", "扣款", "还款", "欠费", "余额不足", "账单", "信用卡", "缴存", "成功充值", "医保", "社保", "公积金",
         // 医疗健康与家庭紧急事项
         "医院", "挂号", "门诊", "检验报告", "检查报告", "体检报告", "报告已出", "复诊", "住院", "医务室",
         // 生活基础设施预警与出行变更
@@ -125,7 +126,10 @@ object LocalRuleScoringEngine {
         val isMissedCall = hasMissedCallSignal(combinedLower)
         val isPrivacyMasked = isPrivacyMaskedNotification(latest.title, latest.content)
         val hasPromoTail = !isPrivacyMasked && looksLikeObviousPromoNoise(combinedLower)
-        val hasHighClosureAffair = !hasPromoTail && HIGH_CLOSURE_AFFAIR_KEYWORDS.any { combinedLower.contains(it) }
+        val hasHighClosureAffair = !hasPromoTail && (
+            HIGH_CLOSURE_AFFAIR_KEYWORDS.any { combinedLower.contains(it) } ||
+                FeedAndServiceParser.isNonCollapsibleLedgerNotice(combinedLower)
+            )
         val hasRoutineAffair = !hasPromoTail && COLLECTIVE_ROUTINE_AFFAIR_KEYWORDS.any { combinedLower.contains(it) }
 
         val effectiveCount3m = maxOf(recentCountIn3m, unreadOrLatest.count {

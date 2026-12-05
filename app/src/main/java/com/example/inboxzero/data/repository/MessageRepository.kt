@@ -6,6 +6,7 @@ import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -142,14 +143,19 @@ class MessageRepository(
             return droppedPlaceholderReceipt
         }
 
-        // 5. 议题 2.1：15 秒跨通道同会话同内容重复广播幂等防重（拦截推送网关 4~10 秒级重投递）
+        // 5. 议题 2.1：跨通道同会话同内容重复广播幂等防重（普通推送 15s；系统短信横幅+免打扰双通道重刷扩展至 60s）
         if (!isSimulatedSystemKey(deduplicatedMessage.systemKey)) {
+            val windowMs = if (SmsParser.isSmsPackage(deduplicatedMessage.packageName)) {
+                SMS_DUAL_CHANNEL_DEDUP_WINDOW_MILLIS
+            } else {
+                GATEWAY_DUPLICATE_WINDOW_MILLIS
+            }
             val recentDupId = messageDao.findRecentIdenticalMessageId(
                 sessionId = resolvedSessionId,
                 senderName = deduplicatedMessage.senderName.trim(),
                 content = deduplicatedMessage.content,
                 postTime = deduplicatedMessage.postTime,
-                windowMillis = GATEWAY_DUPLICATE_WINDOW_MILLIS
+                windowMillis = windowMs
             )
             if (recentDupId != null) {
                 return InsertedMessageReceipt(
@@ -688,6 +694,7 @@ class MessageRepository(
         private const val DINGTALK_COLD_START_RESYNC_WINDOW_MILLIS = 24L * 60 * 60 * 1000L
         private const val DINGTALK_PLACEHOLDER_WINDOW_MILLIS = 3_000L
         private const val GATEWAY_DUPLICATE_WINDOW_MILLIS = 15_000L
+        private const val SMS_DUAL_CHANNEL_DEDUP_WINDOW_MILLIS = 60_000L
 
         private fun isSimulatedSystemKey(systemKey: String): Boolean {
             return systemKey.startsWith("sim_") || systemKey.startsWith("key_")
