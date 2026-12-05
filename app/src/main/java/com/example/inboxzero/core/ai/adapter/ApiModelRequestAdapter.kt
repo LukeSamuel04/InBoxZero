@@ -88,6 +88,7 @@ class ApiModelRequestAdapter(
         val isHybridControllable = !isOpenAiOSeries && !isDeepSeekReasoner && !isGeminiProReasoning && (
             lower.contains("qwen3") ||
                 lower.contains("qwq") ||
+                lower.contains("deepseek-flash") ||
                 isModernGeminiFlash
             )
 
@@ -145,7 +146,7 @@ class ApiModelRequestAdapter(
             isHybridControllable -> OutboundRequestSpec(
                 normalizedModelName = cleanModel,
                 dialect = ModelThinkingDialect.HYBRID_DISABLE_THINKING,
-                maxOutputTokens = if (isLocal) 512 else 768,
+                maxOutputTokens = if (isLocal) 1_280 else 1_024,
                 useMaxCompletionTokensField = false,
                 includeTemperature = true,
                 includeJsonObjectFormat = true,
@@ -153,16 +154,23 @@ class ApiModelRequestAdapter(
                 appendQwenLegacyNoThinkPromptTag = isLegacyQwen3PromptTag
             )
 
-            else -> OutboundRequestSpec(
-                normalizedModelName = cleanModel,
-                dialect = ModelThinkingDialect.STANDARD_DIRECT,
-                maxOutputTokens = if (isLocal) 512 else 640,
-                useMaxCompletionTokensField = false,
-                includeTemperature = true,
-                includeJsonObjectFormat = true,
-                includeReasoningEffortNone = false,
-                appendQwenLegacyNoThinkPromptTag = false
-            )
+            else -> {
+                val standardTokens = when {
+                    isLocal -> 1_024
+                    lower.contains("deepseek") || lower.contains("flash") -> 1_536
+                    else -> 768
+                }
+                OutboundRequestSpec(
+                    normalizedModelName = cleanModel,
+                    dialect = ModelThinkingDialect.STANDARD_DIRECT,
+                    maxOutputTokens = standardTokens,
+                    useMaxCompletionTokensField = false,
+                    includeTemperature = true,
+                    includeJsonObjectFormat = true,
+                    includeReasoningEffortNone = false,
+                    appendQwenLegacyNoThinkPromptTag = false
+                )
+            }
         }
     }
 

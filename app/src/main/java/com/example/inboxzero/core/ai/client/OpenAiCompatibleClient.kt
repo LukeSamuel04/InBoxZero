@@ -21,6 +21,9 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -777,59 +780,53 @@ class OpenAiCompatibleClient(
             "This is a non-replyable system/service push; 'smartReplies' MUST be an empty array []."
         }
 
-        val focusTopicRuleBlock = if (hasFocusTopics) {
-            """
-            - 'matchesFocusTopic': true if the message genuinely relates to any item in 'User Focus Topics' — including direct announcements, natural synonyms, and upstream/downstream practical steps (e.g., if a user tracks "搬家租房", viewing appointments, lease contracts, and utility setup all match; whereas a furniture mall sale ad MUST be false). Keep 'urgencyScore' objective on its own without artificial inflation.
-            """.trimIndent()
-        } else {
-            ""
-        }
-
         val schemaLine = if (hasFocusTopics) {
             """{"urgencyScore": 85, "spamConfidence": 0.0, "category": "SERVICE", "isAuthCodeOrPrompt": false, "matchesFocusTopic": false, "summary": "...", "smartReplies": ["...", "..."]}"""
         } else {
             """{"urgencyScore": 85, "spamConfidence": 0.0, "category": "SERVICE", "isAuthCodeOrPrompt": false, "summary": "...", "smartReplies": ["...", "..."]}"""
         }
 
-        val optionalTopicSection = if (focusTopicRuleBlock.isNotEmpty()) "\n            $focusTopicRuleBlock" else ""
-
-        return """
-            You are InboxZero's calm notification triage engine for everyday mobile users across all walks of life. Evaluate each session along BOTH Priority Ranking ('urgencyScore') and Commercial Ad / Marketing Spam Confidence ('spamConfidence'), and output ONLY a valid JSON object.
-            $langInstruction
-
-            Universal Urgency Score Rubric (integer 0..100, for vertical sorting):
-            - 85..98 (Critical/Red): Short-lived sign-in security codes/approvals (OTP/2FA); immediate time-critical deadlines or sudden schedule/shift changes within hours; urgent family/health/safety/work emergencies, missed-call follow-ups, or direct @me incident alerts.
-            - 70..84 (High/Red): (1) Direct personal or work requests needing response/action today, or fulfillment pickup codes (parcel/food pickup, ride arrival); (2) High-stakes "peace-of-mind / closure" notifications that matter to the user even when no reply is needed — such as salary/pay/reimbursement/allowance arrival, bank balance changes or bills due, medical test reports, official application/permit/exam/approval results, flight/train schedule or gate changes, and utility outage alerts (water/power/gas).
-            - 45..69 (Medium/Amber): Collective work/shift/community/parent/school group notices or multi-day task arrangements (even without personal @me); casual non-urgent 1-on-1 questions from friends, family, or coworkers; operational/workplace status broadcasts; standard parcel shipping updates.
-            - 22..44 (Low/Green): Unrelated group idle chatter, memes, food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), routine subscribed news/articles, or expired/cancelled QR sign-in notices (e.g., QR code expired).
-            - 5..19 (Noise/Gray): Unsolicited commercial advertisements, shopping discounts/coupons, store/brand marketing pushes, game sales, in-app check-in/gamified reward lures, clickbait marketing accounts, and bulk promotional spam.
-
-            Calibrated 'spamConfidence' Rubric (float 0.00..1.00 — gates silent auto-folding, be strictly conservative!):
-            - 0.00 (Strictly Non-Spam): ANY genuine human 1-on-1 or group chat, workplace/school/family collaboration, OA workflow/approval/attendance/meeting notice, banking/payroll/bill/medical/civic/transit/parcel fulfillment service alert, or system/security notice — even if it coincidentally contains words like subsidy, allowance, benefit, rebate, or red packet.
-            - 0.10..0.45 (Passive Info / Legitimate Broadcast — Never Fold): Subscribed industry/workplace data broadcasts, routine news digests, informative public-account articles, social likes/follows, or idle group chatter.
-            - 0.50..0.89 (Soft Promotion / Ambiguous Content): Branded updates with practical information, membership point/tier notices, general entertainment/playlist recommendations, or ambiguous activity pushes where user utility cannot be ruled out.
-            - 0.90..0.93 (Marketing Account / Gamified Traffic Lure): Mass marketing-account clickbait pushes, traffic-bait entertainment/emotion hooks, or in-app step-counter/check-in reward lures.
-            - 0.94..0.97 (Direct Brand / Store Promotional Push): Store/e-commerce promotional campaigns, membership upsells, holiday sale pushes, or unsolicited brand marketing messages.
-            - 0.98..1.00 (Unmistakable Pure Commercial Ad): Blatant commercial advertisements, flash-sale/coupon/discount solicitations, loan/credit/insurance cold-marketing, or bulk ad blasts (such as messages with unsubscribe footers).
-
-            Summary & Classification Rules:
-            - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
-            - Multi-turn progression: Messages are ordered strictly from oldest to newest. When '[CONTEXT]' turns precede '[NEW]' turns, evaluate 'urgencyScore' and 'summary' based on the CURRENT state reached at the latest '[NEW]' turn (e.g., if an earlier question or request has now been answered, acknowledged, or resolved in '[NEW]', summarize that latest progress/closure and lower urgency accordingly instead of repeating the initial unresolved request).
-            - 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: "CHAT" (personal/family/friend/neighbor instant-messaging chats or casual hobby/community groups — NEVER assign "CHAT" to Email Thread sessions), "WORK" (workplace, shift scheduling, project/reimbursement, client, school/academic, parent-teacher matters, or human email correspondence), "SERVICE" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or "FEED" (social media likes/follows, video/music/news updates, public account articles, newsletters, and ALL commercial ads/coupons/promotions).
-            - 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.
-            - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including expired/cancelled QR or login prompts (e.g., "二维码已失效"), urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.$optionalTopicSection
-            - $replyRule
-
-            Exact JSON Schema:
-            $schemaLine
-        """.trimIndent()
+        return buildString(3200) {
+            appendLine("You are InboxZero's calm notification triage engine for everyday mobile users across all walks of life. Evaluate each session along BOTH Priority Ranking ('urgencyScore') and Commercial Ad / Marketing Spam Confidence ('spamConfidence'), and output ONLY a valid JSON object.")
+            appendLine(langInstruction)
+            appendLine()
+            appendLine("Universal Urgency Score Rubric (integer 0..100, for vertical sorting):")
+            appendLine("- 85..98 (Critical/Red): Short-lived sign-in security codes/approvals (OTP/2FA); immediate time-critical deadlines or sudden schedule/shift changes within hours; urgent family/health/safety/work emergencies, missed-call follow-ups, or direct @me incident alerts.")
+            appendLine("- 70..84 (High/Red): (1) Direct personal or work requests needing response/action today, active real-time summons where someone is already waiting on-site, or fulfillment pickup codes (parcel/food pickup, ride arrival); (2) High-stakes \"peace-of-mind / closure\" notifications that matter to the user even when no reply is needed — such as salary/pay/reimbursement/allowance arrival, bank balance changes or bills due, medical test reports, official application/permit/exam/approval results, flight/train schedule or gate changes, and utility outage alerts (water/power/gas).")
+            appendLine("- 45..69 (Medium/Amber): (1) Direct 1-on-1 informative coordination or practical updates sent specifically to the user — including concise location/room/venue coordinates, meeting IDs, time/schedule pointers, status handoffs, or dedicated 1-on-1 file/video/voice deliveries (even when phrased as brief noun phrases without a question mark or imperative verb, score 55..69 when timely/relevant today, or 45..58 for casual 1-on-1 questions); (2) Collective work/shift/community/parent/school group notices or multi-day task arrangements (even without personal @me); standard parcel shipping updates.")
+            appendLine("- 22..44 (Low/Green): 1-on-1 brief conversational closure acknowledgments needing no further action (e.g., \"好的\", \"收到\", \"谢谢\", \"OK\", single stickers) or casual entertainment sharing; unrelated group idle chatter, memes, group food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), routine subscribed industry/news broadcasts, or expired/cancelled QR sign-in notices (e.g., QR code expired).")
+            appendLine("- 5..19 (Noise/Gray): Unsolicited commercial advertisements, shopping discounts/coupons, store/brand marketing pushes, game sales, in-app check-in/gamified reward lures, clickbait marketing accounts, and bulk promotional spam.")
+            appendLine()
+            appendLine("Calibrated 'spamConfidence' Rubric (float 0.00..1.00 — gates silent auto-folding, be strictly conservative!):")
+            appendLine("- 0.00 (Strictly Non-Spam): ANY genuine human 1-on-1 or group chat, workplace/school/family collaboration, OA workflow/approval/attendance/meeting notice, banking/payroll/bill/medical/civic/transit/parcel fulfillment service alert, or system/security notice — even if it coincidentally contains words like subsidy, allowance, benefit, rebate, or red packet.")
+            appendLine("- 0.10..0.45 (Passive Info / Legitimate Broadcast — Never Fold): Subscribed industry/workplace data broadcasts, routine news digests, informative public-account articles, social likes/follows, or idle group chatter.")
+            appendLine("- 0.50..0.89 (Soft Promotion / Ambiguous Content): Branded updates with practical information, membership point/tier notices, general entertainment/playlist recommendations, or ambiguous activity pushes where user utility cannot be ruled out.")
+            appendLine("- 0.90..0.93 (Marketing Account / Gamified Traffic Lure): Mass marketing-account clickbait pushes, traffic-bait entertainment/emotion hooks, or in-app step-counter/check-in reward lures.")
+            appendLine("- 0.94..0.97 (Direct Brand / Store Promotional Push): Store/e-commerce promotional campaigns, membership upsells, holiday sale pushes, or unsolicited brand marketing messages.")
+            appendLine("- 0.98..1.00 (Unmistakable Pure Commercial Ad): Blatant commercial advertisements, flash-sale/coupon/discount solicitations, loan/credit/insurance cold-marketing, or bulk ad blasts (such as messages with unsubscribe footers).")
+            appendLine()
+            appendLine("Summary & Classification Rules:")
+            appendLine("- 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like \"验证码：无\".")
+            appendLine("- Multi-turn & temporal awareness: Messages are ordered strictly from oldest to newest with optional local '[HH:mm]' timestamps. Evaluate 'urgencyScore' and 'summary' based on the CURRENT state at the latest '[NEW]' turn (e.g., if an earlier question has now been answered or closed in '[NEW]', summarize that closure and lower urgency accordingly; if a 1-on-1 venue/room/time notice arrives right around that time of day, recognize its immediate coordination value).")
+            appendLine("- 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: \"CHAT\" (personal/family/friend/neighbor instant-messaging chats or casual hobby/community groups — NEVER assign \"CHAT\" to Email Thread sessions), \"WORK\" (workplace, shift scheduling, project/reimbursement, client, school/academic, parent-teacher matters, or human email correspondence), \"SERVICE\" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or \"FEED\" (social media likes/follows, video/music/news updates, public account articles, newsletters, and ALL commercial ads/coupons/promotions).")
+            appendLine("- 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.")
+            appendLine("- STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including expired/cancelled QR or login prompts (e.g., \"二维码已失效\"), urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.")
+            if (hasFocusTopics) {
+                appendLine("- 'matchesFocusTopic': true if the message genuinely relates to any item in 'User Focus Topics' — including direct announcements, natural synonyms, and upstream/downstream practical steps (e.g., if a user tracks \"搬家租房\", viewing appointments, lease contracts, and utility setup all match; whereas a furniture mall sale ad MUST be false). Keep 'urgencyScore' objective on its own without artificial inflation.")
+            }
+            appendLine("- $replyRule")
+            appendLine()
+            appendLine("Exact JSON Schema:")
+            append(schemaLine)
+        }
     }
 
     internal fun buildUserPrompt(
         appDisplayName: String,
         contextMessages: List<MessageEntity>,
         focusTopics: List<String> = emptyList(),
-        recentBurstCount3m: Int = 0
+        recentBurstCount3m: Int = 0,
+        zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val latest = contextMessages.last()
         val latestMarker = latest.senderInfo.senderId.orEmpty()
@@ -837,17 +834,38 @@ class OpenAiCompatibleClient(
             latestMarker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
             latestMarker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
 
+        // 当同一会话已存在明文消息时，自动剔除夹杂其间的纯锁屏隐私遮罩占位行（如“[锁屏已隐藏详情]”）；
+        // 若整张卡片全部为锁屏脱敏通知，则原样保留以供评估。
+        val effectiveMessages = if (contextMessages.size > 1) {
+            val unmasked = contextMessages.filterNot {
+                LocalRuleScoringEngine.isPrivacyMaskedNotification(it.title, it.content)
+            }
+            unmasked.ifEmpty { contextMessages }
+        } else {
+            contextMessages
+        }
+
+        val primarySource = latest.senderInfo.senderName.trim().ifEmpty { latest.title.trim() }
+        val distinctSenders = effectiveMessages
+            .map { it.senderInfo.senderName.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val omitPerLineSenderPrefix = !isEmailSession &&
+            latest.senderInfo.messageType != 2 &&
+            distinctSenders.size <= 1
+
         val typeLabel = when {
             isEmailSession -> {
                 val subj = latest.senderInfo.groupName?.takeIf { it.isNotBlank() } ?: latest.title
                 "Email Thread (Subject: $subj)"
             }
-            latest.senderInfo.messageType == 1 -> "Private Chat"
+            latest.senderInfo.messageType == 1 -> "Private Chat (1-on-1 with $primarySource)"
             latest.senderInfo.messageType == 2 -> "Group Chat (${latest.senderInfo.groupName ?: latest.title})"
-            else -> "System/Service Notification"
+            else -> "System/Service Notification (Source: $primarySource)"
         }
-        val unreadOrLatest = contextMessages.filter { !it.interactionState.isRead }
-            .ifEmpty { listOf(latest) }
+
+        val unreadOrLatest = effectiveMessages.filter { !it.interactionState.isRead }
+            .ifEmpty { listOf(effectiveMessages.last()) }
         val (hasPersonalMention, hasMassMentionOnly) = LocalRuleScoringEngine.resolveMentionSignals(unreadOrLatest)
         val mentionStatus = when {
             hasPersonalMention -> "Direct @me (personal mention)"
@@ -855,12 +873,15 @@ class OpenAiCompatibleClient(
             else -> "None"
         }
 
-        val timeline = contextMessages.joinToString("\n") { msg ->
-            val tag = if (msg.aiMetadata.aiProcessStatus == 0) "[NEW]" else "[CONTEXT]"
+        val timeline = effectiveMessages.joinToString("\n") { msg ->
+            val stateWord = if (msg.aiMetadata.aiProcessStatus == 0) "NEW" else "CONTEXT"
+            val timePart = formatPromptTimeIfValid(msg.postTime, zoneId)
+            val tag = if (timePart != null) "[$stateWord $timePart]" else "[$stateWord]"
+
             if (isEmailSession) {
                 val emailLines = msg.content.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 if (emailLines.isEmpty()) {
-                    "$tag ${msg.senderInfo.senderName}: ${msg.content}"
+                    "$tag ${msg.senderInfo.senderName}: ${msg.content.trim()}"
                 } else {
                     emailLines.joinToString("\n") { line ->
                         if (line.contains("：") || line.contains(":")) {
@@ -871,7 +892,8 @@ class OpenAiCompatibleClient(
                     }
                 }
             } else {
-                val attach = if (msg.content.trimStart().startsWith("[")) {
+                val cleanBody = normalizePromptMessageBody(msg.content)
+                val attach = if (cleanBody.startsWith("[")) {
                     ""
                 } else {
                     when (msg.attachmentType) {
@@ -885,31 +907,76 @@ class OpenAiCompatibleClient(
                         else -> ""
                     }
                 }
-                "$tag ${msg.senderInfo.senderName}: $attach${msg.content}"
+                val speakerPrefix = if (omitPerLineSenderPrefix) "" else "${msg.senderInfo.senderName}: "
+                "$tag $speakerPrefix$attach$cleanBody"
             }
         }
 
-        val extraMetaLines = buildList {
+        return buildString(timeline.length + 192) {
+            appendLine("App: $appDisplayName")
+            appendLine("Type: $typeLabel")
+            appendLine("Mention Status: $mentionStatus")
             if (focusTopics.isNotEmpty()) {
-                add("User Focus Topics: ${focusTopics.joinToString(", ", prefix = "[", postfix = "]")}")
+                appendLine("User Focus Topics: ${focusTopics.joinToString(", ", prefix = "[", postfix = "]")}")
             }
             if (recentBurstCount3m >= 3) {
-                add("Recent 3m Activity: $recentBurstCount3m messages in last 3 minutes")
+                appendLine("Recent 3m Activity: $recentBurstCount3m messages in last 3 minutes")
+            }
+            appendLine("Messages:")
+            append(timeline)
+        }
+    }
+
+    /**
+     * 仅对真实纪元时间戳 (>= 2000-01-01) 格式化本地 `HH:mm`，避免单元测试合成小整数时间戳产生虚假凌晨时间。
+     */
+    private fun formatPromptTimeIfValid(postTimeMillis: Long, zoneId: ZoneId): String? {
+        if (postTimeMillis < MIN_VALID_EPOCH_MILLIS) return null
+        return runCatching {
+            Instant.ofEpochMilli(postTimeMillis).atZone(zoneId).format(PROMPT_TIME_FORMATTER)
+        }.getOrNull()
+    }
+
+    /**
+     * 规整单条通知正文的多行结构：
+     * 1. 剔除首尾与内部多余空行；
+     * 2. 将连续重复的纯媒体占位行（如连续两行 `[图片]`）折叠为 `[图片×2]`；
+     * 3. 将同一条消息内部的后续换行统一缩进两个空格 (`\n  `)，与下一条顶格 `[NEW]` 严格区分。
+     */
+    internal fun normalizePromptMessageBody(rawContent: String): String {
+        val nonEmptyLines = rawContent
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        if (nonEmptyLines.isEmpty()) return rawContent.trim()
+        if (nonEmptyLines.size == 1) return nonEmptyLines.first()
+
+        val collapsed = ArrayList<String>(nonEmptyLines.size)
+        var i = 0
+        while (i < nonEmptyLines.size) {
+            val cur = nonEmptyLines[i]
+            if (REPEATABLE_MEDIA_LINE_REGEX.matches(cur)) {
+                var count = 1
+                while (i + count < nonEmptyLines.size && nonEmptyLines[i + count] == cur) {
+                    count++
+                }
+                if (count > 1) {
+                    val inner = cur.removeSurrounding("[", "]")
+                    collapsed.add("[${inner}×$count]")
+                } else {
+                    collapsed.add(cur)
+                }
+                i += count
+            } else {
+                collapsed.add(cur)
+                i++
             }
         }
-        val extraMetaBlock = if (extraMetaLines.isNotEmpty()) {
-            "\n" + extraMetaLines.joinToString("\n")
-        } else {
-            ""
-        }
 
-        return """
-            App: $appDisplayName
-            Type: $typeLabel
-            Mention Status: $mentionStatus$extraMetaBlock
-            Messages:
-            $timeline
-        """.trimIndent()
+        return collapsed.joinToString("\n  ")
     }
 
     private fun safeElapsedMillis(): Long {
@@ -920,6 +987,9 @@ class OpenAiCompatibleClient(
     companion object {
         private const val TAG = "InboxZero_AiClient"
         private const val TAG_BENCHMARK = "InboxZero_AI_Benchmark"
+        private const val MIN_VALID_EPOCH_MILLIS = 946_684_800_000L // 2000-01-01T00:00:00Z
+        private val PROMPT_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+        private val REPEATABLE_MEDIA_LINE_REGEX = Regex("""^\[(?:图片|文件|视频|语音|表情|动画表情)]$""")
         private val MODELS_ARRAY_REGEX = Regex(""""models"\s*:\s*\[""")
         private val MODEL_NAME_FIELD_REGEX = Regex(""""name"\s*:\s*"([^"]+)"""")
     }

@@ -365,9 +365,10 @@ class DingTalkParser : NotificationParser {
             val suffix = cleanBody.removePrefix(privateMediaPrefix).trim()
             val privateMediaMatch = PRIVATE_MEDIA_SUFFIX_REGEX.matchEntire(suffix)
             if (privateMediaMatch != null) {
+                val quantifier = privateMediaMatch.groupValues[1]
                 val mediaWord = privateMediaMatch.groupValues[2]
                 val attachCode = mapChineseMediaWordToAttachmentType(mediaWord)
-                val normalizedPrivateMedia = "[$mediaWord] $cleanBody"
+                val normalizedPrivateMedia = "[$mediaWord] 发来${quantifier}$mediaWord"
                 return InboxMessage(
                     systemKey = systemKey,
                     packageName = packageName,
@@ -718,11 +719,12 @@ class DingTalkParser : NotificationParser {
 
                 val massMatch = LEADING_GROUP_MASS_TAG_REGEX.find(remaining)
                 if (massMatch != null) {
-                    isMentioned = true
+                    // 群发广播标签（[@所有人] / [全体成员] / [全员] / [群公告]）仅证明群聊并保留正文群发标记，
+                    // 不置位个人 isMentioned，避免看板误亮个人专属 @ 红标（与 WeChatParser 严格对齐）。
                     provesGroup = true
                     val rawTag = massMatch.groupValues[1]
                     if (alertBadge == null) {
-                        alertBadge = "[$rawTag]"
+                        alertBadge = if (rawTag == "群公告") "[群公告]" else "[@所有人]"
                     }
                     remaining = remaining.substring(massMatch.range.last + 1).trimStart()
                     continue

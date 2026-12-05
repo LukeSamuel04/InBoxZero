@@ -224,6 +224,15 @@ class CloudApiAdaptersAndPersistenceTest {
         assertEquals(ModelThinkingDialect.MANDATORY_REASONING, proSpec.dialect)
         assertFalse(proSpec.includeReasoningEffortNone)
         assertEquals(2_048, proSpec.maxOutputTokens)
+
+        val deepseekFlashEndpoint = AiEndpointConfig(
+            baseUrl = "https://api.deepseek.com/v1",
+            apiKey = "sk-test",
+            modelName = "deepseek-flash"
+        )
+        val dsFlashSpec = adapter.resolveRequestSpec(deepseekFlashEndpoint)
+        assertEquals(ModelThinkingDialect.HYBRID_DISABLE_THINKING, dsFlashSpec.dialect)
+        assertTrue(dsFlashSpec.includeReasoningEffortNone)
     }
 
     @Test

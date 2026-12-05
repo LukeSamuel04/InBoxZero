@@ -40,7 +40,7 @@ object LocalRuleScoringEngine {
     const val BURST_WINDOW_MILLIS: Long = 3L * 60L * 1_000L
 
     private val MASS_MENTION_MARKERS = listOf(
-        "@所有人", "@全体成员", "[群公告]", "[有全体消息]", "@all", "@everyone", "@here"
+        "@所有人", "@全体成员", "[群公告]", "[有全体消息]", "[全员]", "[@全员]", "@all", "@everyone", "@here"
     )
 
     private val MISSED_CALL_KEYWORDS = listOf(
