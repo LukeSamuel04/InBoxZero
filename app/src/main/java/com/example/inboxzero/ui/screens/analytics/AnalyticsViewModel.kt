@@ -28,16 +28,10 @@ class AnalyticsViewModel(
         repository.getMessagesSinceFlow(windowStartMillis),
         userPreferenceSettings.isAutoFoldNoise,
         userPreferenceSettings.thresholdIndex
-    ) { messages, isAutoFold, thresholdIdx ->
-        val thresholdScore = when (thresholdIdx) {
-            0 -> 20
-            1 -> 40
-            2 -> 60
-            else -> 40
-        }
+    ) { messages, isAutoFold, _ ->
         InboxAnalyticsEngine.computeSnapshot(
             messages = messages,
-            currentThreshold = thresholdScore,
+            currentThreshold = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
             isAutoFoldEnabled = isAutoFold
         )
     }.stateIn(

@@ -269,19 +269,14 @@ class DingTalkParser : NotificationParser {
             )
         }
 
-        // 3.6 播报类机器人 / 公告服务频道（如 #32 "开奖公告" -> "开奖公告讯息: 【浙江体彩】..."）
+        // 3.6 播报类机器人 / 公告服务频道（结构特征：标题与正文前缀同源重复，如 "XX公告" -> "XX公告讯息: ..."）
         val botStrippedBody = stripRedundantBroadcastPrefix(cleanTitle, cleanBody)
         if (botStrippedBody != null || (isBroadcastChannelTitle(cleanTitle) && !provesGroupByTag && !isSystemGroup)) {
             val finalBotBody = botStrippedBody ?: cleanBody
-            val botCategory = if (LOTTERY_OR_PROMO_BROADCAST_REGEX.containsMatchIn(finalBotBody)) {
-                AppCategory.FEED.code
-            } else {
-                AppCategory.WORK.code
-            }
             return InboxMessage(
                 systemKey = systemKey,
                 packageName = packageName,
-                appCategory = botCategory,
+                appCategory = AppCategory.WORK.code,
                 postTime = postTime,
                 title = cleanTitle,
                 content = finalBotBody,
@@ -592,10 +587,10 @@ class DingTalkParser : NotificationParser {
             "http", "https", "dingtalk"
         )
 
-        // 仅将长度 >= 3 且明确以组织群组词尾结尾的标题标为免查库确凿群组；
+        // 仅将长度 >= 3 且明确以通用组织群组词尾结尾的标题标为免查库确凿群组；
         // 其余标题（含可能带“会/科/室”单字的同事人名如“王会”或随意短标题如“周末球局”）一律输出 DT_GROUP_CANDIDATE，交由数据库单聊历史状态机兜底核验。
         private val UNAMBIGUOUS_GROUP_TITLE_REGEX = Regex(
-            """^.{2,}(?:群|组|部|委员会|专班|办公室|讨论区|工作坊|项目部|指挥部|管理中心|技术管理)$"""
+            """^.{2,}(?:群|组|部|中心|团队|委员会|专班|办公室|讨论区|工作坊|项目部|指挥部)$"""
         )
 
         private val GROUP_MEDIA_ACTION_REGEX = Regex(
@@ -612,10 +607,6 @@ class DingTalkParser : NotificationParser {
 
         private val MEETING_OR_CALL_ALERT_REGEX = Regex(
             """(邀请你(?:加入|参与)?(?:视频会议|语音通话|语音会议)|视频会议正在进行|向你发起(?:语音|视频)通话)"""
-        )
-
-        private val LOTTERY_OR_PROMO_BROADCAST_REGEX = Regex(
-            """(开奖号码|全国销售额|今日步数|优惠券|限时秒杀|福利)"""
         )
 
         private val APPROVAL_FLOW_COUNT_SUFFIX_REGEX = Regex(

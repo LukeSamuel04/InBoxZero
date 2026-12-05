@@ -24,6 +24,7 @@ data class InboxSession(
     val isDegradedFallback: Boolean = false,
     val urgencyScore: Int = 0,
     val aiScore: Int? = null,
+    val spamConfidence: Float? = null,
     val aiSummary: String? = null,
 
     // 4. 强时效金色即时卡片专属属性 (验证码 / 登录确认 / 动态口令)

@@ -264,7 +264,7 @@ class DingTalkParserTest {
         assertEquals("💔TA说：再不来，就要把心碎给你看", m304.content)
         assertFalse(m304.isMentioned)
 
-        // 样本 #32：开奖公告剥除冗余 "开奖公告讯息: " 前缀
+        // 样本 #32：播报类频道仅剥除结构冗余前缀并标为系统服务通知 (messageType=3)，保持钉钉中立 WORK 分类（零业务词硬编码）
         val m32 = parser.parseFields(
             systemKey = "0|com.alibaba.android.rimet|56|8|10224",
             packageName = DingTalkParser.DINGTALK_PACKAGE,
@@ -275,7 +275,7 @@ class DingTalkParserTest {
             tickerText = "开奖公告"
         )
         assertEquals(3, m32.messageType)
-        assertEquals(AppCategory.FEED.code, m32.appCategory)
+        assertEquals(AppCategory.WORK.code, m32.appCategory)
         assertEquals("开奖公告", m32.senderName)
         assertEquals("【浙江体彩】胜负游戏第26175期，开奖号码：3 3 0", m32.content)
 
@@ -343,7 +343,8 @@ class DingTalkParserTest {
         assertTrue(colleagueNamedWangHui.senderId!!.startsWith(DingTalkParser.DINGTALK_CANDIDATE_GROUP_MARKER))
         assertTrue(DingTalkParser.hasExplicitGroupTitleCue("后勤组"))
         assertTrue(DingTalkParser.hasExplicitGroupTitleCue("技术部"))
-        assertTrue(DingTalkParser.hasExplicitGroupTitleCue("浙江体彩技术管理"))
+        assertTrue(DingTalkParser.hasExplicitGroupTitleCue("研发管理中心"))
+        assertFalse(DingTalkParser.hasExplicitGroupTitleCue("浙江体彩技术管理"))
         assertFalse(DingTalkParser.hasExplicitGroupTitleCue("王会"))
     }
 }

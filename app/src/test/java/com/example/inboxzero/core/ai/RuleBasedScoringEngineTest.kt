@@ -5,6 +5,8 @@ import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
+import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -42,6 +44,8 @@ class RuleBasedScoringEngineTest {
         aiProcessStatus: Int = 0,
         urgencyScore: Int? = null,
         aiScore: Int? = null,
+        spamConfidence: Float? = null,
+        senderId: String? = null,
         userFeedbackState: Int = 0
     ): MessageEntity {
         return MessageEntity(
@@ -58,12 +62,14 @@ class RuleBasedScoringEngineTest {
                 messageType = messageType,
                 isMentioned = isMentioned,
                 groupName = groupName,
-                senderName = senderName
+                senderName = senderName,
+                senderId = senderId
             ),
             aiMetadata = AiMetadata(
                 aiProcessStatus = aiProcessStatus,
                 urgencyScore = urgencyScore,
-                aiScore = aiScore
+                aiScore = aiScore,
+                spamConfidence = spamConfidence
             ),
             interactionState = InteractionState(isRead = false),
             feedbackRecord = UserFeedbackRecord(userFeedbackState = userFeedbackState)
@@ -376,13 +382,17 @@ class RuleBasedScoringEngineTest {
     fun universalPrompt_hasZeroTestSetLeakageAndDistinguishesMassMentionFromPersonalMention() {
         val sysWithTopic = client.buildSystemPrompt(AppLanguage.ZH, isReplyableChat = true, hasFocusTopics = true)
 
-        // 严格防测试集泄题断言：System Prompt 绝不包含任何校园/特定考题专有词汇
+        // 严格防测试集泄题断言：System Prompt 绝不包含任何校园/特定受试者职业专有词汇（如开奖、体彩、钉钉运动等）
         assertFalse(sysWithTopic.contains("研究生"))
         assertFalse(sysWithTopic.contains("秋招面试"))
         assertFalse(sysWithTopic.contains("lab emergencies"))
         assertFalse(sysWithTopic.contains("mentor"))
+        assertFalse(sysWithTopic.contains("lottery", ignoreCase = true))
+        assertFalse(sysWithTopic.contains("开奖"))
+        assertFalse(sysWithTopic.contains("体彩"))
+        assertFalse(sysWithTopic.contains("钉钉运动"))
         assertTrue(sysWithTopic.contains("peace-of-mind"))
-        assertTrue(sysWithTopic.contains("isPromoOrSpam"))
+        assertTrue(sysWithTopic.contains("spamConfidence"))
         assertTrue(sysWithTopic.contains("matchesFocusTopic"))
 
         // 验证 @所有人 广播与精确个人 @me 在 User Prompt 中的三态区分
@@ -420,7 +430,7 @@ class RuleBasedScoringEngineTest {
               "model": "models/gemini-flash-latest",
               "choices": [{
                 "message": {
-                  "content": "{\"urgencyScore\": 76, \"category\": \"SERVICE\", \"isAuthCodeOrPrompt\": false, \"isPromoOrSpam\": false, \"matchesFocusTopic\": true, \"summary\": \"消化内科检测报告已出，可在线查看\", \"smartReplies\": []}"
+                  "content": "{\"urgencyScore\": 76, \"spamConfidence\": 0.0, \"category\": \"SERVICE\", \"isAuthCodeOrPrompt\": false, \"matchesFocusTopic\": true, \"summary\": \"消化内科检测报告已出，可在线查看\", \"smartReplies\": []}"
                 }
               }]
             }
@@ -431,9 +441,192 @@ class RuleBasedScoringEngineTest {
             isReplyableChat = false
         )
         assertEquals(76, parsed.aiScore)
+        assertEquals(0.0f, parsed.spamConfidence, 0.001f)
         assertEquals(AppCategory.SERVICE, parsed.suggestedCategory)
         assertFalse(parsed.isPromoOrSpam)
         assertTrue(parsed.matchesFocusTopic)
+    }
+
+    @Test
+    fun strictnessTiers_098_094_090_gateAutoFoldingAndFloorNonFoldedAbove22() {
+        assertEquals(0.98f, UserPreferenceSettings.spamFoldThresholdForIndex(0), 0.0001f)
+        assertEquals(0.94f, UserPreferenceSettings.spamFoldThresholdForIndex(1), 0.0001f)
+        assertEquals(0.90f, UserPreferenceSettings.spamFoldThresholdForIndex(2), 0.0001f)
+
+        val pushEntity = listOf(
+            buildEntity(
+                packageName = "com.xingin.xhs",
+                appCategory = AppCategory.FEED.code,
+                messageType = 3,
+                senderName = "穿搭好物号",
+                title = "穿搭好物号",
+                content = "早秋风衣合集来啦，戳进来看看今天穿什么"
+            )
+        )
+        val noRules = RuleEngineEvaluator.matchSessionRules(pushEntity, emptyList())
+        val localEval = LocalRuleScoringEngine.evaluate(pushEntity, 1, noRules)
+
+        // 营销号置信度 0.92：在 0.98 与默认 0.94 下均不折叠（保底 >=22 留在主看板底部），仅在 0.90 档位下折叠 (<20)
+        val at098 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 16,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.92f,
+            spamFoldThreshold = 0.98f
+        )
+        val at094 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 16,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.92f,
+            spamFoldThreshold = 0.94f
+        )
+        val at090 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 16,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.92f,
+            spamFoldThreshold = 0.90f
+        )
+        assertEquals(22, at098.finalScore)
+        assertEquals(22, at094.finalScore)
+        assertEquals(16, at090.finalScore)
+        assertEquals("P4_HIGH_CONF_SPAM_FOLD", at090.appliedPolicyTag)
+
+        // 商城促销 0.95：在默认 0.94 下折叠，在极严 0.98 下不折叠
+        val storeAt094 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 15,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.95f,
+            spamFoldThreshold = 0.94f
+        )
+        val storeAt098 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 15,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.95f,
+            spamFoldThreshold = 0.98f
+        )
+        assertEquals(15, storeAt094.finalScore)
+        assertEquals(22, storeAt098.finalScore)
+
+        // 铁证纯商业广告 0.99：即使在极严 0.98 下也自动折叠；即便模型给 aiScore=28 也会压入 <=18 折叠舱
+        val blatantAd = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 28,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.99f,
+            spamFoldThreshold = 0.98f
+        )
+        assertEquals(18, blatantAd.finalScore)
+
+        // 存量会话 0-Token 实时切换严格度重算验证
+        val savedMarketingMsg = pushEntity.first().copy(
+            aiMetadata = AiMetadata(
+                aiProcessStatus = 1,
+                urgencyScore = 22,
+                aiScore = 16,
+                spamConfidence = 0.92f
+            )
+        )
+        val rescoredTo090 = RuleEngineEvaluator.recomputeExistingSessionScore(
+            chronologicalMessages = listOf(savedMarketingMsg),
+            recentCountIn3m = 1,
+            enabledRules = emptyList(),
+            spamFoldThreshold = 0.90f
+        )
+        val rescoredBackTo094 = RuleEngineEvaluator.recomputeExistingSessionScore(
+            chronologicalMessages = listOf(savedMarketingMsg.copy(aiMetadata = savedMarketingMsg.aiMetadata.copy(urgencyScore = 16))),
+            recentCountIn3m = 1,
+            enabledRules = emptyList(),
+            spamFoldThreshold = 0.94f
+        )
+        assertEquals(16, rescoredTo090!!.updatedUrgencyScore)
+        assertEquals(22, rescoredBackTo094!!.updatedUrgencyScore)
+    }
+
+    @Test
+    fun hardGuardrails_protectImGroupChatDingTalkOaAndPrivacyMaskFromFalseAutoFold() {
+        // 1. 荣耀短信锁屏/免打扰隐私遮蔽 ("敏感数据已隐藏") -> 即使小模型误给 spamConfidence=0.99, aiScore=15，也强制保护 >= 48 不折叠！
+        val maskedSms = listOf(
+            buildEntity(
+                packageName = "com.hihonor.mms",
+                appCategory = AppCategory.SERVICE.code,
+                messageType = 3,
+                senderName = "10698000",
+                title = "短信",
+                content = "敏感数据已隐藏"
+            )
+        )
+        val maskMatch = RuleEngineEvaluator.matchSessionRules(maskedSms, emptyList())
+        val maskLocal = LocalRuleScoringEngine.evaluate(maskedSms, 1, maskMatch)
+        assertTrue(maskLocal.isPrivacyMasked)
+        assertFalse(maskLocal.isEligibleForAiAutoFold)
+        assertTrue(maskLocal.ruleScore >= 48)
+
+        val maskOnline = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 15,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = maskMatch,
+            localEval = maskLocal,
+            spamConfidence = 0.99f,
+            spamFoldThreshold = 0.90f
+        )
+        assertTrue(maskOnline.finalScore >= 48)
+
+        // 2. 真实微信/钉钉群聊 (messageType = 2) -> 未被用户拉黑时绝不因 AI 单方置信度折叠
+        val realGroup = listOf(
+            buildEntity(
+                packageName = "com.tencent.mm",
+                appCategory = AppCategory.CHAT.code,
+                messageType = 2,
+                groupName = "小区业主群",
+                senderName = "邻居老王",
+                content = "转发：超市鸡蛋打折"
+            )
+        )
+        val groupMatch = RuleEngineEvaluator.matchSessionRules(realGroup, emptyList())
+        val groupLocal = LocalRuleScoringEngine.evaluate(realGroup, 1, groupMatch)
+        assertFalse(groupLocal.isEligibleForAiAutoFold)
+        val groupOnline = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 14,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = groupMatch,
+            localEval = groupLocal,
+            spamConfidence = 0.99f,
+            spamFoldThreshold = 0.90f
+        )
+        assertEquals(22, groupOnline.finalScore)
+
+        // 3. 钉钉 OA 审批通知 -> 受确定性办公护栏保护，绝不自动折叠
+        val dingOa = listOf(
+            buildEntity(
+                packageName = DingTalkParser.DINGTALK_PACKAGE,
+                appCategory = AppCategory.WORK.code,
+                messageType = 3,
+                senderName = "工作通知 · 某研发中心",
+                senderId = "${DingTalkParser.DINGTALK_OA_APPROVAL_MARKER}|工作通知 · 某研发中心",
+                content = "[审批]报销申请单"
+            )
+        )
+        val oaMatch = RuleEngineEvaluator.matchSessionRules(dingOa, emptyList())
+        val oaLocal = LocalRuleScoringEngine.evaluate(dingOa, 1, oaMatch)
+        assertFalse(oaLocal.isEligibleForAiAutoFold)
     }
 
     @Test

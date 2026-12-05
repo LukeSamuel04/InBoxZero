@@ -1,5 +1,7 @@
 package com.example.inboxzero.core.ai.rules
 
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
 import java.util.Locale
@@ -17,7 +19,11 @@ data class LocalRuleEvaluation(
     /** 是否包含精确指向个人的 @我（已剔除 @所有人 / @全体成员 群发广播） */
     val hasPersonalMention: Boolean,
     /** 若命中黑名单屏蔽词，在离线无大模型状态下是否被「四不拦」安全伞豁免 */
-    val isMuteKeywordExemptedOffline: Boolean
+    val isMuteKeywordExemptedOffline: Boolean,
+    /** 是否为系统锁屏/OTP隐私保护遮蔽通知（如“敏感数据已隐藏”），严禁误判为垃圾折叠 */
+    val isPrivacyMasked: Boolean = false,
+    /** 是否允许在无黑名单命中时仅凭 AI 极高垃圾置信度自动折叠（排除真实群聊、@我、未接来电、隐私脱敏、钉钉OA与确凿同事私聊） */
+    val isEligibleForAiAutoFold: Boolean = true
 )
 
 /**
@@ -86,6 +92,15 @@ object LocalRuleScoringEngine {
         "顺丰", "快递", "派送", "驿站", "快递柜"
     )
 
+    private val PRIVACY_MASK_MARKERS = listOf(
+        "敏感数据已隐藏",
+        "已隐藏敏感通知内容",
+        "内容已隐藏",
+        "锁屏隐藏通知内容",
+        "[锁屏已隐藏详情]",
+        "的通知内容已隐藏"
+    )
+
     private val ALL_LEGITIMATE_AFFAIR_KEYWORDS: List<String> =
         (HIGH_CLOSURE_AFFAIR_KEYWORDS + COLLECTIVE_ROUTINE_AFFAIR_KEYWORDS + CRITICAL_CREDENTIAL_KEYWORDS).distinct()
 
@@ -108,7 +123,8 @@ object LocalRuleScoringEngine {
 
         val (hasPersonalMention, hasMassMentionOnly) = resolveMentionSignals(unreadOrLatest)
         val isMissedCall = hasMissedCallSignal(combinedLower)
-        val hasPromoTail = looksLikeObviousPromoNoise(combinedLower)
+        val isPrivacyMasked = isPrivacyMaskedNotification(latest.title, latest.content)
+        val hasPromoTail = !isPrivacyMasked && looksLikeObviousPromoNoise(combinedLower)
         val hasHighClosureAffair = !hasPromoTail && HIGH_CLOSURE_AFFAIR_KEYWORDS.any { combinedLower.contains(it) }
         val hasRoutineAffair = !hasPromoTail && COLLECTIVE_ROUTINE_AFFAIR_KEYWORDS.any { combinedLower.contains(it) }
 
@@ -124,7 +140,7 @@ object LocalRuleScoringEngine {
         )
 
         val isExemptedOffline = if (ruleMatch.hasBlacklistKeywordHit) {
-            isProtectedByFourDontBlockUmbrella(
+            isPrivacyMasked || isProtectedByFourDontBlockUmbrella(
                 chronologicalMessages = chronologicalMessages,
                 ruleMatch = ruleMatch,
                 hasPersonalMention = hasPersonalMention,
@@ -140,13 +156,31 @@ object LocalRuleScoringEngine {
             title = latest.title,
             content = latest.content
         )
+        val senderMarker = latest.senderInfo.senderId.orEmpty()
+        val isEmailSession = EmailParser.isEmailPackage(latest.packageName) ||
+            senderMarker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+            senderMarker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+        val isRealImGroupChat = (latest.senderInfo.messageType == 2) && !isEmailSession
+        val isDingTalkProtectedWorkOrPrivate =
+            senderMarker == DingTalkParser.DINGTALK_CONFIRMED_PRIVATE_MARKER ||
+                senderMarker.startsWith(DingTalkParser.DINGTALK_OA_APPROVAL_MARKER) ||
+                senderMarker == DingTalkParser.DINGTALK_APPROVAL_ASSISTANT_MARKER
+        val isEligibleForAiAutoFold = !hasAuthSignal &&
+            !isMissedCall &&
+            !hasPersonalMention &&
+            !isPrivacyMasked &&
+            !isRealImGroupChat &&
+            !isDingTalkProtectedWorkOrPrivate
+
         if (ruleMatch.shouldShortCircuitHardBlacklist && !hasAuthSignal) {
             return LocalRuleEvaluation(
                 ruleScore = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
                 poissonScore = poissonDelta,
                 isMissedCall = isMissedCall,
                 hasPersonalMention = hasPersonalMention,
-                isMuteKeywordExemptedOffline = false
+                isMuteKeywordExemptedOffline = false,
+                isPrivacyMasked = isPrivacyMasked,
+                isEligibleForAiAutoFold = false
             )
         }
 
@@ -161,6 +195,7 @@ object LocalRuleScoringEngine {
             CRITICAL_CREDENTIAL_KEYWORDS.any { combinedLower.contains(it) } && !hasPromoTail -> 82
             hasPersonalMention -> 76
             hasHighClosureAffair -> 72
+            isPrivacyMasked -> 48
             hasMassMentionOnly && (category == AppCategory.WORK || hasRoutineAffair) -> 62
             hasMassMentionOnly -> 50
             latest.senderInfo.messageType == 1 && (category == AppCategory.WORK || hasRoutineAffair) -> 64
@@ -175,8 +210,11 @@ object LocalRuleScoringEngine {
             baseScore = minOf(baseScore, 14)
         }
 
-        // 叠加 3 分钟突发修正量
+        // 叠加 3 分钟突发修正量；非确凿促销且未命中屏蔽词拦截的常规会话保底 >= 22 分，绝不在离线态误折进杂音舱
         var computedScore = (baseScore + poissonDelta).coerceIn(5, 96)
+        if (!hasPromoTail) {
+            computedScore = maxOf(computedScore, RuleEngineEvaluator.NON_FOLDED_MIN_SCORE)
+        }
 
         // 3. 叠加显式白名单（保底微梯度） / 关注话题字面命中 / 离线屏蔽词双重护栏
         when {
@@ -196,7 +234,9 @@ object LocalRuleScoringEngine {
             poissonScore = poissonDelta,
             isMissedCall = isMissedCall,
             hasPersonalMention = hasPersonalMention,
-            isMuteKeywordExemptedOffline = isExemptedOffline
+            isMuteKeywordExemptedOffline = isExemptedOffline,
+            isPrivacyMasked = isPrivacyMasked,
+            isEligibleForAiAutoFold = isEligibleForAiAutoFold
         )
     }
 
@@ -272,6 +312,14 @@ object LocalRuleScoringEngine {
         }
 
         return false
+    }
+
+    fun isPrivacyMaskedNotification(title: String, content: String): Boolean {
+        val trimmedContent = content.trim()
+        val combined = "$title $trimmedContent"
+        return PRIVACY_MASK_MARKERS.any { marker ->
+            trimmedContent == marker || combined.contains(marker)
+        }
     }
 
     fun looksLikeObviousPromoNoise(textLower: String): Boolean {

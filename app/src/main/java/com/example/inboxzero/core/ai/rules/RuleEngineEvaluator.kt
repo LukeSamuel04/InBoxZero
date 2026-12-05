@@ -52,22 +52,28 @@ data class LiveSessionRescoreOutcome(
 /**
  * 神经符号规则匹配与优先级融合裁决器 (Neuro-Symbolic Rule Engine Evaluator)
  *
- * 严格优先级契约（P0 -> P4）：
+ * 严格优先级契约（P0 -> P5）：
  * - P0 短效安全金卡（登录验证码 / 二次确认）：固定 `100` 分；
- * - 硬来源黑名单短路（拉黑联系人/群组、拉黑整包应用，且无白名单覆盖）：固定 `10` 分 (`status = 2`)；
- * - P1 显式白名单（含群聊内 VIP 发言人穿透、白名单关键词、白名单应用）：保底 `max(aiScore, 88)`；
- * - P2 `✦ 关注话题` 语义命中（`matchesFocusTopic == true && !isPromoOrSpam`）：保底 `max(aiScore, 82)`；
- * - P3 黑名单「屏蔽词」双重确认：
- *   - `hasBlacklistKeywordHit && isPromoOrSpam == true` -> 压降至 `10` 分；
- *   - `hasBlacklistKeywordHit && isPromoOrSpam == false` -> 100% 正事豁免，分文不扣；
- * - P4 常规会话混合微调：未接来电保底 `78` 分，私聊连发急事 / 无 `@我` 水群刷屏温和叠加突发修正。
+ * - 硬来源黑名单短路（拉黑联系人/群组、静默整包应用，且无白名单覆盖）：固定 `10` 分 (`status = 2`)；
+ * - P1 硬性白名单（VIP 联系人/群组穿透、必看关键词、白名单应用）：保底提分至 `86..96`（绝不折叠）；
+ * - P2 软性白名单 `✦ 关注话题`（`matchesFocusTopic == true && spamConfidence < 0.50`）：保底提分至 `78..88`（绝不折叠）；
+ * - P3 软性黑名单「屏蔽关键词」双重确认：
+ *   - `hasBlacklistKeywordHit && spamConfidence >= 0.50` -> 压降至 `10` 分折叠；
+ *   - `hasBlacklistKeywordHit && spamConfidence < 0.50` -> 100% 正事豁免，分文不扣；
+ * - P4 纯 AI 高置信度商业广告/营销号折叠门控：
+ *   - `spamConfidence >= spamFoldThreshold (0.98 / 0.94 / 0.90)` 且满足免误伤护栏 -> 压入 `5..18` 分进杂音折叠舱；
+ * - P5 常规非垃圾会话：叠加未接来电与突发频率微调后保底 `>= 22` 分，始终留在主看板按分排序，绝不误折。
  */
 object RuleEngineEvaluator {
 
     const val HARD_BLACKLIST_SCORE: Int = 10
+    const val NOISE_VAULT_SCORE_CEILING: Int = 20
+    const val NON_FOLDED_MIN_SCORE: Int = 22
     const val WHITELIST_MIN_SCORE: Int = 86
     const val FOCUS_TOPIC_MIN_SCORE: Int = 78
     const val MISSED_CALL_MIN_SCORE: Int = 78
+    const val SOFT_MUTE_SPAM_THRESHOLD: Float = 0.50f
+    const val DEFAULT_AI_SPAM_FOLD_THRESHOLD: Float = 0.94f
     const val MAX_PROMPT_FOCUS_TOPICS: Int = 8
     private const val MAX_TOPIC_CHAR_LEN: Int = 28
 
@@ -207,17 +213,23 @@ object RuleEngineEvaluator {
     }
 
     /**
-     * 阶段 4：在线神经符号融合裁决（大模型只提供纯语义分与客观布尔判断，本地确定性执掌生杀大权）
+     * 阶段 4：在线神经符号融合裁决（解耦排序分数 `urgencyScore` 与静默折叠门控 `spamConfidence`）
      */
     fun arbitrateOnlineScore(
         aiScore: Int,
         isGoldenAuth: Boolean,
-        isPromoOrSpam: Boolean,
+        isPromoOrSpam: Boolean = false,
         matchesFocusTopic: Boolean,
         ruleMatch: SessionRuleMatchSummary,
-        localEval: LocalRuleEvaluation
+        localEval: LocalRuleEvaluation,
+        spamConfidence: Float? = null,
+        spamFoldThreshold: Float = DEFAULT_AI_SPAM_FOLD_THRESHOLD
     ): FinalScoreDecision {
         val clampedAi = aiScore.coerceIn(0, 100)
+        val effectiveSpamConfidence = (spamConfidence ?: if (isPromoOrSpam) 0.95f else 0.0f)
+            .coerceIn(0.0f, 1.0f)
+        val effectiveFoldCutoff = spamFoldThreshold.coerceIn(0.50f, 1.0f)
+        val isLikelyPromo = effectiveSpamConfidence >= SOFT_MUTE_SPAM_THRESHOLD
 
         // P0：短效安全验证码 / 登录二次确认最高特权置顶
         if (isGoldenAuth) {
@@ -235,7 +247,7 @@ object RuleEngineEvaluator {
             )
         }
 
-        // P1：显式高优白名单保底微梯度提权（VIP 联系人/群组、群内 VIP 发言穿透、白名单关键词、白名单应用 -> 86..96）
+        // P1：硬性高优白名单保底微梯度提权（VIP 联系人/群组、群内 VIP 发言穿透、必看关键词、白名单应用 -> 86..96，绝不折叠）
         if (ruleMatch.hasExplicitWhitelistHit) {
             return FinalScoreDecision(
                 finalScore = computeWhitelistBoostScore(clampedAi),
@@ -243,62 +255,79 @@ object RuleEngineEvaluator {
             )
         }
 
-        // P2：✦ 关注话题 AI 语义命中微梯度提权（要求非商业垃圾推销 -> 78..88）
-        if (ruleMatch.activeFocusTopics.isNotEmpty() && matchesFocusTopic && !isPromoOrSpam) {
+        // P2：软性白名单 ✦ 关注话题 AI 语义命中微梯度提权（要求非商业垃圾推销 spamConfidence < 0.50 -> 78..88，绝不折叠）
+        if (ruleMatch.activeFocusTopics.isNotEmpty() && matchesFocusTopic && !isLikelyPromo) {
             return FinalScoreDecision(
                 finalScore = computeFocusTopicBoostScore(clampedAi),
                 appliedPolicyTag = "P2_FOCUS_TOPIC"
             )
         }
 
-        // P3：黑名单「屏蔽词」双重确认拦截（仅在确属广告/垃圾闲讯时降为 10 分，正事 100% 豁免！）
+        // P3：软性黑名单「屏蔽关键词」双重确认拦截（仅当 spamConfidence >= 0.50 且非隐私遮蔽时降为 10 分折叠，正事 100% 豁免！）
         if (ruleMatch.hasBlacklistKeywordHit) {
-            if (isPromoOrSpam) {
+            if (isLikelyPromo && !localEval.isPrivacyMasked) {
                 return FinalScoreDecision(
                     finalScore = HARD_BLACKLIST_SCORE,
                     appliedPolicyTag = "P3_PROMO_MUTE_KEYWORD"
                 )
             }
-            // isPromoOrSpam == false -> 如“研究生国家助研补贴通知”，触发正事自动豁免，不扣任何分数，继续走常规混合逻辑
+            // spamConfidence < 0.50 -> 如“研究生国家助研补贴通知”，触发正事自动豁免，不扣任何分数
         }
 
-        // P4：常规会话（未接来电保底 + 3 分钟突发频率温和微调）
+        // P4：纯 AI 极高置信度商业广告/营销号折叠门控（spamConfidence >= 0.98 / 0.94 / 0.90 且通过本地免误伤护栏）
+        if (localEval.isEligibleForAiAutoFold && effectiveSpamConfidence >= effectiveFoldCutoff) {
+            val foldedNoiseScore = minOf(clampedAi, NOISE_VAULT_SCORE_CEILING - 2).coerceIn(5, NOISE_VAULT_SCORE_CEILING - 2)
+            return FinalScoreDecision(
+                finalScore = foldedNoiseScore,
+                appliedPolicyTag = "P4_HIGH_CONF_SPAM_FOLD"
+            )
+        }
+
+        // P5：常规非折叠会话（未接来电保底 + 隐私遮蔽保护 + 3 分钟突发频率温和微调 + 强制 >= 22 分可见区保底）
         var adjusted = clampedAi
+        if (localEval.isPrivacyMasked) {
+            adjusted = maxOf(adjusted, 48)
+        }
         if (localEval.isMissedCall) {
             adjusted = maxOf(adjusted, MISSED_CALL_MIN_SCORE)
         }
 
-        if (localEval.poissonScore >= 8 && !isPromoOrSpam) {
+        if (localEval.poissonScore >= 8 && !isLikelyPromo) {
             val boost = (localEval.poissonScore / 2).coerceIn(4, 8)
             adjusted = minOf(95, adjusted + boost)
         } else if (localEval.poissonScore <= -8 && adjusted < 70) {
             val penalty = (localEval.poissonScore / 2).coerceIn(-8, -4)
-            adjusted = maxOf(5, adjusted + penalty)
+            adjusted = maxOf(NON_FOLDED_MIN_SCORE, adjusted + penalty)
         }
+
+        adjusted = maxOf(adjusted, NON_FOLDED_MIN_SCORE)
 
         val tag = when {
             ruleMatch.hasBlacklistKeywordHit -> "P3_EXEMPT_LEGIT_KEYWORD"
-            localEval.isMissedCall && adjusted > clampedAi -> "P4_MISSED_CALL_FLOOR"
-            adjusted != clampedAi -> "P4_POISSON_ADJUSTED"
-            else -> "P4_STANDARD_AI"
+            localEval.isPrivacyMasked -> "P5_PRIVACY_MASK_PROTECTED"
+            localEval.isMissedCall && adjusted > clampedAi -> "P5_MISSED_CALL_FLOOR"
+            adjusted > clampedAi && clampedAi < NON_FOLDED_MIN_SCORE -> "P5_VISIBLE_FLOOR_GUARD"
+            adjusted != clampedAi -> "P5_POISSON_ADJUSTED"
+            else -> "P5_STANDARD_AI"
         }
 
         return FinalScoreDecision(
-            finalScore = adjusted.coerceIn(0, 100),
+            finalScore = adjusted.coerceIn(NON_FOLDED_MIN_SCORE, 100),
             appliedPolicyTag = tag
         )
     }
 
     /**
-     * 规则增删改开关时，对看板存量活跃会话执行 0-Token 毫秒级无损重算：
-     * - 完整保留 `aiScore` 原判快照；
-     * - 用户取消拉黑或删除白名单后，立即精准恢复回原本的 `aiScore`（若原本被短路从未调过 AI，则先用 `ruleScore` 恢复并标记后台补评）。
+     * 规则增删改开关或「自动折叠严格度 (0.98 / 0.94 / 0.90)」切换时，对看板存量活跃会话执行 0-Token 毫秒级无损重算：
+     * - 完整保留 `aiScore` 与 `spamConfidence` 原判快照；
+     * - 用户取消拉黑、删除白名单或调高折叠严格度后，立即精准恢复回主看板可见区或折叠舱。
      */
     fun recomputeExistingSessionScore(
         chronologicalMessages: List<MessageEntity>,
         recentCountIn3m: Int,
         enabledRules: List<InterceptRule>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        spamFoldThreshold: Float = DEFAULT_AI_SPAM_FOLD_THRESHOLD
     ): LiveSessionRescoreOutcome? {
         if (chronologicalMessages.isEmpty()) return null
         val latest = chronologicalMessages.last()
@@ -322,6 +351,7 @@ object RuleEngineEvaluator {
         )
 
         val savedAiScore = meta.aiScore
+        val savedSpamConfidence = meta.spamConfidence
         val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
             packageName = latest.packageName,
             title = latest.title,
@@ -353,7 +383,12 @@ object RuleEngineEvaluator {
         // 3. 当前字面命中关注话题（且非明显商业推销）-> 0 Token 即时按微梯度公式提权至 78..88
         val combinedLower = chronologicalMessages.joinToString("\n") { "${it.title} ${it.content}" }
             .lowercase(Locale.ROOT)
-        if (ruleMatch.hasLexicalFocusTopicHit && !LocalRuleScoringEngine.looksLikeObviousPromoNoise(combinedLower)) {
+        val isSavedPromo = if (savedSpamConfidence != null) {
+            savedSpamConfidence >= SOFT_MUTE_SPAM_THRESHOLD
+        } else {
+            LocalRuleScoringEngine.looksLikeObviousPromoNoise(combinedLower)
+        }
+        if (ruleMatch.hasLexicalFocusTopicHit && !isSavedPromo) {
             val base = savedAiScore ?: localEval.ruleScore
             return LiveSessionRescoreOutcome(
                 updatedUrgencyScore = computeFocusTopicBoostScore(base),
@@ -363,12 +398,13 @@ object RuleEngineEvaluator {
             )
         }
 
-        // 4. 当前命中黑名单屏蔽词 -> 仅当确认为促销杂音（未被「四不拦」豁免，且原 AI 分也非中高优正事）时压降至 10 分
+        // 4. 当前命中软性黑名单屏蔽词 -> 优先依据保存的 spamConfidence >= 0.50 判定；无快照时走离线「四不拦」兜底
         if (ruleMatch.hasBlacklistKeywordHit) {
-            val isLikelyPromo = if (savedAiScore != null) {
-                !localEval.isMuteKeywordExemptedOffline && savedAiScore <= 44
-            } else {
-                !localEval.isMuteKeywordExemptedOffline
+            val isLikelyPromo = when {
+                localEval.isPrivacyMasked -> false
+                savedSpamConfidence != null -> savedSpamConfidence >= SOFT_MUTE_SPAM_THRESHOLD
+                savedAiScore != null -> !localEval.isMuteKeywordExemptedOffline && savedAiScore <= 44
+                else -> !localEval.isMuteKeywordExemptedOffline
             }
             if (isLikelyPromo) {
                 return LiveSessionRescoreOutcome(
@@ -380,15 +416,24 @@ object RuleEngineEvaluator {
             }
         }
 
-        // 5. 当前未命中任何黑白名单规则（例如用户刚刚取消了静默或删除了白名单）-> 无损恢复原始评估分！
+        // 5. 当前未命中黑白名单规则（例如用户刚取消静默，或刚切换了 0.98 / 0.94 / 0.90 折叠严格度）-> 精确按新阈值重算！
         if (savedAiScore != null) {
+            val effectiveSpamConf = savedSpamConfidence ?: if (
+                savedAiScore < NOISE_VAULT_SCORE_CEILING &&
+                LocalRuleScoringEngine.looksLikeObviousPromoNoise(combinedLower)
+            ) {
+                0.95f
+            } else {
+                0.0f
+            }
             val restoredDecision = arbitrateOnlineScore(
                 aiScore = savedAiScore,
                 isGoldenAuth = false,
-                isPromoOrSpam = savedAiScore <= 22,
+                spamConfidence = effectiveSpamConf,
                 matchesFocusTopic = false,
                 ruleMatch = ruleMatch,
-                localEval = localEval
+                localEval = localEval,
+                spamFoldThreshold = spamFoldThreshold
             )
             return LiveSessionRescoreOutcome(
                 updatedUrgencyScore = if (meta.isTimeSensitive && meta.isExpiredDemoted) {

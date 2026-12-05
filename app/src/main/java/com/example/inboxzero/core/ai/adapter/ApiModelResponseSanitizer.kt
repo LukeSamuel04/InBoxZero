@@ -53,7 +53,8 @@ data class SanitizedAnalysisPayload(
     val smartReplies: List<String>,
     val isVerificationCode: Boolean,
     val modelUsed: String,
-    val isPromoOrSpam: Boolean = false,
+    val spamConfidence: Float = 0.0f,
+    val isPromoOrSpam: Boolean = spamConfidence >= 0.50f,
     val matchesFocusTopic: Boolean = false,
     val suggestedCategory: AppCategory? = null
 )
@@ -173,16 +174,33 @@ class ApiModelResponseSanitizer {
             defaultVal = false
         )
 
-        val isPromoOrSpam = extractFlexibleBoolean(
+        val explicitSpamConfidence = extractFlexibleOptionalFloat(
+            map = resultMap,
+            keys = listOf(
+                "spamConfidence",
+                "spam_confidence",
+                "promoOrSpamConfidence",
+                "spamProbability",
+                "isSpamConfidence"
+            )
+        )
+
+        val legacyPromoBool = extractFlexibleOptionalBoolean(
             map = resultMap,
             keys = listOf(
                 "isPromoOrSpam",
                 "is_promo_or_spam",
                 "isSpam",
                 "isCommercialAd"
-            ),
-            defaultVal = false
+            )
         )
+
+        val resolvedSpamConfidence = when {
+            explicitSpamConfidence != null -> explicitSpamConfidence
+            legacyPromoBool == true -> 0.95f
+            else -> 0.0f
+        }
+        val isPromoOrSpam = legacyPromoBool ?: (resolvedSpamConfidence >= 0.50f)
 
         val matchesFocusTopic = extractFlexibleBoolean(
             map = resultMap,
@@ -206,6 +224,7 @@ class ApiModelResponseSanitizer {
             smartReplies = smartReplies,
             isVerificationCode = isVerificationCode,
             modelUsed = actualModel,
+            spamConfidence = resolvedSpamConfidence,
             isPromoOrSpam = isPromoOrSpam,
             matchesFocusTopic = matchesFocusTopic,
             suggestedCategory = suggestedCategory
@@ -609,7 +628,34 @@ class ApiModelResponseSanitizer {
         return emptyList()
     }
 
-    private fun extractFlexibleBoolean(map: Map<String, Any?>, keys: List<String>, defaultVal: Boolean): Boolean {
+    private fun extractFlexibleOptionalFloat(map: Map<String, Any?>, keys: List<String>): Float? {
+        for (key in keys) {
+            val value = map[key] ?: continue
+            val rawFloat: Float? = when (value) {
+                is Number -> value.toFloat()
+                is Boolean -> if (value) 0.95f else 0.0f
+                is String -> {
+                    val cleaned = value.trim().removeSuffix("%").trim()
+                    when {
+                        cleaned.equals("true", ignoreCase = true) -> 0.95f
+                        cleaned.equals("false", ignoreCase = true) -> 0.0f
+                        else -> cleaned.toFloatOrNull()
+                    }
+                }
+                else -> null
+            }
+            if (rawFloat != null && rawFloat.isFinite()) {
+                return if (rawFloat in 1.0001f..100.0f) {
+                    (rawFloat / 100.0f).coerceIn(0.0f, 1.0f)
+                } else {
+                    rawFloat.coerceIn(0.0f, 1.0f)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractFlexibleOptionalBoolean(map: Map<String, Any?>, keys: List<String>): Boolean? {
         for (key in keys) {
             val value = map[key] ?: continue
             when (value) {
@@ -620,7 +666,11 @@ class ApiModelResponseSanitizer {
                 }
             }
         }
-        return defaultVal
+        return null
+    }
+
+    private fun extractFlexibleBoolean(map: Map<String, Any?>, keys: List<String>, defaultVal: Boolean): Boolean {
+        return extractFlexibleOptionalBoolean(map, keys) ?: defaultVal
     }
 
     companion object {

@@ -80,7 +80,8 @@ class MessageRepository(
 
     suspend fun insertMessage(
         inboxMessage: InboxMessage,
-        rawDataLog: String? = null
+        rawDataLog: String? = null,
+        suppressImmediateAiTrigger: Boolean = false
     ): InsertedMessageReceipt {
         // 拦截 QQ邮箱等客户端打开 App 时对存量未读邮件执行的「本地换壳重刷」(local = 1 / NO_SOUND_VIBRATE)
         if (inboxMessage.isLocalResync) {
@@ -170,7 +171,7 @@ class MessageRepository(
             }
         }
 
-        if (rowId != -1L && entity.aiMetadata.aiProcessStatus == 0) {
+        if (rowId != -1L && entity.aiMetadata.aiProcessStatus == 0 && !suppressImmediateAiTrigger) {
             onPendingMessageInserted?.invoke(
                 entity.sessionId,
                 deduplicatedMessage.copy(id = rowId, appCategory = entity.appCategory)
@@ -190,6 +191,7 @@ class MessageRepository(
         summary: String?,
         score: Int,
         aiScore: Int? = score,
+        spamConfidence: Float? = null,
         ruleScore: Int? = null,
         poissonScore: Int? = null,
         smartReplies: List<String> = emptyList(),
@@ -210,6 +212,7 @@ class MessageRepository(
             summary = summary,
             finalScore = score,
             aiScore = aiScore,
+            spamConfidence = spamConfidence,
             ruleScore = ruleScore,
             poissonScore = poissonScore,
             smartRepliesRaw = serializedReplies,
@@ -386,6 +389,11 @@ class MessageRepository(
                     ?.aiMetadata
                     ?.aiScore
 
+                val effectiveSpamConfidence = chronologicalEntities
+                    .lastOrNull { it.aiMetadata.spamConfidence != null }
+                    ?.aiMetadata
+                    ?.spamConfidence
+
                 val effectiveSummary = if (isPendingGroup) {
                     null
                 } else {
@@ -439,6 +447,7 @@ class MessageRepository(
                     isDegradedFallback = isDegradedFallback,
                     urgencyScore = effectiveScore,
                     aiScore = effectiveAiScore,
+                    spamConfidence = effectiveSpamConfidence,
                     aiSummary = effectiveSummary,
                     isTimeSensitive = latestIsTimeSensitive,
                     isInstantActive = isInstantActive,

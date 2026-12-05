@@ -33,7 +33,8 @@ data class LlmSessionAnalysisResult(
     val isVerificationCode: Boolean,
     val modelUsed: String,
     val latencyMs: Long,
-    val isPromoOrSpam: Boolean = false,
+    val spamConfidence: Float = 0.0f,
+    val isPromoOrSpam: Boolean = spamConfidence >= 0.50f,
     val matchesFocusTopic: Boolean = false,
     val suggestedCategory: AppCategory? = null
 )
@@ -173,6 +174,7 @@ class OpenAiCompatibleClient(
                 isVerificationCode = sanitized.isVerificationCode,
                 modelUsed = sanitized.modelUsed,
                 latencyMs = latencyMs,
+                spamConfidence = sanitized.spamConfidence,
                 isPromoOrSpam = sanitized.isPromoOrSpam,
                 matchesFocusTopic = sanitized.matchesFocusTopic,
                 suggestedCategory = sanitized.suggestedCategory
@@ -185,7 +187,7 @@ class OpenAiCompatibleClient(
                     📊 [AI 推理基准记录]
                     Model: ${result.modelUsed} | Tier: ${endpoint.accountTier} | Latency: ${result.latencyMs} ms | Endpoint: ${endpoint.baseUrl}
                     Session: $sessionId (ContextMsgs=${contextMessages.size}, Topics=${cleanTopics.size})
-                    Score: ${result.aiScore} | Category: ${result.suggestedCategory ?: "KEEP"} | AuthCode: ${result.isVerificationCode} | PromoOrSpam: ${result.isPromoOrSpam} | TopicHit: ${result.matchesFocusTopic}
+                    Score: ${result.aiScore} | SpamConf: ${String.format(Locale.US, "%.2f", result.spamConfidence)} | Category: ${result.suggestedCategory ?: "KEEP"} | AuthCode: ${result.isVerificationCode} | TopicHit: ${result.matchesFocusTopic}
                     Summary: ${result.summary} | SmartReplies: ${result.smartReplies}
                     """.trimIndent()
                 )
@@ -784,31 +786,38 @@ class OpenAiCompatibleClient(
         }
 
         val schemaLine = if (hasFocusTopics) {
-            """{"urgencyScore": 85, "category": "SERVICE", "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "matchesFocusTopic": false, "summary": "...", "smartReplies": ["...", "..."]}"""
+            """{"urgencyScore": 85, "spamConfidence": 0.0, "category": "SERVICE", "isAuthCodeOrPrompt": false, "matchesFocusTopic": false, "summary": "...", "smartReplies": ["...", "..."]}"""
         } else {
-            """{"urgencyScore": 85, "category": "SERVICE", "isAuthCodeOrPrompt": false, "isPromoOrSpam": false, "summary": "...", "smartReplies": ["...", "..."]}"""
+            """{"urgencyScore": 85, "spamConfidence": 0.0, "category": "SERVICE", "isAuthCodeOrPrompt": false, "summary": "...", "smartReplies": ["...", "..."]}"""
         }
 
         val optionalTopicSection = if (focusTopicRuleBlock.isNotEmpty()) "\n            $focusTopicRuleBlock" else ""
 
         return """
-            You are InboxZero's calm notification triage engine for everyday mobile users across all walks of life. Evaluate each session along BOTH Action Urgency and Personal Stake / Peace-of-Mind Value, and output ONLY a valid JSON object.
+            You are InboxZero's calm notification triage engine for everyday mobile users across all walks of life. Evaluate each session along BOTH Priority Ranking ('urgencyScore') and Commercial Ad / Marketing Spam Confidence ('spamConfidence'), and output ONLY a valid JSON object.
             $langInstruction
 
-            Universal Urgency Score Rubric (integer 0..100):
+            Universal Urgency Score Rubric (integer 0..100, for vertical sorting):
             - 85..98 (Critical/Red): Short-lived sign-in security codes/approvals (OTP/2FA); immediate time-critical deadlines or sudden schedule/shift changes within hours; urgent family/health/safety/work emergencies, missed-call follow-ups, or direct @me incident alerts.
             - 70..84 (High/Red): (1) Direct personal or work requests needing response/action today, or fulfillment pickup codes (parcel/food pickup, ride arrival); (2) High-stakes "peace-of-mind / closure" notifications that matter to the user even when no reply is needed — such as salary/pay/reimbursement/allowance arrival, bank balance changes or bills due, medical test reports, official application/permit/exam/approval results, flight/train schedule or gate changes, and utility outage alerts (water/power/gas).
-            - 45..69 (Medium/Amber): Collective work/shift/community/parent/school group notices or multi-day task arrangements (even without personal @me); casual non-urgent 1-on-1 questions from friends, family, or coworkers; standard parcel shipping updates.
-            - 20..44 (Low/Green): Unrelated group idle chatter, memes, food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), generic news/content digests, or expired/cancelled QR sign-in notices (e.g., QR code expired).
-            - 5..19 (Noise/Gray): Commercial advertisements, shopping discounts/coupons, store/membership marketing pushes, game sales, in-app step-counter/check-in gamification lures (e.g., 钉钉运动/步数捐公益), unsolicited celebrity/lyric/clickbait entertainment pushes, automated lottery draw broadcasts, and mass marketing accounts.
+            - 45..69 (Medium/Amber): Collective work/shift/community/parent/school group notices or multi-day task arrangements (even without personal @me); casual non-urgent 1-on-1 questions from friends, family, or coworkers; operational/workplace status broadcasts; standard parcel shipping updates.
+            - 22..44 (Low/Green): Unrelated group idle chatter, memes, food/carpool/group-buy chains, second-hand posts, passive social reactions (likes/bookmarks/new followers), routine subscribed news/articles, or expired/cancelled QR sign-in notices (e.g., QR code expired).
+            - 5..19 (Noise/Gray): Unsolicited commercial advertisements, shopping discounts/coupons, store/brand marketing pushes, game sales, in-app check-in/gamified reward lures, clickbait marketing accounts, and bulk promotional spam.
+
+            Calibrated 'spamConfidence' Rubric (float 0.00..1.00 — gates silent auto-folding, be strictly conservative!):
+            - 0.00 (Strictly Non-Spam): ANY genuine human 1-on-1 or group chat, workplace/school/family collaboration, OA workflow/approval/attendance/meeting notice, banking/payroll/bill/medical/civic/transit/parcel fulfillment service alert, or system/security notice — even if it coincidentally contains words like subsidy, allowance, benefit, rebate, or red packet.
+            - 0.10..0.45 (Passive Info / Legitimate Broadcast — Never Fold): Subscribed industry/workplace data broadcasts, routine news digests, informative public-account articles, social likes/follows, or idle group chatter.
+            - 0.50..0.89 (Soft Promotion / Ambiguous Content): Branded updates with practical information, membership point/tier notices, general entertainment/playlist recommendations, or ambiguous activity pushes where user utility cannot be ruled out.
+            - 0.90..0.93 (Marketing Account / Gamified Traffic Lure): Mass marketing-account clickbait pushes, traffic-bait entertainment/emotion hooks, or in-app step-counter/check-in reward lures.
+            - 0.94..0.97 (Direct Brand / Store Promotional Push): Store/e-commerce promotional campaigns, membership upsells, holiday sale pushes, or unsolicited brand marketing messages.
+            - 0.98..1.00 (Unmistakable Pure Commercial Ad): Blatant commercial advertisements, flash-sale/coupon/discount solicitations, loan/credit/insurance cold-marketing, or bulk ad blasts (such as messages with unsubscribe footers).
 
             Summary & Classification Rules:
             - 'summary': 1 calm, objective sentence (<=28 Chinese chars or <=15 words), no exclamation spam. Keep exact code digits ONLY when a code actually exists in the text; if there is no code, NEVER append phrases like "验证码：无".
             - Multi-turn progression: Messages are ordered strictly from oldest to newest. When '[CONTEXT]' turns precede '[NEW]' turns, evaluate 'urgencyScore' and 'summary' based on the CURRENT state reached at the latest '[NEW]' turn (e.g., if an earlier question or request has now been answered, acknowledged, or resolved in '[NEW]', summarize that latest progress/closure and lower urgency accordingly instead of repeating the initial unresolved request).
             - 'category': classify by true semantic content (penetrating super-apps like WeChat or SMS) into ONE of: "CHAT" (personal/family/friend/neighbor instant-messaging chats or casual hobby/community groups — NEVER assign "CHAT" to Email Thread sessions), "WORK" (workplace, shift scheduling, project/reimbursement, client, school/academic, parent-teacher matters, or human email correspondence), "SERVICE" (banking/payroll/bills, hospital/medical reports, property/utility outages, transit/rail, parcel/food delivery fulfillment, civic/visa, or sign-in OTPs), or "FEED" (social media likes/follows, video/music/news updates, public account articles, newsletters, and ALL commercial ads/coupons/promotions).
             - 'isAuthCodeOrPrompt': true ONLY when directly delivering a real short-lived security verification code (OTP/2FA) OR an active sign-in approval request waiting for user confirmation right now.
-            - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including expired/cancelled QR or login prompts (e.g., "二维码已失效"), urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.
-            - 'isPromoOrSpam': true ONLY when the notification's primary intent is commercial solicitation, discount/coupon promotion, store/brand marketing, or mass unsolicited spam (even if sent via a chat account without an unsubscribe footer). MUST be false for ANY genuine human conversation or real personal/work/financial/medical/civic/logistics service notice — even if it coincidentally contains words like allowance, subsidy, benefit, or rebate.$optionalTopicSection
+            - STRICT EXCLUSIONS for 'isAuthCodeOrPrompt': MUST be false for ALL other messages — including expired/cancelled QR or login prompts (e.g., "二维码已失效"), urgent deadlines, system/service alerts, parcel/food pickup codes, promo codes, post-login notices, or human chats merely discussing codes.$optionalTopicSection
             - $replyRule
 
             Exact JSON Schema:

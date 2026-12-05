@@ -178,6 +178,18 @@ class AiAnalysisCoordinator(
                     }
                 }
         }
+
+        // 当用户切换「自动折叠严格度 (0.98 / 0.94 / 0.90)」时，0-Token 即时重算存量活跃会话的折叠状态
+        scope.launch {
+            var isInitialEmission = true
+            userPreferenceSettings.thresholdIndex.collectLatest {
+                if (isInitialEmission) {
+                    isInitialEmission = false
+                    return@collectLatest
+                }
+                onRulesOrSessionOverrideChanged(targetSessionId = null)
+            }
+        }
     }
 
     fun onNewPendingMessage(sessionId: String, message: InboxMessage) {
@@ -287,11 +299,13 @@ class AiAnalysisCoordinator(
                     val recent3m = chronologicalMsgs.count {
                         latest.postTime - it.postTime <= LocalRuleScoringEngine.BURST_WINDOW_MILLIS
                     }
+                    val currentSpamCutoff = userPreferenceSettings.getCurrentSpamFoldThreshold()
                     val outcome = RuleEngineEvaluator.recomputeExistingSessionScore(
                         chronologicalMessages = chronologicalMsgs,
                         recentCountIn3m = recent3m,
                         enabledRules = enabledRules,
-                        nowMillis = nowMillis
+                        nowMillis = nowMillis,
+                        spamFoldThreshold = currentSpamCutoff
                     ) ?: continue
 
                     val prevMeta = latest.aiMetadata

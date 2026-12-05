@@ -231,7 +231,8 @@ object ExperimentDataExporter {
                             writer.write("- **清洗标题 (`title`)**: ${msg.title.replace("\n", " ⏎ ")}\n")
                             writer.write("- **清洗正文 (`content`)**:\n")
                             writer.write("```text\n${msg.content}\n```\n")
-                            writer.write("- **AI 评分与摘要**: urgency=`${msg.aiMetadata.urgencyScore ?: "-"}` (ai=`${msg.aiMetadata.aiScore ?: "-"}`, rule=`${msg.aiMetadata.ruleScore ?: "-"}`, status=`${msg.aiMetadata.aiProcessStatus}`) | 摘要=`${msg.aiMetadata.aiSummary ?: "-"}`\n")
+                            val spamText = msg.aiMetadata.spamConfidence?.let { String.format(Locale.US, "%.2f", it) } ?: "-"
+                            writer.write("- **AI 评分与摘要**: urgency=`${msg.aiMetadata.urgencyScore ?: "-"}` (ai=`${msg.aiMetadata.aiScore ?: "-"}`, spam=`$spamText`, rule=`${msg.aiMetadata.ruleScore ?: "-"}`, status=`${msg.aiMetadata.aiProcessStatus}`) | 摘要=`${msg.aiMetadata.aiSummary ?: "-"}`\n")
                             if (msg.feedbackRecord.userFeedbackState != 0) {
                                 writer.write("- **用户显式反馈**: `${formatFeedbackLabel(msg.feedbackRecord.userFeedbackState)}` (targetTier=`${msg.feedbackRecord.userTargetTier ?: "-"}`)\n")
                             }
@@ -473,6 +474,7 @@ object ExperimentDataExporter {
                     put("activeModel", activeModelSummary)
                     put("offlineFallbackMode", prefs.offlineFallbackMode.value.name)
                     put("isAutoFoldNoise", prefs.isAutoFoldNoise.value)
+                    put("spamFoldThreshold", String.format(Locale.US, "%.2f", prefs.getCurrentSpamFoldThreshold()).toDouble())
                     put("thresholdScore", prefs.getCurrentThresholdScore())
                     put("uiLanguage", prefs.language.value.name)
                     put("fontScaleIndex", prefs.fontScaleIndex.value)
@@ -538,6 +540,7 @@ object ExperimentDataExporter {
             e.aiMetadata.aiProcessStatus.toString(),
             e.aiMetadata.urgencyScore?.toString().orEmpty(),
             e.aiMetadata.aiScore?.toString().orEmpty(),
+            e.aiMetadata.spamConfidence?.let { String.format(Locale.US, "%.3f", it) }.orEmpty(),
             e.aiMetadata.ruleScore?.toString().orEmpty(),
             e.aiMetadata.poissonScore?.toString().orEmpty(),
             boolToDigit(e.aiMetadata.aiInitialIsAuth),
@@ -700,6 +703,7 @@ object ExperimentDataExporter {
         "aiProcessStatus",
         "urgencyScore",
         "aiScore",
+        "spamConfidence",
         "ruleScore",
         "poissonScore",
         "aiInitialIsAuth",
