@@ -86,12 +86,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
+import com.example.inboxzero.core.notificationlistening.service.WindowLaunchOutcome
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.ui.components.inbox.BoundedSessionMessageViewport
 import com.example.inboxzero.ui.components.inbox.InboxFeedbackBar
+import com.example.inboxzero.ui.components.inbox.InboxSessionOpenBar
 import com.example.inboxzero.ui.components.inbox.InboxUrgencyBadge
 import com.example.inboxzero.ui.components.inbox.resolveLocalizedTitle
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
@@ -146,6 +148,7 @@ fun ArchiveVaultScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val uiState by viewModel.uiState.collectAsState()
+    val intentCacheVersion by NotificationIntentCache.cacheVersion.collectAsState()
 
     var revealedRestoreSessionId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -180,13 +183,24 @@ fun ArchiveVaultScreen(
         ).show()
     }
 
+    fun handleOpenTargetWindow(session: InboxSession) {
+        triggerHaptic()
+        when (NotificationIntentCache.launchTargetWindow(context = context, session = session)) {
+            WindowLaunchOutcome.OPENED_TARGET_WINDOW -> Unit
+            WindowLaunchOutcome.FELL_BACK_TO_APP_HOME -> {
+                Toast.makeText(context, strings.inboxToastWindowFallbackApp, Toast.LENGTH_SHORT).show()
+            }
+            WindowLaunchOutcome.APP_UNAVAILABLE -> {
+                Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     fun handleOpenSourceApp(session: InboxSession) {
         triggerHaptic()
-        val latestKey = session.messages.lastOrNull()?.systemKey
-        val launched = NotificationIntentCache.launchSourceApp(
+        val launched = NotificationIntentCache.launchAppHome(
             context = context,
-            packageName = session.packageName,
-            systemKey = latestKey
+            packageName = session.packageName
         )
         if (!launched) {
             Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
@@ -428,6 +442,10 @@ fun ArchiveVaultScreen(
                         items = group.sessions,
                         key = { it.sessionId }
                     ) { session ->
+                        val canOpenWindow = remember(session.sessionId, session.messages, intentCacheVersion) {
+                            NotificationIntentCache.hasTargetWindowIntent(session)
+                        }
+
                         ArchivedSessionCard(
                             session = session,
                             sortMode = uiState.sortMode,
@@ -435,6 +453,7 @@ fun ArchiveVaultScreen(
                             isRestoreRevealed = (revealedRestoreSessionId == session.sessionId),
                             isAiEnabled = uiState.isAiEnabled,
                             isHapticEnabled = uiState.isHapticEnabled,
+                            canOpenTargetWindow = canOpenWindow,
                             onExpandToggle = {
                                 if (revealedRestoreSessionId == session.sessionId) {
                                     revealedRestoreSessionId = null
@@ -453,6 +472,7 @@ fun ArchiveVaultScreen(
                             },
                             onRestoreClick = { handleRestore(session) },
                             onCopyCode = { code -> handleCopyCode(code) },
+                            onOpenTargetWindow = { handleOpenTargetWindow(session) },
                             onOpenSourceApp = { handleOpenSourceApp(session) },
                             onConfirmFeedbackAccurate = {
                                 viewModel.confirmSessionFeedbackAccurate(session.sessionId)
@@ -570,10 +590,12 @@ private fun ArchivedSessionCard(
     isRestoreRevealed: Boolean,
     isAiEnabled: Boolean,
     isHapticEnabled: Boolean,
+    canOpenTargetWindow: Boolean,
     onExpandToggle: () -> Unit,
     onRestoreRevealChange: (Boolean) -> Unit,
     onRestoreClick: () -> Unit,
     onCopyCode: (String) -> Unit,
+    onOpenTargetWindow: () -> Unit,
     onOpenSourceApp: () -> Unit,
     onConfirmFeedbackAccurate: () -> Unit,
     onSelectFeedbackTier: (FeedbackRatingTier) -> Unit,
@@ -898,48 +920,39 @@ private fun ArchivedSessionCard(
                             )
                         }
 
-                        if (!session.extractedCode.isNullOrBlank() || session.isTimeSensitive) {
+                        if (!session.extractedCode.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (!session.extractedCode.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(baseAccent.copy(alpha = 0.12f))
-                                            .border(0.8.dp, baseAccent.copy(alpha = 0.32f), CircleShape)
-                                            .clickable { onCopyCode(session.extractedCode) }
-                                            .padding(horizontal = 10.dp, vertical = 4.5.dp)
-                                    ) {
-                                        Text(
-                                            text = "${strings.inboxBtnCopyCode} ${session.extractedCode}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
-                                        )
-                                    }
-                                }
-
-                                if (session.isTimeSensitive) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))
-                                            .clickable(onClick = onOpenSourceApp)
-                                            .padding(horizontal = 10.dp, vertical = 4.5.dp)
-                                    ) {
-                                        Text(
-                                            text = strings.inboxBtnOpenSourceApp,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(baseAccent.copy(alpha = 0.12f))
+                                        .border(0.8.dp, baseAccent.copy(alpha = 0.32f), CircleShape)
+                                        .clickable { onCopyCode(session.extractedCode) }
+                                        .padding(horizontal = 10.dp, vertical = 4.5.dp)
+                                ) {
+                                    Text(
+                                        text = "${strings.inboxBtnCopyCode} ${session.extractedCode}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+                                    )
                                 }
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        InboxSessionOpenBar(
+                            canOpenTargetWindow = canOpenTargetWindow,
+                            accentColor = baseAccent,
+                            isHapticEnabled = isHapticEnabled,
+                            onOpenTargetWindow = onOpenTargetWindow,
+                            onOpenSourceApp = onOpenSourceApp
+                        )
 
                         Spacer(modifier = Modifier.height(8.dp))
 

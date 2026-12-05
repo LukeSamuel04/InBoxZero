@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,14 +62,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -161,13 +159,14 @@ fun InboxSessionCard(
     onExpandToggle: () -> Unit,
     onDoubleTapReadAndExpand: () -> Unit,
     onArchiveRevealChange: (Boolean) -> Unit,
-    onSendInlineReply: (sessionId: String, replyText: String) -> Unit,
     onArchiveConfirmed: (sessionId: String) -> Unit,
     modifier: Modifier = Modifier,
     isBaselineMode: Boolean = false,
     isHapticEnabled: Boolean = true,
+    canOpenTargetWindow: Boolean = false,
+    onOpenTargetWindow: (() -> Unit)? = null,
+    onOpenSourceApp: (() -> Unit)? = null,
     onCopyInstantCode: ((code: String) -> Unit)? = null,
-    onOpenInstantApp: (() -> Unit)? = null,
     onConfirmFeedbackAccurate: (() -> Unit)? = null,
     onSelectFeedbackTier: ((tier: FeedbackRatingTier) -> Unit)? = null,
     onResetFeedback: (() -> Unit)? = null,
@@ -247,24 +246,6 @@ fun InboxSessionCard(
             targetValue = target,
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
         )
-    }
-
-    var replyDraftValue by rememberSaveable(
-        session.sessionId,
-        stateSaver = TextFieldValue.Saver
-    ) {
-        mutableStateOf(TextFieldValue(""))
-    }
-    val replyDraft = replyDraftValue.text
-    var isReplySuccess by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isReplySuccess) {
-        if (isReplySuccess) {
-            delay(600L)
-            onSendInlineReply(session.sessionId, replyDraftValue.text)
-            replyDraftValue = TextFieldValue("")
-            isReplySuccess = false
-        }
     }
 
     // =========================================================================
@@ -772,15 +753,15 @@ fun InboxSessionCard(
 
                     // =========================================================
                     // 快捷提码与验证跳转胶囊：
-                    // 1. 活跃金卡：展示 [📋 复制验证码] 与 [↗ 打开验证应用]；
+                    // 1. 活跃金卡：展示 [📋 复制验证码] + 双态跳转（若窗口可用展示 [↗ 打开对应窗口] + [打开对应应用]，否则展示 [↗ 打开对应应用]）；
                     // 2. 常规长效码卡片（如顺丰/驿站取件码）或过期验证卡片：展示常驻 [📋 复制 XXX] 按钮，不设倒计时。
                     // =========================================================
                     val code = session.extractedCode
                     if (isGoldenActive) {
                         Spacer(modifier = Modifier.height(9.dp))
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (!code.isNullOrBlank() && onCopyInstantCode != null) {
                                 GoldenQuickChip(
@@ -791,12 +772,27 @@ fun InboxSessionCard(
                                 )
                             }
 
-                            if (onOpenInstantApp != null) {
+                            if (canOpenTargetWindow && onOpenTargetWindow != null) {
+                                GoldenQuickChip(
+                                    text = strings.inboxBtnOpenTargetWindow,
+                                    isPrimary = code.isNullOrBlank() && !session.isRead,
+                                    accentColor = MorandiGoldDeep,
+                                    onClick = onOpenTargetWindow
+                                )
+                                if (onOpenSourceApp != null) {
+                                    GoldenQuickChip(
+                                        text = strings.inboxBtnOpenSourceAppPlain,
+                                        isPrimary = false,
+                                        accentColor = MorandiGoldDeep,
+                                        onClick = onOpenSourceApp
+                                    )
+                                }
+                            } else if (onOpenSourceApp != null) {
                                 GoldenQuickChip(
                                     text = strings.inboxBtnOpenSourceApp,
                                     isPrimary = code.isNullOrBlank() && !session.isRead,
                                     accentColor = MorandiGoldDeep,
-                                    onClick = onOpenInstantApp
+                                    onClick = onOpenSourceApp
                                 )
                             }
                         }
@@ -895,179 +891,190 @@ fun InboxSessionCard(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        if (isReplySuccess) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MorandiGreen.copy(alpha = 0.22f))
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = strings.inboxReplySentToast,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        } else {
-                            if (session.canInlineReply && session.messageType != 3) {
-                                if (session.smartReplies.isNotEmpty()) {
-                                    FlowRow(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        session.smartReplies.forEach { quickText ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-                                                    .border(
-                                                        width = 0.8.dp,
-                                                        color = ribbonColor.copy(alpha = 0.55f),
-                                                        shape = CircleShape
-                                                    )
-                                                    .clickable {
-                                                        replyDraftValue = TextFieldValue(
-                                                            text = quickText,
-                                                            selection = TextRange(quickText.length)
-                                                        )
-                                                        isReplySuccess = true
-                                                    }
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "⚡ $quickText",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                        if (onOpenSourceApp != null) {
+                            InboxSessionOpenBar(
+                                canOpenTargetWindow = canOpenTargetWindow,
+                                accentColor = ribbonColor,
+                                isHapticEnabled = isHapticEnabled,
+                                onOpenTargetWindow = onOpenTargetWindow,
+                                onOpenSourceApp = onOpenSourceApp
+                            )
+                        }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.CenterStart,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .border(
-                                                width = 1.dp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    ) {
-                                        if (replyDraft.isEmpty()) {
-                                            Text(
-                                                text = strings.inboxReplyPlaceholder,
-                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                            )
-                                        }
-                                        BasicTextField(
-                                            value = replyDraftValue,
-                                            onValueChange = { replyDraftValue = it },
-                                            singleLine = true,
-                                            textStyle = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            ),
-                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-
-                                    val canSend = replyDraft.isNotBlank()
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(
-                                                if (canSend) ribbonColor
-                                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)
-                                            )
-                                            .clickable(enabled = canSend) {
-                                                isReplySuccess = true
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = "${strings.inboxBtnSend} ➢",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (canSend) Color.White
-                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            if (!isBaselineMode &&
-                                !session.isAnalyzing &&
-                                onConfirmFeedbackAccurate != null &&
-                                onSelectFeedbackTier != null &&
-                                onResetFeedback != null
-                            ) {
-                                InboxFeedbackBar(
-                                    currentEffectiveTier = FeedbackRatingTier.fromSessionState(
-                                        score = session.urgencyScore,
-                                        isInstantOrExpiredAuth = session.isInstantActive || session.isInstantExpired
-                                    ),
-                                    feedbackState = session.feedbackState,
-                                    userTargetTier = session.userTargetTier,
-                                    isHapticEnabled = isHapticEnabled,
-                                    onConfirmAccurate = onConfirmFeedbackAccurate,
-                                    onTierSelected = onSelectFeedbackTier,
-                                    onResetFeedback = onResetFeedback,
-                                    onSliderLockSwipeChange = { locked ->
-                                        isFeedbackSliderOpen = locked
-                                    },
-                                    onPreviewTierChange = { preview ->
-                                        livePreviewTier = preview
-                                    }
-                                )
-                            }
-
-                            if (!isBaselineMode && onToggleSourceRule != null) {
+                        if (!isBaselineMode &&
+                            !session.isAnalyzing &&
+                            onConfirmFeedbackAccurate != null &&
+                            onSelectFeedbackTier != null &&
+                            onResetFeedback != null
+                        ) {
+                            if (onOpenSourceApp != null) {
                                 Spacer(modifier = Modifier.height(7.dp))
-                                InboxSourceRuleBar(
-                                    messageType = session.messageType,
-                                    activeRuleAction = if (session.messageType == 3) {
-                                        directSourceRuleAction
-                                    } else {
-                                        activeSourceRuleAction
-                                    },
-                                    isHapticEnabled = isHapticEnabled,
-                                    onToggleRuleAction = onToggleSourceRule,
-                                    isFeedPushTrack = FeedAndServiceParser.isFeedPushTrack(session.senderId) ||
-                                        SmsParser.isSmsPromoPushTrack(session.senderId),
-                                    showMuteEntireAppOption = (
-                                        session.messageType == 3 &&
-                                            !FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)
-                                        ),
-                                    isAppPackageMuted = isAppPackageMuted,
-                                    onToggleMuteApp = onToggleMuteApp
-                                )
                             }
+                            InboxFeedbackBar(
+                                currentEffectiveTier = FeedbackRatingTier.fromSessionState(
+                                    score = session.urgencyScore,
+                                    isInstantOrExpiredAuth = session.isInstantActive || session.isInstantExpired
+                                ),
+                                feedbackState = session.feedbackState,
+                                userTargetTier = session.userTargetTier,
+                                isHapticEnabled = isHapticEnabled,
+                                onConfirmAccurate = onConfirmFeedbackAccurate,
+                                onTierSelected = onSelectFeedbackTier,
+                                onResetFeedback = onResetFeedback,
+                                onSliderLockSwipeChange = { locked ->
+                                    isFeedbackSliderOpen = locked
+                                },
+                                onPreviewTierChange = { preview ->
+                                    livePreviewTier = preview
+                                }
+                            )
+                        }
+
+                        if (!isBaselineMode && onToggleSourceRule != null) {
+                            Spacer(modifier = Modifier.height(7.dp))
+                            InboxSourceRuleBar(
+                                messageType = session.messageType,
+                                activeRuleAction = if (session.messageType == 3) {
+                                    directSourceRuleAction
+                                } else {
+                                    activeSourceRuleAction
+                                },
+                                isHapticEnabled = isHapticEnabled,
+                                onToggleRuleAction = onToggleSourceRule,
+                                isFeedPushTrack = FeedAndServiceParser.isFeedPushTrack(session.senderId) ||
+                                    SmsParser.isSmsPromoPushTrack(session.senderId),
+                                showMuteEntireAppOption = (
+                                    session.messageType == 3 &&
+                                        !FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)
+                                    ),
+                                isAppPackageMuted = isAppPackageMuted,
+                                onToggleMuteApp = onToggleMuteApp
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 卡片展开态通用原应用与目标窗口双模式跳转栏：
+ * - 当原通知窗口句柄可用 (`canOpenTargetWindow == true`) 时：同时展示 `[↗ 打开对应窗口]` 与 `[打开对应应用]`；
+ * - 当原通知窗口句柄不可用时：仅展示 `[↗ 打开对应应用]`。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InboxSessionOpenBar(
+    canOpenTargetWindow: Boolean,
+    accentColor: Color,
+    isHapticEnabled: Boolean,
+    onOpenTargetWindow: (() -> Unit)?,
+    onOpenSourceApp: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val haptic = LocalHapticFeedback.current
+
+    fun triggerTapHaptic() {
+        if (isHapticEnabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = strings.inboxQuickOpenLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.width(6.dp))
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            if (canOpenTargetWindow && onOpenTargetWindow != null) {
+                SessionOpenActionPill(
+                    text = strings.inboxBtnOpenTargetWindow,
+                    isPrimary = true,
+                    accentColor = accentColor,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenTargetWindow()
+                    }
+                )
+                SessionOpenActionPill(
+                    text = strings.inboxBtnOpenSourceAppPlain,
+                    isPrimary = false,
+                    accentColor = accentColor,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenSourceApp()
+                    }
+                )
+            } else {
+                SessionOpenActionPill(
+                    text = strings.inboxBtnOpenSourceApp,
+                    isPrimary = true,
+                    accentColor = accentColor,
+                    onClick = {
+                        triggerTapHaptic()
+                        onOpenSourceApp()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionOpenActionPill(
+    text: String,
+    isPrimary: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    val bgColor = if (isPrimary) {
+        accentColor.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+    }
+    val borderColor = if (isPrimary) {
+        accentColor.copy(alpha = 0.58f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
+    }
+    val textColor = if (isPrimary) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(0.8.dp, borderColor, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.5.dp, vertical = 3.8.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
+            fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1
+        )
     }
 }
 

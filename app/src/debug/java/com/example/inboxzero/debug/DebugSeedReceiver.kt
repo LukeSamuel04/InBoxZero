@@ -21,6 +21,7 @@ import com.example.inboxzero.core.notificationlistening.parser.implementations.E
 import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
+import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -72,6 +73,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
                     try {
                         DebugReplayCoordinator.cancelActiveReplay()
                         app.aiAnalysisCoordinator.cancelAllPendingTimers()
+                        NotificationIntentCache.clearAll()
                         app.repository.clearAllMessages()
                         if (clearRules || resetPrefs) {
                             app.ruleRepository.clearAllRules()
@@ -293,6 +295,7 @@ private object DebugReplayCoordinator {
 
                 if (clearBefore) {
                     app.aiAnalysisCoordinator.cancelAllPendingTimers()
+                    NotificationIntentCache.clearAll()
                     app.repository.clearAllMessages()
                 }
 

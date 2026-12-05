@@ -16,6 +16,17 @@ class NotificationInterceptService : NotificationListenerService() {
         super.onListenerConnected()
         isListenerConnected = true
         Log.i(TAG, "✅ 通知拦截服务已成功连接，前台门卫就绪！")
+        runCatching {
+            val activeList = activeNotifications
+            if (!activeList.isNullOrEmpty()) {
+                NotificationProcessScheduler.prewarmActiveNotificationIntents(
+                    activeNotifications = activeList,
+                    selfPackageName = packageName
+                )
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "预热存量活跃通知跳转句柄跳过: ${err.message}")
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -37,10 +48,11 @@ class NotificationInterceptService : NotificationListenerService() {
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (sbn.isOngoing || (flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
-        // 缓存原通知点击跳转句柄，供金色即时卡片“打开验证应用”一键唤醒目标界面
+        // 缓存原通知点击跳转句柄，供卡片展开态「打开对应窗口」与金色即时卡一键直达目标界面
         NotificationIntentCache.record(
             systemKey = sbn.key,
             packageName = pkg,
+            postTime = sbn.postTime,
             contentIntent = sbn.notification.contentIntent
         )
 

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
+import com.example.inboxzero.core.notificationlistening.service.WindowLaunchOutcome
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.repository.RuleRepository
@@ -103,6 +104,7 @@ fun InboxScreen(
     val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
+    val intentCacheVersion by NotificationIntentCache.cacheVersion.collectAsState()
 
     var isFilterBarVisible by rememberSaveable { mutableStateOf(true) }
 
@@ -246,15 +248,28 @@ fun InboxScreen(
         ).show()
     }
 
-    fun handleOpenInstantSourceApp(session: InboxSession) {
+    fun handleOpenTargetWindow(session: InboxSession, isFromPending: Boolean) {
         triggerHaptic()
         flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
-        viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = false)
-        val latestKey = session.messages.lastOrNull()?.systemKey
-        val launched = NotificationIntentCache.launchSourceApp(
+        viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = isFromPending)
+        when (NotificationIntentCache.launchTargetWindow(context = context, session = session)) {
+            WindowLaunchOutcome.OPENED_TARGET_WINDOW -> Unit
+            WindowLaunchOutcome.FELL_BACK_TO_APP_HOME -> {
+                Toast.makeText(context, strings.inboxToastWindowFallbackApp, Toast.LENGTH_SHORT).show()
+            }
+            WindowLaunchOutcome.APP_UNAVAILABLE -> {
+                Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun handleOpenSourceApp(session: InboxSession, isFromPending: Boolean) {
+        triggerHaptic()
+        flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
+        viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = isFromPending)
+        val launched = NotificationIntentCache.launchAppHome(
             context = context,
-            packageName = session.packageName,
-            systemKey = latestKey
+            packageName = session.packageName
         )
         if (!launched) {
             Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
@@ -271,6 +286,10 @@ fun InboxScreen(
         val isFromPending = (zone == InboxCardZone.PENDING)
 
         key(cardKey) {
+            val canOpenWindow = remember(session.sessionId, session.messages, intentCacheVersion) {
+                NotificationIntentCache.hasTargetWindowIntent(session)
+            }
+
             InboxSessionCard(
                 session = session,
                 threshold = uiState.thresholdScore,
@@ -278,6 +297,19 @@ fun InboxScreen(
                 isArchiveRevealed = (revealedArchiveCardKey == cardKey),
                 isBaselineMode = !uiState.isAiEnabled,
                 isHapticEnabled = uiState.isHapticEnabled,
+                canOpenTargetWindow = canOpenWindow,
+                onOpenTargetWindow = {
+                    if (revealedArchiveCardKey == cardKey) {
+                        revealedArchiveCardKey = null
+                    }
+                    handleOpenTargetWindow(session = session, isFromPending = isFromPending)
+                },
+                onOpenSourceApp = {
+                    if (revealedArchiveCardKey == cardKey) {
+                        revealedArchiveCardKey = null
+                    }
+                    handleOpenSourceApp(session = session, isFromPending = isFromPending)
+                },
                 onExpandToggle = {
                     flushPendingDwellToDb()
                     viewModel.toggleCardExpanded(
@@ -305,14 +337,6 @@ fun InboxScreen(
                         revealedArchiveCardKey = null
                     }
                 },
-                onSendInlineReply = { sessionId, replyText ->
-                    triggerHaptic()
-                    flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 1_500L)
-                    viewModel.sendInlineReply(sessionId, replyText)
-                    if (revealedArchiveCardKey == cardKey) {
-                        revealedArchiveCardKey = null
-                    }
-                },
                 onArchiveConfirmed = { sessionId ->
                     triggerHaptic()
                     flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 900L)
@@ -326,9 +350,6 @@ fun InboxScreen(
                 },
                 onCopyInstantCode = if (!isFromPending) {
                     { code -> handleCopyInstantCode(session, code) }
-                } else null,
-                onOpenInstantApp = if (!isFromPending) {
-                    { handleOpenInstantSourceApp(session) }
                 } else null,
                 onConfirmFeedbackAccurate = if (!isFromPending && uiState.isAiEnabled) {
                     { viewModel.confirmSessionFeedbackAccurate(session.sessionId) }
