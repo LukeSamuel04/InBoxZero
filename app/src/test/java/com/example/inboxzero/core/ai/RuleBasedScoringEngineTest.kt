@@ -23,6 +23,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
 
 class RuleBasedScoringEngineTest {
 
@@ -37,6 +38,7 @@ class RuleBasedScoringEngineTest {
         postTime: Long = 1_000_000L,
         title: String = "测试会话",
         content: String = "测试内容",
+        attachmentType: Int = 0,
         messageType: Int = 1,
         isMentioned: Boolean = false,
         groupName: String? = null,
@@ -58,6 +60,7 @@ class RuleBasedScoringEngineTest {
             postTime = postTime,
             title = title,
             content = content,
+            attachmentType = attachmentType,
             senderInfo = SenderInfo(
                 messageType = messageType,
                 isMentioned = isMentioned,
@@ -391,7 +394,12 @@ class RuleBasedScoringEngineTest {
         assertFalse(sysWithTopic.contains("开奖"))
         assertFalse(sysWithTopic.contains("体彩"))
         assertFalse(sysWithTopic.contains("钉钉运动"))
+        assertFalse(sysWithTopic.contains("午餐"))
+        assertFalse(sysWithTopic.contains("307"))
+        assertFalse(sysWithTopic.contains("包厢"))
+        assertFalse(sysWithTopic.startsWith(" "))
         assertTrue(sysWithTopic.contains("peace-of-mind"))
+        assertTrue(sysWithTopic.contains("concise location/room/venue coordinates"))
         assertTrue(sysWithTopic.contains("spamConfidence"))
         assertTrue(sysWithTopic.contains("matchesFocusTopic"))
 
@@ -627,6 +635,100 @@ class RuleBasedScoringEngineTest {
         val oaMatch = RuleEngineEvaluator.matchSessionRules(dingOa, emptyList())
         val oaLocal = LocalRuleScoringEngine.evaluate(dingOa, 1, oaMatch)
         assertFalse(oaLocal.isEligibleForAiAutoFold)
+    }
+
+    @Test
+    fun userPromptFormatting_hasZeroDanglingIndentInjectsLocalTimeDedupesSourceAndNormalizesMultiline() {
+        val shanghaiZone = ZoneId.of("Asia/Shanghai")
+
+        // 1. 单聊实用告知：携带本地 [HH:mm]，头部声明 1-on-1 对象，消息行不再重复人名前缀，且绝无前导缩进空格
+        val lunchMsg = listOf(
+            buildEntity(
+                packageName = DingTalkParser.DINGTALK_PACKAGE,
+                appCategory = AppCategory.WORK.code,
+                postTime = 1796184708537L, // 2026-12-02 12:11:48 Asia/Shanghai
+                messageType = 1,
+                senderName = "沈希杭",
+                title = "沈希杭",
+                content = "午餐  3楼 307房"
+            )
+        )
+        val privatePrompt = client.buildUserPrompt(
+            appDisplayName = "DingTalk",
+            contextMessages = lunchMsg,
+            zoneId = shanghaiZone
+        )
+        assertFalse(privatePrompt.startsWith(" "))
+        assertTrue(privatePrompt.contains("Type: Private Chat (1-on-1 with 沈希杭)"))
+        assertTrue(privatePrompt.contains("[NEW 12:11] 午餐  3楼 307房"))
+        assertFalse(privatePrompt.contains("[NEW 12:11] 沈希杭:"))
+
+        // 2. 多条系统频道消息夹杂 [锁屏已隐藏详情]：自动滤除混合态下的脱敏占位行，不重复拼接频道长前缀，无缩进错位
+        val channelMsgs = listOf(
+            buildEntity(
+                id = 1L,
+                postTime = 1796194773434L, // 14:59
+                messageType = 3,
+                senderName = "业务数据播报",
+                title = "业务数据播报",
+                content = "第1期统计结果已出"
+            ),
+            buildEntity(
+                id = 2L,
+                postTime = 1796210973054L,
+                messageType = 3,
+                senderName = "业务数据播报",
+                title = "业务数据播报",
+                content = "[锁屏已隐藏详情]"
+            ),
+            buildEntity(
+                id = 3L,
+                postTime = 1796219735949L, // 21:55
+                messageType = 3,
+                senderName = "业务数据播报",
+                title = "业务数据播报",
+                content = "第2期统计结果已出"
+            )
+        )
+        val sysPrompt = client.buildUserPrompt(
+            appDisplayName = "DingTalk",
+            contextMessages = channelMsgs,
+            focusTopics = listOf("项目验收"),
+            recentBurstCount3m = 4,
+            zoneId = shanghaiZone
+        )
+        assertTrue(sysPrompt.lines().first() == "App: DingTalk")
+        assertTrue(sysPrompt.contains("Type: System/Service Notification (Source: 业务数据播报)"))
+        assertFalse(sysPrompt.contains("[锁屏已隐藏详情]"))
+        assertTrue(sysPrompt.contains("[NEW 14:59] 第1期统计结果已出\n[NEW 21:55] 第2期统计结果已出"))
+
+        // 3. 多行群通知：连续 [图片] 折叠为 [图片×2]，内部续行统一缩进两格，群聊保留各发言人前缀
+        val groupMsgs = listOf(
+            buildEntity(
+                id = 10L,
+                postTime = 1796286084652L, // 16:21
+                messageType = 2,
+                groupName = "风险防控工作群",
+                senderName = "许立新",
+                content = "@所有人 请近期完成：\n1.开展自查。\n[图片]\n[图片]\n\n2.提交报告。"
+            ),
+            buildEntity(
+                id = 11L,
+                postTime = 1796286096790L, // 16:21
+                messageType = 2,
+                groupName = "风险防控工作群",
+                senderName = "许立新",
+                attachmentType = 3,
+                content = "[文件] 在群组里发了一个文件"
+            )
+        )
+        val groupPrompt = client.buildUserPrompt(
+            appDisplayName = "DingTalk",
+            contextMessages = groupMsgs,
+            zoneId = shanghaiZone
+        )
+        assertTrue(groupPrompt.contains("Mention Status: Group-wide @all broadcast (not personal)"))
+        assertTrue(groupPrompt.contains("[NEW 16:21] 许立新: @所有人 请近期完成：\n  1.开展自查。\n  [图片×2]\n  2.提交报告。\n[NEW 16:21] 许立新: [文件] 在群组里发了一个文件"))
     }
 
     @Test

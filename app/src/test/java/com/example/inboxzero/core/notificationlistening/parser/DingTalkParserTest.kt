@@ -68,7 +68,7 @@ class DingTalkParserTest {
         assertEquals(2, m180.messageType)
         assertEquals("技术部", m180.groupName)
         assertEquals("程宇旸", m180.senderName)
-        assertTrue(m180.isMentioned)
+        assertFalse(m180.isMentioned)
         assertEquals("@杜老师让问下 明天下午谁想去大华参观 群里报名 请尽快反馈@所有人", m180.content)
     }
 
@@ -103,7 +103,7 @@ class DingTalkParserTest {
         )
         assertEquals(2, m290.messageType)
         assertEquals("许立新", m290.senderName)
-        assertTrue(m290.isMentioned)
+        assertFalse(m290.isMentioned)
         assertTrue(m290.content.contains("\n1.开展各业务风险领域检查。\n[图片]\n\n2.提交年度报告。"))
     }
 
@@ -139,6 +139,7 @@ class DingTalkParserTest {
         assertNull(m7.groupName)
         assertEquals("洪欢腾", m7.senderName)
         assertEquals(4, m7.attachmentType)
+        assertEquals("[视频] 发来一个视频", m7.content)
 
         // 样本 #253 + #254：单聊模糊占位符与紧随其后的 [审批] 卡片
         val m253 = parser.parseFields(
