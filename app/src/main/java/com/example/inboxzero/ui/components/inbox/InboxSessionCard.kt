@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
@@ -134,6 +135,10 @@ val InboxSession.uiDisplayTitle: String
 fun InboxSession.resolveLocalizedTitle(strings: AppStrings): String {
     if (FeedAndServiceParser.isFeedPushTrack(senderId)) {
         return strings.feedPushCardTitleTemplate.replace("%s", appDisplayName)
+    }
+    if (SmsParser.isSmsPromoPushTrack(senderId)) {
+        val brand = senderName.removeSuffix(SmsParser.SMS_PROMO_SUFFIX_ZH).ifBlank { senderName }
+        return strings.smsPromoCardTitleTemplate.replace("%s", brand)
     }
     return uiDisplayTitle
 }
@@ -1048,7 +1053,8 @@ fun InboxSessionCard(
                                     },
                                     isHapticEnabled = isHapticEnabled,
                                     onToggleRuleAction = onToggleSourceRule,
-                                    isFeedPushTrack = FeedAndServiceParser.isFeedPushTrack(session.senderId),
+                                    isFeedPushTrack = FeedAndServiceParser.isFeedPushTrack(session.senderId) ||
+                                        SmsParser.isSmsPromoPushTrack(session.senderId),
                                     showMuteEntireAppOption = (
                                         session.messageType == 3 &&
                                             !FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)

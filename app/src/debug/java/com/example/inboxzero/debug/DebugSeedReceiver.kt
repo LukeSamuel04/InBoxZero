@@ -19,6 +19,7 @@ import com.example.inboxzero.core.notificationlistening.parser.implementations.D
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -287,6 +288,7 @@ private object DebugReplayCoordinator {
                 val weChatParser = WeChatParser()
                 val qqParser = QqParser()
                 val emailParser = EmailParser()
+                val smsParser = SmsParser()
                 val defaultParser = DefaultParser()
 
                 if (clearBefore) {
@@ -416,6 +418,22 @@ private object DebugReplayCoordinator {
                                     summaryText = sbnSummaryText,
                                     tickerText = sbnTicker,
                                     hasLocalResyncExtra = false
+                                )
+                            }
+                            SmsParser.isSmsPackage(rawPkg) -> {
+                                val effectiveBody = if (sbnBigText.isNotBlank() && sbnBigText.length >= sbnPrimaryText.length) {
+                                    sbnBigText
+                                } else {
+                                    sbnPrimaryText
+                                }
+                                smsParser.parseFields(
+                                    systemKey = rawSysKey,
+                                    packageName = rawPkg,
+                                    postTime = rawPostTime,
+                                    channelId = rawChannelId,
+                                    category = rawCategory,
+                                    rawTitle = sbnTitle,
+                                    rawBody = effectiveBody
                                 )
                             }
                             else -> {
