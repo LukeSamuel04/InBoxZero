@@ -15,8 +15,10 @@ import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.export.ExperimentDataExporter
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DefaultParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -283,7 +285,9 @@ private object DebugReplayCoordinator {
 
                 val dingTalkParser = DingTalkParser()
                 val weChatParser = WeChatParser()
+                val qqParser = QqParser()
                 val emailParser = EmailParser()
+                val defaultParser = DefaultParser()
 
                 if (clearBefore) {
                     app.aiAnalysisCoordinator.cancelAllPendingTimers()
@@ -382,6 +386,20 @@ private object DebugReplayCoordinator {
                                     isSystemGroup = sbnIsGroup
                                 )
                             }
+                            rawPkg == "com.tencent.mobileqq" || rawPkg == "com.tencent.tim" || rawPkg == "com.tencent.qqlite" -> {
+                                qqParser.parseFields(
+                                    systemKey = rawSysKey,
+                                    packageName = rawPkg,
+                                    postTime = rawPostTime,
+                                    channelId = rawChannelId,
+                                    category = rawCategory,
+                                    rawTitle = sbnTitle,
+                                    rawBody = sbnPrimaryText.ifEmpty { sbnBigText },
+                                    tickerText = sbnTicker,
+                                    conversationTitle = sbnConvTitle,
+                                    isSystemGroup = sbnIsGroup
+                                )
+                            }
                             EmailParser.isEmailPackage(rawPkg) -> {
                                 emailParser.parseFields(
                                     systemKey = rawSysKey,
@@ -401,17 +419,24 @@ private object DebugReplayCoordinator {
                                 )
                             }
                             else -> {
-                                val body = sbnPrimaryText.ifEmpty { sbnBigText }
-                                InboxMessage(
+                                val effectiveBody = if (sbnBigText.isNotBlank() && sbnBigText.length >= sbnPrimaryText.length) {
+                                    sbnBigText
+                                } else {
+                                    sbnPrimaryText
+                                }
+                                val rawHasReply = rawSbnObj.optBoolean("hasReplyAction", false)
+                                defaultParser.parseFields(
                                     systemKey = rawSysKey,
                                     packageName = rawPkg,
-                                    appCategory = AppCategory.fromPackageName(rawPkg).code,
+                                    appDisplayName = app.repository.resolveAppDisplayName(rawPkg),
                                     postTime = rawPostTime,
-                                    title = sbnTitle,
-                                    content = body,
-                                    messageType = if (sbnIsGroup) 2 else 3,
-                                    groupName = sbnConvTitle,
-                                    senderName = sbnTitle.ifEmpty { "系统通知" }
+                                    channelId = rawChannelId,
+                                    category = rawCategory,
+                                    rawTitle = sbnTitle,
+                                    rawBody = effectiveBody,
+                                    conversationTitle = sbnConvTitle,
+                                    isSystemGroup = sbnIsGroup,
+                                    hasReplyAction = rawHasReply
                                 )
                             }
                         }

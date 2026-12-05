@@ -73,7 +73,8 @@ class MainActivity : ComponentActivity() {
         val app = application as InboxZeroApplication
         RuleManageViewModel.provideFactory(
             ruleRepository = app.ruleRepository,
-            userPreferenceSettings = app.userPreferenceSettings
+            userPreferenceSettings = app.userPreferenceSettings,
+            messageRepository = app.repository
         )
     }
 

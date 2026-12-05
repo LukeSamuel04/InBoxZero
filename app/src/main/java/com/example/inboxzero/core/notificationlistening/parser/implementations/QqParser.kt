@@ -46,6 +46,7 @@ class QqParser : NotificationParser {
             systemKey = sbn.key,
             packageName = sbn.packageName,
             postTime = sbn.postTime,
+            channelId = notification.channelId,
             category = notification.category,
             rawTitle = rawTitle,
             rawBody = rawBody,
@@ -66,6 +67,7 @@ class QqParser : NotificationParser {
         systemKey: String,
         packageName: String,
         postTime: Long,
+        channelId: String? = null,
         category: String?,
         rawTitle: String,
         rawBody: String,
@@ -93,6 +95,7 @@ class QqParser : NotificationParser {
         val messageType: Int
         var extractedGroupName: String? = null
         var extractedSenderName: String
+        var extractedSenderId: String? = null
 
         when {
             // 1. QQ 内置系统/下线顶号/邮箱/动态/安全通知 -> 单向通知 (messageType = 3)
@@ -100,15 +103,26 @@ class QqParser : NotificationParser {
                 cleanTitle = cleanTitle,
                 cleanBody = cleanContent,
                 cleanTicker = tickerStatus?.cleanText,
+                channelId = channelId,
                 category = category,
                 hasOfficialAtMe = hasOfficialAtMe,
                 hasMassBroadcast = hasMassBroadcast
             ) -> {
                 messageType = 3
-                extractedSenderName = cleanTitle.ifEmpty { "QQ" }
-                val redundantPrefix = "$extractedSenderName: "
-                if (cleanContent.startsWith(redundantPrefix)) {
+                val redundantPrefix = "$cleanTitle: "
+                if (cleanTitle.isNotEmpty() && cleanContent.startsWith(redundantPrefix)) {
                     cleanContent = cleanContent.removePrefix(redundantPrefix).trim()
+                }
+                if (isQqFeedRecommendationPush(cleanTitle, channelId)) {
+                    extractedSenderName = "QQ的推送通知"
+                    extractedSenderId = FeedAndServiceParser.FEED_PUSH_TRACK_MARKER
+                    cleanContent = FeedAndServiceParser.mergeOneWayTitleAndBody(
+                        cleanTitle = cleanTitle,
+                        rawBody = cleanContent,
+                        includeTitlePrefix = cleanTitle.isNotEmpty() && cleanTitle != "QQ"
+                    )
+                } else {
+                    extractedSenderName = cleanTitle.ifEmpty { "QQ" }
                 }
             }
 
@@ -204,7 +218,8 @@ class QqParser : NotificationParser {
             messageType = messageType,
             isMentioned = hasOfficialAtMe,
             groupName = extractedGroupName,
-            senderName = extractedSenderName
+            senderName = extractedSenderName,
+            senderId = extractedSenderId
         )
     }
 
@@ -212,12 +227,16 @@ class QqParser : NotificationParser {
         cleanTitle: String,
         cleanBody: String,
         cleanTicker: String?,
+        channelId: String?,
         category: String?,
         hasOfficialAtMe: Boolean,
         hasMassBroadcast: Boolean
     ): Boolean {
         if (hasOfficialAtMe || hasMassBroadcast) return false
         if (cleanTitle.isEmpty()) return true
+        if (channelId?.equals("CHANNEL_ID_OTHER", ignoreCase = true) == true) {
+            return true
+        }
         if (category == Notification.CATEGORY_SYSTEM ||
             category == Notification.CATEGORY_SERVICE ||
             category == Notification.CATEGORY_PROMO
@@ -237,6 +256,11 @@ class QqParser : NotificationParser {
             return true
         }
         return false
+    }
+
+    private fun isQqFeedRecommendationPush(cleanTitle: String, channelId: String?): Boolean {
+        if (channelId?.equals("CHANNEL_ID_OTHER", ignoreCase = true) == true) return true
+        return cleanTitle in QQ_FEED_RECOMMENDATION_TITLES
     }
 
     private fun extractLatestMessagingStylePair(extras: Bundle): Pair<String?, String?> {
@@ -272,7 +296,18 @@ class QqParser : NotificationParser {
             "新朋友",
             "关联QQ号消息",
             "我的电脑",
-            "我的Android手机"
+            "我的Android手机",
+            "QQ空间动态",
+            "空友爱看推荐"
+        )
+
+        private val QQ_FEED_RECOMMENDATION_TITLES = setOf(
+            "腾讯新闻",
+            "好友动态",
+            "QQ空间",
+            "QQ空间动态",
+            "空友爱看推荐",
+            "QQ运动"
         )
     }
 }

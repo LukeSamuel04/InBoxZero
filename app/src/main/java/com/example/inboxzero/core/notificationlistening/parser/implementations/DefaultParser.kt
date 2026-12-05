@@ -6,10 +6,12 @@ import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 
 class DefaultParser : NotificationParser {
+
     override fun parse(sbn: StatusBarNotification): ParsedNotification {
         Log.d("InboxZero_Parser", "🔀 流量进入 [DefaultParser] 默认通道 (${sbn.packageName})")
 
@@ -20,85 +22,138 @@ class DefaultParser : NotificationParser {
             ?: ""
         val primaryText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
-        val text = primaryText.ifEmpty { bigText }
-        val rawLog = NotificationRawInspector.inspect(sbn)
-
-        val systemKey = sbn.key
-        val packageCategory = AppCategory.fromPackageName(sbn.packageName)
+        val effectiveText = if (bigText.isNotBlank() && bigText.length >= primaryText.length) {
+            bigText
+        } else {
+            primaryText
+        }
+        val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val hasReplyAction = hasInlineReplyAction(notification)
+        val appDisplayName = NotificationProcessScheduler.messageRepository
+            ?.resolveAppDisplayName(sbn.packageName)
+            ?: FeedAndServiceParser.resolveFallbackAppDisplayName(sbn.packageName)
+
+        val message = parseFields(
+            systemKey = sbn.key,
+            packageName = sbn.packageName,
+            appDisplayName = appDisplayName,
+            postTime = sbn.postTime,
+            channelId = notification.channelId,
+            category = notification.category,
+            rawTitle = rawTitle,
+            rawBody = effectiveText,
+            conversationTitle = conversationTitle,
+            isSystemGroup = isSystemGroup,
+            hasReplyAction = hasReplyAction
+        )
+
+        return ParsedNotification(
+            message = message,
+            rawDataLog = NotificationRawInspector.inspect(sbn)
+        )
+    }
+
+    internal fun parseFields(
+        systemKey: String,
+        packageName: String,
+        appDisplayName: String = FeedAndServiceParser.resolveFallbackAppDisplayName(packageName),
+        postTime: Long,
+        channelId: String? = null,
+        category: String? = null,
+        rawTitle: String,
+        rawBody: String,
+        conversationTitle: String? = null,
+        isSystemGroup: Boolean = false,
+        hasReplyAction: Boolean = false
+    ): InboxMessage {
+        val cleanTitle = FeedAndServiceParser.stripInvisibleControls(rawTitle)
+        val cleanText = FeedAndServiceParser.stripInvisibleControls(rawBody)
+        val packageCategory = AppCategory.fromPackageName(packageName)
 
         // ==========================================
         // 1. 多媒体附件类型推断
         // ==========================================
-        val attachmentType = TencentNotificationHelper.detectAttachmentType(text)
+        val attachmentType = TencentNotificationHelper.detectAttachmentType(cleanText)
 
         // ==========================================
-        // 2. 消息拓扑类型精准推断 (1=单聊, 2=群聊, 3=系统/服务单向通知)
+        // 2. 消息拓扑类型推断 (1=单聊, 2=群聊, 3=系统/服务/动态单向通知)
         // ==========================================
-        val isMentioned = containsChatMentionSignal(rawTitle) || containsChatMentionSignal(text)
-        val isSystemCategory = notification.category in SYSTEM_SERVICE_CATEGORIES
+        val isMentioned = containsChatMentionSignal(cleanTitle) || containsChatMentionSignal(cleanText)
+        val isSystemCategory = category in SYSTEM_SERVICE_CATEGORIES
+
+        val isOneWaySystemOrFeed = cleanTitle.isEmpty() ||
+            packageName == "android" ||
+            packageName == "com.android.systemui" ||
+            isSystemCategory ||
+            ((packageCategory == AppCategory.SERVICE || packageCategory == AppCategory.FEED) && !hasReplyAction)
+
+        if (isOneWaySystemOrFeed) {
+            val dualTrack = FeedAndServiceParser.parseOneWayNotification(
+                packageName = packageName,
+                appDisplayName = appDisplayName,
+                channelId = channelId,
+                category = category,
+                rawTitle = cleanTitle,
+                rawBody = cleanText
+            )
+            return InboxMessage(
+                systemKey = systemKey,
+                packageName = packageName,
+                appCategory = dualTrack.resolvedCategory.code,
+                postTime = postTime,
+                title = dualTrack.cleanTitle,
+                content = dualTrack.cleanContent,
+                attachmentType = attachmentType,
+                messageType = 3,
+                isMentioned = false,
+                groupName = null,
+                senderName = dualTrack.senderName,
+                senderId = dualTrack.senderId
+            )
+        }
 
         var messageType = 1
         var extractedGroupName: String? = null
-        var extractedSenderName = rawTitle
+        var extractedSenderName = cleanTitle
 
-        if (rawTitle.isEmpty() || sbn.packageName == "android" || sbn.packageName == "com.android.systemui") {
-            // 纯系统底层通知
-            messageType = 3
-            extractedSenderName = rawTitle.ifEmpty { "系统推送" }
-        } else if (isSystemCategory ||
-            ((packageCategory == AppCategory.SERVICE || packageCategory == AppCategory.FEED) && !hasReplyAction)
+        if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
+            messageType = 2
+            extractedGroupName = conversationTitle ?: cleanTitle
+        } else if ((packageCategory == AppCategory.CHAT || packageCategory == AppCategory.WORK || hasReplyAction) &&
+            cleanTitle.contains(": ")
         ) {
-            // 银行、快递、电商、社媒动态、验证器等不带快捷回复入口的单向推送 -> 归为单向通知 (0ms 防抖且隐藏无用回复框)
-            messageType = 3
-            extractedSenderName = rawTitle
-        } else {
-            val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-            val conversationTitle = extras.getString(Notification.EXTRA_CONVERSATION_TITLE)?.trim()
-
-            if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
+            val parts = cleanTitle.split(": ", limit = 2)
+            if (parts.size == 2) {
                 messageType = 2
-                extractedGroupName = conversationTitle ?: rawTitle
-            } else if ((packageCategory == AppCategory.CHAT || packageCategory == AppCategory.WORK || hasReplyAction) &&
-                rawTitle.contains(": ")
-            ) {
-                val parts = rawTitle.split(": ", limit = 2)
-                if (parts.size == 2) {
-                    messageType = 2
-                    extractedGroupName = parts[0].trim()
-                    extractedSenderName = parts[1].trim()
-                }
+                extractedGroupName = parts[0].trim()
+                extractedSenderName = parts[1].trim()
             }
         }
 
         if (extractedSenderName.isEmpty()) extractedSenderName = "未知发件人"
 
         val inferredCategoryCode = AppCategory.inferCategory(
-            packageName = sbn.packageName,
+            packageName = packageName,
             messageType = messageType,
-            title = rawTitle.ifEmpty { extractedSenderName },
+            title = cleanTitle.ifEmpty { extractedSenderName },
             senderName = extractedSenderName,
             groupName = extractedGroupName,
-            content = text
+            content = cleanText
         ).code
 
-        val message = InboxMessage(
+        return InboxMessage(
             systemKey = systemKey,
-            packageName = sbn.packageName,
+            packageName = packageName,
             appCategory = inferredCategoryCode,
-            postTime = sbn.postTime,
-            title = rawTitle.ifEmpty { extractedSenderName },
-            content = text,
+            postTime = postTime,
+            title = cleanTitle.ifEmpty { extractedSenderName },
+            content = cleanText,
             attachmentType = attachmentType,
             messageType = messageType,
             isMentioned = isMentioned,
             groupName = extractedGroupName,
             senderName = extractedSenderName
-        )
-
-        return ParsedNotification(
-            message = message,
-            rawDataLog = rawLog
         )
     }
 

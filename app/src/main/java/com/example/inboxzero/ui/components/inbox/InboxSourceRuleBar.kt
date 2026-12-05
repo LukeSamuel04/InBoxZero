@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,27 +32,41 @@ import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiSlate
 
 /**
- * 卡片展开态底部的联系人/群组常驻规则一键切换栏 (Inbox Source Rule Bar)
+ * 卡片展开态底部的常驻规则一键切换栏 (Inbox Source Rule Bar)
  *
- * 与上方的 [InboxFeedbackBar]（校准单条通知分值）上下对齐：
- * - 左侧按 `messageType` 自适应极简 4 字提示（该联系人 / 该群组 / 该来源）；
- * - 右侧提供 `[★ 白名单]` 与 `[🔕 静默]` 两个微胶囊，一键高亮或拉黑，再次点击即可取消。
+ * 双粒度人机工效设计：
+ * - 单聊 / 群聊 (`messageType == 1 / 2`)：保持极简 `[★ 白名单]` 与 `[🔕 静默]`；
+ * - 单向通知 (`messageType == 3`)：
+ *   - 区分「推送通知轨 (`🔕 静默推送`)」与「服务履约轨 (`🔕 静默此项`)」，仅静默该单向会话本身，绝不误伤同软件的真账单/真打车；
+ *   - 对非核心通讯软件额外提供 `[🚫 静默应用]`，供用户一键静音整款软件的所有通知。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InboxSourceRuleBar(
     messageType: Int,
     activeRuleAction: RuleActionType?,
     isHapticEnabled: Boolean,
     onToggleRuleAction: (RuleActionType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFeedPushTrack: Boolean = false,
+    showMuteEntireAppOption: Boolean = false,
+    isAppPackageMuted: Boolean = false,
+    onToggleMuteApp: (() -> Unit)? = null
 ) {
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
 
-    val promptText = when (messageType) {
-        2 -> strings.sourceRuleLabelGroup
-        3 -> strings.sourceRuleLabelChannel
+    val promptText = when {
+        messageType == 2 -> strings.sourceRuleLabelGroup
+        messageType == 3 && isFeedPushTrack -> strings.sourceRuleLabelPushTrack
+        messageType == 3 -> strings.sourceRuleLabelChannel
         else -> strings.sourceRuleLabelContact
+    }
+
+    val muteSessionBtnText = when {
+        messageType == 3 && isFeedPushTrack -> strings.sourceRuleBtnMutePush
+        messageType == 3 -> strings.sourceRuleBtnMuteChannelItem
+        else -> strings.sourceRuleBtnBlacklist
     }
 
     fun triggerTapHaptic() {
@@ -69,15 +85,15 @@ fun InboxSourceRuleBar(
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            overflow = TextOverflow.Ellipsis
         )
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.weight(1f)
         ) {
             SourceRuleCompactPill(
                 text = strings.sourceRuleBtnWhitelist,
@@ -90,7 +106,7 @@ fun InboxSourceRuleBar(
             )
 
             SourceRuleCompactPill(
-                text = strings.sourceRuleBtnBlacklist,
+                text = muteSessionBtnText,
                 isSelected = (activeRuleAction == RuleActionType.BLACKLIST),
                 accentColor = MorandiSlate,
                 onClick = {
@@ -98,6 +114,18 @@ fun InboxSourceRuleBar(
                     onToggleRuleAction(RuleActionType.BLACKLIST)
                 }
             )
+
+            if (messageType == 3 && showMuteEntireAppOption && onToggleMuteApp != null) {
+                SourceRuleCompactPill(
+                    text = strings.sourceRuleBtnMuteApp,
+                    isSelected = isAppPackageMuted,
+                    accentColor = MorandiSlate,
+                    onClick = {
+                        triggerTapHaptic()
+                        onToggleMuteApp()
+                    }
+                )
+            }
         }
     }
 }
@@ -132,11 +160,11 @@ private fun SourceRuleCompactPill(
             .background(bgColor)
             .border(0.8.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.5.dp, vertical = 3.5.dp)
+            .padding(horizontal = 8.8.dp, vertical = 3.5.dp)
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.6.sp),
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = textColor,
             maxLines = 1

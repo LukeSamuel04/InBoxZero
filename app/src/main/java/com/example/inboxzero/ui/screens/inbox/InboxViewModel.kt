@@ -3,11 +3,13 @@ package com.example.inboxzero.ui.screens.inbox
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.InterceptRule
 import com.example.inboxzero.data.model.RuleActionType
+import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.data.repository.MessageRepository
 import com.example.inboxzero.data.repository.RuleRepository
@@ -60,7 +62,9 @@ data class InboxUiState(
     val expiredGoldenSessions: List<InboxSession> = emptyList(),
     val focusSessions: List<InboxSession> = emptyList(),
     val foldedNoiseSessions: List<InboxSession> = emptyList(),
-    val sessionRuleActions: Map<String, RuleActionType> = emptyMap()
+    val sessionRuleActions: Map<String, RuleActionType> = emptyMap(),
+    val directSessionRuleActions: Map<String, RuleActionType> = emptyMap(),
+    val mutedAppPackages: Set<String> = emptySet()
 )
 
 private data class FilterPrefsSnapshot(
@@ -250,6 +254,31 @@ class InboxViewModel(
                     }
                 }
             }
+            val directRuleActionsBySession = if (enabledRules.isEmpty()) {
+                emptyMap()
+            } else {
+                buildMap {
+                    for (session in allVisibleSessions) {
+                        val action = RuleRepository.resolveDirectSessionOnlyRuleAction(session, enabledRules)
+                        if (action != null) {
+                            put(session.sessionId, action)
+                        }
+                    }
+                }
+            }
+            val mutedApps = if (enabledRules.isEmpty()) {
+                emptySet()
+            } else {
+                enabledRules
+                    .asSequence()
+                    .filter {
+                        it.targetType == RuleTargetType.APP_PACKAGE &&
+                            it.actionType == RuleActionType.BLACKLIST
+                    }
+                    .map { RuleRepository.normalizeMatchKey(it.matchValue) }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+            }
 
             InboxUiState(
                 isLoading = false,
@@ -266,7 +295,9 @@ class InboxViewModel(
                 expiredGoldenSessions = sortedExpiredGolden,
                 focusSessions = sortedFocus,
                 foldedNoiseSessions = sortedNoise,
-                sessionRuleActions = ruleActionsBySession
+                sessionRuleActions = ruleActionsBySession,
+                directSessionRuleActions = directRuleActionsBySession,
+                mutedAppPackages = mutedApps
             )
         }
     }.stateIn(
@@ -433,6 +464,21 @@ class InboxViewModel(
                 targetAction = targetAction
             )
             onResult(resultingAction)
+        }
+    }
+
+    fun toggleAppPackageMute(
+        session: InboxSession,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val repo = ruleRepository ?: return
+        if (FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)) return
+        viewModelScope.launch {
+            val isNowMuted = repo.toggleAppPackageMuteRule(
+                packageName = session.packageName,
+                appDisplayName = session.appDisplayName
+            )
+            onResult(isNowMuted)
         }
     }
 

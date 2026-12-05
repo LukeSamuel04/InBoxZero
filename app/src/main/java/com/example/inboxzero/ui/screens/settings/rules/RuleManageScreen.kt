@@ -281,6 +281,7 @@ fun RuleManageScreen(
             ) {
                 InlineAddRuleCard(
                     activeActionType = uiState.activeActionType,
+                    appOptions = uiState.activeAppOptions,
                     accentColor = activeAccent,
                     currentLanguage = currentLanguage,
                     onSaveRule = { targetType, matchValue, displayLabel, scopePkg ->
@@ -469,6 +470,7 @@ private fun ThresholdQuickCard(
 @Composable
 private fun InlineAddRuleCard(
     activeActionType: RuleActionType,
+    appOptions: List<PresetRuleAppOption>,
     accentColor: Color,
     currentLanguage: AppLanguage,
     onSaveRule: (
@@ -561,7 +563,7 @@ private fun InlineAddRuleCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                PresetRuleAppOption.COMMON_APPS.forEach { appOption ->
+                appOptions.forEach { appOption ->
                     val appLabel = if (currentLanguage == AppLanguage.ZH) appOption.labelZh else appOption.labelEn
                     val isSelected = selectedPresetApp?.packageName == appOption.packageName &&
                         inputText.trim() == appOption.packageName
@@ -661,7 +663,7 @@ private fun InlineAddRuleCard(
                     )
                     .clickable(enabled = canSave) {
                         val raw = inputText.trim()
-                        val matchedPreset = PresetRuleAppOption.COMMON_APPS.firstOrNull {
+                        val matchedPreset = (appOptions + PresetRuleAppOption.COMMON_APPS).firstOrNull {
                             it.packageName.equals(raw, ignoreCase = true)
                         }
                         val label = when {
