@@ -230,15 +230,16 @@ data class InboxStrings(
     val badgeUnitScore: String,
     val inboxSectionFocus: String,
     val inboxSectionAllChrono: String,
-    val inboxReplyPlaceholder: String,
-    val inboxBtnSend: String,
-    val inboxReplySentToast: String,
+    val inboxQuickOpenLabel: String,
+    val inboxBtnOpenTargetWindow: String,
+    val inboxBtnOpenSourceApp: String,
+    val inboxBtnOpenSourceAppPlain: String,
+    val inboxToastWindowFallbackApp: String,
     val inboxBtnArchive: String,
     val inboxBtnMarkDone: String,
     val inboxBtnPromote: String,
     val inboxBtnCopyCode: String,
     val inboxToastCodeCopied: String,
-    val inboxBtnOpenSourceApp: String,
     val inboxToastAppUnavailable: String,
     val badgeInstantExpired: String,
     val inboxExpiredAuthTitle: String,
@@ -557,15 +558,16 @@ data class AppStrings(
     val badgeUnitScore: String get() = inbox.badgeUnitScore
     val inboxSectionFocus: String get() = inbox.inboxSectionFocus
     val inboxSectionAllChrono: String get() = inbox.inboxSectionAllChrono
-    val inboxReplyPlaceholder: String get() = inbox.inboxReplyPlaceholder
-    val inboxBtnSend: String get() = inbox.inboxBtnSend
-    val inboxReplySentToast: String get() = inbox.inboxReplySentToast
+    val inboxQuickOpenLabel: String get() = inbox.inboxQuickOpenLabel
+    val inboxBtnOpenTargetWindow: String get() = inbox.inboxBtnOpenTargetWindow
+    val inboxBtnOpenSourceApp: String get() = inbox.inboxBtnOpenSourceApp
+    val inboxBtnOpenSourceAppPlain: String get() = inbox.inboxBtnOpenSourceAppPlain
+    val inboxToastWindowFallbackApp: String get() = inbox.inboxToastWindowFallbackApp
     val inboxBtnArchive: String get() = inbox.inboxBtnArchive
     val inboxBtnMarkDone: String get() = inbox.inboxBtnMarkDone
     val inboxBtnPromote: String get() = inbox.inboxBtnPromote
     val inboxBtnCopyCode: String get() = inbox.inboxBtnCopyCode
     val inboxToastCodeCopied: String get() = inbox.inboxToastCodeCopied
-    val inboxBtnOpenSourceApp: String get() = inbox.inboxBtnOpenSourceApp
     val inboxToastAppUnavailable: String get() = inbox.inboxToastAppUnavailable
     val badgeInstantExpired: String get() = inbox.badgeInstantExpired
     val inboxExpiredAuthTitle: String get() = inbox.inboxExpiredAuthTitle
@@ -896,16 +898,17 @@ val ZhStrings = AppStrings(
         badgeUnitScore = "分",
         inboxSectionFocus = "焦点待办 (FOCUS)",
         inboxSectionAllChrono = "全部会话 (BASELINE)",
-        inboxReplyPlaceholder = "直接后台回复...",
-        inboxBtnSend = "发送",
-        inboxReplySentToast = "✓ 已通过后台静默回复并归档",
+        inboxQuickOpenLabel = "前往处理：",
+        inboxBtnOpenTargetWindow = "↗ 打开对应窗口",
+        inboxBtnOpenSourceApp = "↗ 打开对应应用",
+        inboxBtnOpenSourceAppPlain = "打开对应应用",
+        inboxToastWindowFallbackApp = "原通知窗口已失效，已为你打开对应应用",
         inboxBtnArchive = "归档",
         inboxBtnMarkDone = "✓ 归档",
         inboxBtnPromote = "↑ 移出杂音舱",
         inboxBtnCopyCode = "📋 复制",
         inboxToastCodeCopied = "✓ 已复制 %s（已标为已读）",
-        inboxBtnOpenSourceApp = "↗ 打开验证应用",
-        inboxToastAppUnavailable = "当前环境未安装目标应用，已自动标为已读",
+        inboxToastAppUnavailable = "当前设备未安装目标应用",
         badgeInstantExpired = "已过期",
         inboxExpiredAuthTitle = "⏳ 已过期的登录验证",
         inboxExpiredAuthBtnClear = "🧹 清空过期验证",
@@ -1235,16 +1238,17 @@ val EnStrings = AppStrings(
         badgeUnitScore = "pts",
         inboxSectionFocus = "FOCUS INBOX",
         inboxSectionAllChrono = "ALL SESSIONS (BASELINE)",
-        inboxReplyPlaceholder = "Inline reply...",
-        inboxBtnSend = "Send",
-        inboxReplySentToast = "✓ Replied silently in background & archived",
+        inboxQuickOpenLabel = "Open in:",
+        inboxBtnOpenTargetWindow = "↗ Open Chat / View",
+        inboxBtnOpenSourceApp = "↗ Open App",
+        inboxBtnOpenSourceAppPlain = "Open App",
+        inboxToastWindowFallbackApp = "Notification view expired; opened app instead",
         inboxBtnArchive = "Archive",
         inboxBtnMarkDone = "✓ Archive",
         inboxBtnPromote = "↑ Move to Focus",
         inboxBtnCopyCode = "📋 Copy",
         inboxToastCodeCopied = "✓ Copied %s (marked as read)",
-        inboxBtnOpenSourceApp = "↗ Open App",
-        inboxToastAppUnavailable = "Target app not installed; marked as read",
+        inboxToastAppUnavailable = "Target app is not installed",
         badgeInstantExpired = "Expired",
         inboxExpiredAuthTitle = "⏳ Expired Sign-in Verifications",
         inboxExpiredAuthBtnClear = "🧹 Clear Expired",
@@ -1574,16 +1578,17 @@ val SvStrings = AppStrings(
         badgeUnitScore = "p",
         inboxSectionFocus = "FOKUSINKORG",
         inboxSectionAllChrono = "ALLA CHATTAR (BASLINJE)",
-        inboxReplyPlaceholder = "Svara direkt...",
-        inboxBtnSend = "Skicka",
-        inboxReplySentToast = "✓ Svar skickat i bakgrunden & arkiverat",
+        inboxQuickOpenLabel = "Öppna i:",
+        inboxBtnOpenTargetWindow = "↗ Öppna vy",
+        inboxBtnOpenSourceApp = "↗ Öppna app",
+        inboxBtnOpenSourceAppPlain = "Öppna app",
+        inboxToastWindowFallbackApp = "Aviseringsvyn har löpt ut; öppnade appen istället",
         inboxBtnArchive = "Arkivera",
         inboxBtnMarkDone = "✓ Arkivera",
         inboxBtnPromote = "↑ Flytta till fokus",
         inboxBtnCopyCode = "📋 Kopiera",
         inboxToastCodeCopied = "✓ Kopierade %s (markerad som läst)",
-        inboxBtnOpenSourceApp = "↗ Öppna app",
-        inboxToastAppUnavailable = "Appen är inte installerad; markerad som läst",
+        inboxToastAppUnavailable = "Appen är inte installerad",
         badgeInstantExpired = "Utgången",
         inboxExpiredAuthTitle = "⏳ Utgångna inloggningsverifieringar",
         inboxExpiredAuthBtnClear = "🧹 Rensa utgångna",

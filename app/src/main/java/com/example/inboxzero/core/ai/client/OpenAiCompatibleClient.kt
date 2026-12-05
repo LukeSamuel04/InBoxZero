@@ -113,8 +113,8 @@ class OpenAiCompatibleClient(
         }
 
         val startMs = safeElapsedMillis()
-        val latestMsg = contextMessages.last()
-        val isReplyableChat = latestMsg.senderInfo.messageType != 3
+        // 内联快捷回复 UI 当前阶段已移除，暂停要求模型输出 smartReplies 以节省输出 Token（待后续分应用验证后再开启）
+        val isReplyableChat = false
         val cleanTopics = focusTopics.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
 
         val systemPrompt = buildSystemPrompt(

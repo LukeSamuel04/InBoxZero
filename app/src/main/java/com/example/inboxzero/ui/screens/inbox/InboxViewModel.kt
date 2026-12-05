@@ -385,16 +385,6 @@ class InboxViewModel(
         }
     }
 
-    fun sendInlineReply(sessionId: String, replyText: String) {
-        if (replyText.isBlank()) return
-        if (_pinnedLock.value?.sessionId == sessionId) {
-            _pinnedLock.value = null
-        }
-        viewModelScope.launch {
-            repository.markSessionRepliedAndArchived(sessionId)
-        }
-    }
-
     fun confirmSessionFeedbackAccurate(sessionId: String) {
         viewModelScope.launch {
             repository.confirmSessionFeedbackAccurate(sessionId)
