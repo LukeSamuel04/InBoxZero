@@ -61,7 +61,7 @@ data class LiveSessionRescoreOutcome(
  *   - `hasBlacklistKeywordHit && spamConfidence >= 0.50` -> 压降至 `10` 分折叠；
  *   - `hasBlacklistKeywordHit && spamConfidence < 0.50` -> 100% 正事豁免，分文不扣；
  * - P4 纯 AI 高置信度商业广告/营销号折叠门控：
- *   - `spamConfidence >= spamFoldThreshold (0.98 / 0.94 / 0.90)` 且满足免误伤护栏 -> 压入 `5..18` 分进杂音折叠舱；
+ *   - `spamConfidence >= spamFoldThreshold (0.94 / 0.90 / 0.85 / 0.75)` 且满足免误伤护栏 -> 压入 `5..18` 分进杂音折叠舱；
  * - P5 常规非垃圾会话：叠加未接来电与突发频率微调后保底 `>= 22` 分，始终留在主看板按分排序，绝不误折。
  */
 object RuleEngineEvaluator {
@@ -73,7 +73,7 @@ object RuleEngineEvaluator {
     const val FOCUS_TOPIC_MIN_SCORE: Int = 78
     const val MISSED_CALL_MIN_SCORE: Int = 78
     const val SOFT_MUTE_SPAM_THRESHOLD: Float = 0.50f
-    const val DEFAULT_AI_SPAM_FOLD_THRESHOLD: Float = 0.94f
+    const val DEFAULT_AI_SPAM_FOLD_THRESHOLD: Float = 0.90f
     const val MAX_PROMPT_FOCUS_TOPICS: Int = 8
     private const val MAX_TOPIC_CHAR_LEN: Int = 28
 

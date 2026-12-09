@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
+import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
 import com.example.inboxzero.data.model.AppCategory
@@ -474,6 +475,8 @@ object ExperimentDataExporter {
                     put("activeModel", activeModelSummary)
                     put("offlineFallbackMode", prefs.offlineFallbackMode.value.name)
                     put("isAutoFoldNoise", prefs.isAutoFoldNoise.value)
+                    put("foldIntensityIndex", prefs.thresholdIndex.value)
+                    put("foldIntensityLevel", UserPreferenceSettings.foldIntensityKeyForIndex(prefs.thresholdIndex.value))
                     put("spamFoldThreshold", String.format(Locale.US, "%.2f", prefs.getCurrentSpamFoldThreshold()).toDouble())
                     put("thresholdScore", prefs.getCurrentThresholdScore())
                     put("uiLanguage", prefs.language.value.name)

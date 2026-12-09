@@ -87,6 +87,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.InterceptRule
 import com.example.inboxzero.data.model.PresetRuleAppOption
 import com.example.inboxzero.data.model.RuleActionType
@@ -98,6 +99,7 @@ import com.example.inboxzero.ui.theme.AppLanguage
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiTeal
 import com.example.inboxzero.ui.theme.MorandiBlueDark
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiPurple
@@ -456,12 +458,30 @@ private fun ThresholdQuickCard(
             enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
             exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
         ) {
-            SegmentedPillRow(
-                options = strings.thresholdOptions,
-                selectedIndex = thresholdIndex.coerceIn(0, 2),
-                onOptionSelected = onThresholdIndexChange,
-                optionColors = listOf(MorandiGreen, MorandiBlue, MorandiAmber)
-            )
+            val safeIndex = thresholdIndex.coerceIn(0, UserPreferenceSettings.MAX_THRESHOLD_INDEX)
+            val activeDescription = strings.thresholdDescriptions.getOrElse(safeIndex) {
+                strings.itemThresholdSub
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SegmentedPillRow(
+                    options = strings.thresholdOptions,
+                    selectedIndex = safeIndex,
+                    onOptionSelected = onThresholdIndexChange,
+                    optionColors = listOf(MorandiTeal, MorandiGreen, MorandiBlue, MorandiAmber)
+                )
+                Text(
+                    text = "${strings.itemThreshold}：$activeDescription",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.3.sp,
+                        lineHeight = 15.8.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.padding(horizontal = 3.dp)
+                )
+            }
         }
     }
 }

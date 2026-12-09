@@ -149,6 +149,7 @@ data class PrefsAndDataStrings(
     val itemThreshold: String,
     val itemThresholdSub: String,
     val thresholdOptions: List<String>,
+    val thresholdDescriptions: List<String>,
     val sectionAppearance: String,
     val summaryAppearanceLeft: String,
     val summaryThemeDark: String,
@@ -485,6 +486,7 @@ data class AppStrings(
     val itemThreshold: String get() = prefsAndData.itemThreshold
     val itemThresholdSub: String get() = prefsAndData.itemThresholdSub
     val thresholdOptions: List<String> get() = prefsAndData.thresholdOptions
+    val thresholdDescriptions: List<String> get() = prefsAndData.thresholdDescriptions
     val sectionAppearance: String get() = prefsAndData.sectionAppearance
     val summaryAppearanceLeft: String get() = prefsAndData.summaryAppearanceLeft
     val summaryThemeDark: String get() = prefsAndData.summaryThemeDark
@@ -812,9 +814,15 @@ val ZhStrings = AppStrings(
         summaryFilteringOff = "不自动折叠",
         itemAutoFold = "自动折叠营销杂音",
         itemAutoFoldSub = "仅将高置信度广告、营销号与已静默来源收进底部收纳舱",
-        itemThreshold = "自动折叠严格度",
-        itemThresholdSub = "设定 AI 自动折叠广告与营销号所需的最低置信度",
-        thresholdOptions = listOf("极严 (≥0.98)", "标准 (≥0.94)", "宽松 (≥0.90)"),
+        itemThreshold = "广告折叠力度",
+        itemThresholdSub = "从左至右折叠范围逐级扩大，自动保护聊天、邮件与账单",
+        thresholdOptions = listOf("轻度", "标准", "增强", "强力"),
+        thresholdDescriptions = listOf(
+            "仅折叠直球硬广（打折促销、优惠券、借贷推销），放行软文与活动推送",
+            "推荐 · 折叠全部商业广告、会员推销与标题党，保留正常资讯与账单",
+            "额外折叠品牌软广与导流专栏，仍完整保留新闻要闻与日常通知",
+            "最大力度收纳擦边营销与活动邀请，严守聊天、邮件与账单零误伤"
+        ),
         sectionAppearance = "外观与无障碍",
         summaryAppearanceLeft = "语言、主题与阅读字号",
         summaryThemeDark = "深色",
@@ -1154,9 +1162,15 @@ val EnStrings = AppStrings(
         summaryFilteringOff = "Folding Off",
         itemAutoFold = "Auto-Fold Ad & Marketing Spam",
         itemAutoFoldSub = "Silently tuck high-confidence ads and muted sources into bottom vault",
-        itemThreshold = "Auto-Fold Strictness",
-        itemThresholdSub = "Minimum AI spam confidence required for silent folding",
-        thresholdOptions = listOf("Strict (≥0.98)", "Standard (≥0.94)", "Lenient (≥0.90)"),
+        itemThreshold = "Ad Folding Strength",
+        itemThresholdSub = "Folding scope increases from left to right; chats, mail & bills stay safe",
+        thresholdOptions = listOf("Light", "Standard", "Enhanced", "Strong"),
+        thresholdDescriptions = listOf(
+            "Folds blatant sales, coupons & loan ads only; lets soft promos through",
+            "Recommended · Folds all ads, VIP upsells & clickbait; keeps news & bills",
+            "Also folds soft brand promos & referral columns; keeps routine news & alerts",
+            "Maximum cleanup of borderline promos & invites; chats, mail & bills stay safe"
+        ),
         sectionAppearance = "Appearance & Accessibility",
         summaryAppearanceLeft = "Language, Theme & Text Scale",
         summaryThemeDark = "Dark",
@@ -1496,9 +1510,15 @@ val SvStrings = AppStrings(
         summaryFilteringOff = "Döljning av",
         itemAutoFold = "Dölj reklam & marknadsföring",
         itemAutoFoldSub = "Samla tyst bekräftad reklam och tystade källor i bottenvalvet",
-        itemThreshold = "Strikt nivå för döljning",
-        itemThresholdSub = "Lägsta AI-konfidens som krävs för automatisk döljning",
-        thresholdOptions = listOf("Strikt (≥0.98)", "Standard (≥0.94)", "Mild (≥0.90)"),
+        itemThreshold = "Styrka för reklamfilter",
+        itemThresholdSub = "Filtreringen ökar från vänster till höger; chattar, mejl & fakturor skyddas",
+        thresholdOptions = listOf("Lätt", "Standard", "Utökad", "Stark"),
+        thresholdDescriptions = listOf(
+            "Döljer endast tydlig rea-, kupong- och lånereklam; släpper igenom kampanjer",
+            "Rekommenderas · Döljer all reklam, VIP-sälj & clickbait; behåller nyheter & fakturor",
+            "Döljer även mjuk varumärkesreklam; behåller vanliga nyheter och notiser",
+            "Maximal städning av gränsfallsreklam & inbjudningar; chattar, mejl & fakturor skyddas"
+        ),
         sectionAppearance = "Utseende & Tillgänglighet",
         summaryAppearanceLeft = "Språk, tema & textstorlek",
         summaryThemeDark = "Mörkt",

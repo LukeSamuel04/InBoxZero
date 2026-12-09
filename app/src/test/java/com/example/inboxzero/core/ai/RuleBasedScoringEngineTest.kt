@@ -17,6 +17,9 @@ import com.example.inboxzero.data.model.InterceptRule
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.ui.theme.AppLanguage
+import com.example.inboxzero.ui.theme.EnStrings
+import com.example.inboxzero.ui.theme.SvStrings
+import com.example.inboxzero.ui.theme.ZhStrings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -456,10 +459,33 @@ class RuleBasedScoringEngineTest {
     }
 
     @Test
-    fun strictnessTiers_098_094_090_gateAutoFoldingAndFloorNonFoldedAbove22() {
-        assertEquals(0.98f, UserPreferenceSettings.spamFoldThresholdForIndex(0), 0.0001f)
-        assertEquals(0.94f, UserPreferenceSettings.spamFoldThresholdForIndex(1), 0.0001f)
-        assertEquals(0.90f, UserPreferenceSettings.spamFoldThresholdForIndex(2), 0.0001f)
+    fun fourFoldingStrengthTiers_094_090_085_075_gateAutoFoldingMigrateSmoothlyAndProtectBills() {
+        // 1. 四档单调递增降噪力度映射与旧版三档平滑迁移验证
+        assertEquals(1, UserPreferenceSettings.DEFAULT_THRESHOLD_INDEX)
+        assertEquals(3, UserPreferenceSettings.MAX_THRESHOLD_INDEX)
+        assertEquals(0.90f, RuleEngineEvaluator.DEFAULT_AI_SPAM_FOLD_THRESHOLD, 0.0001f)
+
+        assertEquals(0.94f, UserPreferenceSettings.spamFoldThresholdForIndex(0), 0.0001f)
+        assertEquals(0.90f, UserPreferenceSettings.spamFoldThresholdForIndex(1), 0.0001f)
+        assertEquals(0.85f, UserPreferenceSettings.spamFoldThresholdForIndex(2), 0.0001f)
+        assertEquals(0.75f, UserPreferenceSettings.spamFoldThresholdForIndex(3), 0.0001f)
+
+        assertEquals("LIGHT", UserPreferenceSettings.foldIntensityKeyForIndex(0))
+        assertEquals("STANDARD", UserPreferenceSettings.foldIntensityKeyForIndex(1))
+        assertEquals("ENHANCED", UserPreferenceSettings.foldIntensityKeyForIndex(2))
+        assertEquals("STRONG", UserPreferenceSettings.foldIntensityKeyForIndex(3))
+
+        assertEquals(0, UserPreferenceSettings.migrateLegacyThreeTierIndex(0))
+        assertEquals(1, UserPreferenceSettings.migrateLegacyThreeTierIndex(1))
+        assertEquals(1, UserPreferenceSettings.migrateLegacyThreeTierIndex(2))
+
+        // 多语言文案四档长度与白话动态说明对齐校验
+        assertEquals(listOf("轻度", "标准", "增强", "强力"), ZhStrings.thresholdOptions)
+        assertEquals(listOf("Light", "Standard", "Enhanced", "Strong"), EnStrings.thresholdOptions)
+        assertEquals(listOf("Lätt", "Standard", "Utökad", "Stark"), SvStrings.thresholdOptions)
+        assertEquals(4, ZhStrings.thresholdDescriptions.size)
+        assertEquals(4, EnStrings.thresholdDescriptions.size)
+        assertEquals(4, SvStrings.thresholdDescriptions.size)
 
         val pushEntity = listOf(
             buildEntity(
@@ -474,17 +500,8 @@ class RuleBasedScoringEngineTest {
         val noRules = RuleEngineEvaluator.matchSessionRules(pushEntity, emptyList())
         val localEval = LocalRuleScoringEngine.evaluate(pushEntity, 1, noRules)
 
-        // 营销号置信度 0.92：在 0.98 与默认 0.94 下均不折叠（保底 >=22 留在主看板底部），仅在 0.90 档位下折叠 (<20)
-        val at098 = RuleEngineEvaluator.arbitrateOnlineScore(
-            aiScore = 16,
-            isGoldenAuth = false,
-            matchesFocusTopic = false,
-            ruleMatch = noRules,
-            localEval = localEval,
-            spamConfidence = 0.92f,
-            spamFoldThreshold = 0.98f
-        )
-        val at094 = RuleEngineEvaluator.arbitrateOnlineScore(
+        // 2. 营销号/标题党置信度 0.92：在轻度 (0.94) 下放行 (>=22)，在默认标准 (0.90) 下自动折叠 (<20)
+        val atLight094 = RuleEngineEvaluator.arbitrateOnlineScore(
             aiScore = 16,
             isGoldenAuth = false,
             matchesFocusTopic = false,
@@ -493,55 +510,75 @@ class RuleBasedScoringEngineTest {
             spamConfidence = 0.92f,
             spamFoldThreshold = 0.94f
         )
-        val at090 = RuleEngineEvaluator.arbitrateOnlineScore(
+        val atStandard090 = RuleEngineEvaluator.arbitrateOnlineScore(
             aiScore = 16,
             isGoldenAuth = false,
             matchesFocusTopic = false,
             ruleMatch = noRules,
             localEval = localEval,
-            spamConfidence = 0.92f,
+            spamConfidence = 0.92f
+        )
+        assertEquals(22, atLight094.finalScore)
+        assertEquals(16, atStandard090.finalScore)
+        assertEquals("P4_HIGH_CONF_SPAM_FOLD", atStandard090.appliedPolicyTag)
+
+        // 3. 软广导流专栏置信度 0.88：标准 (0.90) 放行，增强 (0.85) 与强力 (0.75) 自动折叠
+        val softColAt090 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 12,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.88f,
             spamFoldThreshold = 0.90f
         )
-        assertEquals(22, at098.finalScore)
-        assertEquals(22, at094.finalScore)
-        assertEquals(16, at090.finalScore)
-        assertEquals("P4_HIGH_CONF_SPAM_FOLD", at090.appliedPolicyTag)
-
-        // 商城促销 0.95：在默认 0.94 下折叠，在极严 0.98 下不折叠
-        val storeAt094 = RuleEngineEvaluator.arbitrateOnlineScore(
-            aiScore = 15,
+        val softColAt085 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 12,
             isGoldenAuth = false,
             matchesFocusTopic = false,
             ruleMatch = noRules,
             localEval = localEval,
-            spamConfidence = 0.95f,
-            spamFoldThreshold = 0.94f
+            spamConfidence = 0.88f,
+            spamFoldThreshold = 0.85f
         )
-        val storeAt098 = RuleEngineEvaluator.arbitrateOnlineScore(
-            aiScore = 15,
+        assertEquals(22, softColAt090.finalScore)
+        assertEquals(12, softColAt085.finalScore)
+
+        // 4. 擦边推广 0.78 在强力档 (0.75) 折叠，但带退订尾缀的真实月度银行账单 (0.55) 与财经新闻 (0.30) 在强力档 (0.75) 下仍 100% 免误折！
+        val borderlinePromoAt075 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 14,
             isGoldenAuth = false,
             matchesFocusTopic = false,
             ruleMatch = noRules,
             localEval = localEval,
-            spamConfidence = 0.95f,
-            spamFoldThreshold = 0.98f
+            spamConfidence = 0.78f,
+            spamFoldThreshold = 0.75f
         )
-        assertEquals(15, storeAt094.finalScore)
-        assertEquals(22, storeAt098.finalScore)
+        val monthlyBillAt075 = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 30,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = noRules,
+            localEval = localEval,
+            spamConfidence = 0.55f,
+            spamFoldThreshold = 0.75f
+        )
+        assertEquals(14, borderlinePromoAt075.finalScore)
+        assertEquals(30, monthlyBillAt075.finalScore)
 
-        // 铁证纯商业广告 0.99：即使在极严 0.98 下也自动折叠；即便模型给 aiScore=28 也会压入 <=18 折叠舱
-        val blatantAd = RuleEngineEvaluator.arbitrateOnlineScore(
+        // 5. 直球硬广 0.96：即便在最温和的轻度档 (0.94) 也自动折叠；即便模型给 aiScore=28 也会压入 <=18 折叠舱
+        val blatantAdAtLight = RuleEngineEvaluator.arbitrateOnlineScore(
             aiScore = 28,
             isGoldenAuth = false,
             matchesFocusTopic = false,
             ruleMatch = noRules,
             localEval = localEval,
-            spamConfidence = 0.99f,
-            spamFoldThreshold = 0.98f
+            spamConfidence = 0.96f,
+            spamFoldThreshold = 0.94f
         )
-        assertEquals(18, blatantAd.finalScore)
+        assertEquals(18, blatantAdAtLight.finalScore)
 
-        // 存量会话 0-Token 实时切换严格度重算验证
+        // 6. 存量会话 0-Token 实时切换折叠力度重算验证
         val savedMarketingMsg = pushEntity.first().copy(
             aiMetadata = AiMetadata(
                 aiProcessStatus = 1,
@@ -550,20 +587,20 @@ class RuleBasedScoringEngineTest {
                 spamConfidence = 0.92f
             )
         )
-        val rescoredTo090 = RuleEngineEvaluator.recomputeExistingSessionScore(
+        val rescoredToStandard = RuleEngineEvaluator.recomputeExistingSessionScore(
             chronologicalMessages = listOf(savedMarketingMsg),
             recentCountIn3m = 1,
             enabledRules = emptyList(),
             spamFoldThreshold = 0.90f
         )
-        val rescoredBackTo094 = RuleEngineEvaluator.recomputeExistingSessionScore(
+        val rescoredBackToLight = RuleEngineEvaluator.recomputeExistingSessionScore(
             chronologicalMessages = listOf(savedMarketingMsg.copy(aiMetadata = savedMarketingMsg.aiMetadata.copy(urgencyScore = 16))),
             recentCountIn3m = 1,
             enabledRules = emptyList(),
             spamFoldThreshold = 0.94f
         )
-        assertEquals(16, rescoredTo090!!.updatedUrgencyScore)
-        assertEquals(22, rescoredBackTo094!!.updatedUrgencyScore)
+        assertEquals(16, rescoredToStandard!!.updatedUrgencyScore)
+        assertEquals(22, rescoredBackToLight!!.updatedUrgencyScore)
     }
 
     @Test
