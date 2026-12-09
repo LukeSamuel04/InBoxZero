@@ -41,7 +41,8 @@ private data class PinnedExpandedLock(
     val zone: InboxCardZone,
     val frozenSortScore: Int,
     val frozenPostTime: Long,
-    val frozenIsRead: Boolean
+    val frozenIsRead: Boolean,
+    val frozenIsPinnedAtTierTop: Boolean
 )
 
 /**
@@ -99,21 +100,29 @@ class InboxViewModel(
     private fun observeAndScheduleInstantCardExpirations() {
         viewModelScope.launch {
             repository.demoteExpiredTimeSensitiveMessages()
+            repository.demoteExpiredPrivacyBlindBoxes()
 
             repository.getActiveInboxSnapshot().collectLatest { snapshot ->
-                val activeExpiring = snapshot.evaluatedSessions
+                val instantDeadlines = snapshot.evaluatedSessions
+                    .asSequence()
                     .filter { it.isInstantActive && it.expireAtMillis != null }
+                    .mapNotNull { it.expireAtMillis }
+                val privacyBlindDeadlines = snapshot.evaluatedSessions
+                    .asSequence()
+                    .mapNotNull { it.privacyHighTierExpireAtMillis }
+                val allDeadlines = (instantDeadlines + privacyBlindDeadlines).toList()
 
-                if (activeExpiring.isEmpty()) return@collectLatest
+                if (allDeadlines.isEmpty()) return@collectLatest
 
                 val now = System.currentTimeMillis()
-                val earliestExpireAt = activeExpiring.minOf { it.expireAtMillis!! }
+                val earliestExpireAt = allDeadlines.min()
                 val waitMs = (earliestExpireAt - now).coerceAtLeast(0L)
 
                 if (waitMs > 0L) {
                     delay(waitMs + 30L)
                 }
                 repository.demoteExpiredTimeSensitiveMessages()
+                repository.demoteExpiredPrivacyBlindBoxes()
             }
         }
     }
@@ -220,8 +229,23 @@ class InboxViewModel(
                 )
 
             val scoreComparator = compareByDescending<InboxSession> { s ->
-                if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenSortScore else s.urgencyScore
+                val effectiveScore = if (s.sessionId == activeEvalLock?.sessionId) {
+                    activeEvalLock.frozenSortScore
+                } else {
+                    s.urgencyScore
+                }
+                priorityTierBandOf(effectiveScore)
             }
+                .thenByDescending { s ->
+                    if (s.sessionId == activeEvalLock?.sessionId) {
+                        activeEvalLock.frozenIsPinnedAtTierTop
+                    } else {
+                        s.isPinnedAtTierTop
+                    }
+                }
+                .thenByDescending { s ->
+                    if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenSortScore else s.urgencyScore
+                }
                 .thenByDescending { s ->
                     if (s.sessionId == activeEvalLock?.sessionId) activeEvalLock.frozenPostTime else s.latestPostTime
                 }
@@ -330,8 +354,17 @@ class InboxViewModel(
                 zone = zone,
                 frozenSortScore = session.urgencyScore,
                 frozenPostTime = session.latestPostTime,
-                frozenIsRead = session.isRead
+                frozenIsRead = session.isRead,
+                frozenIsPinnedAtTierTop = session.isPinnedAtTierTop
             )
+        }
+    }
+
+    fun collapseExpandedCardIfMatching(sessionId: String) {
+        val currentLock = _pinnedLock.value ?: return
+        if (currentLock.sessionId == sessionId) {
+            finalizeClosingCardIfNeeded(currentLock.sessionId)
+            _pinnedLock.value = null
         }
     }
 
@@ -473,6 +506,23 @@ class InboxViewModel(
     }
 
     companion object {
+        internal fun priorityTierBandOf(score: Int): Int = when {
+            score >= 70 -> 3
+            score >= 45 -> 2
+            score >= 20 -> 1
+            else -> 0
+        }
+
+        internal fun sortSessionsWithTierTopPinning(sessions: List<InboxSession>): List<InboxSession> {
+            return sessions.sortedWith(
+                compareByDescending<InboxSession> { priorityTierBandOf(it.urgencyScore) }
+                    .thenByDescending { it.isPinnedAtTierTop }
+                    .thenByDescending { it.urgencyScore }
+                    .thenByDescending { it.latestPostTime }
+                    .thenBy { it.sessionId }
+            )
+        }
+
         fun provideFactory(
             repository: MessageRepository,
             userPreferenceSettings: UserPreferenceSettings,

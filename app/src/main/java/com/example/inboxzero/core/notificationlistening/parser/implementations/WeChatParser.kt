@@ -6,6 +6,8 @@ import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import java.util.Locale
@@ -40,6 +42,12 @@ class WeChatParser : NotificationParser {
         val tickerText = notification.tickerText?.toString()?.trim()
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        val shortcutId = notification.shortcutId?.trim()?.takeIf { it.isNotEmpty() }
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = rawBody
+        ) != RedactionKind.NONE
         val rawLog = NotificationRawInspector.inspect(sbn)
 
         val message = parseFields(
@@ -52,7 +60,9 @@ class WeChatParser : NotificationParser {
             rawBody = rawBody,
             tickerText = tickerText,
             conversationTitle = conversationTitle,
-            isSystemGroup = isSystemGroup
+            isSystemGroup = isSystemGroup,
+            hasOsSensitiveSignal = hasOsSensitiveSignal,
+            shortcutId = shortcutId
         )
 
         return ParsedNotification(
@@ -71,7 +81,9 @@ class WeChatParser : NotificationParser {
         rawBody: String,
         tickerText: String?,
         conversationTitle: String? = null,
-        isSystemGroup: Boolean = false
+        isSystemGroup: Boolean = false,
+        hasOsSensitiveSignal: Boolean = false,
+        shortcutId: String? = null
     ): InboxMessage {
         val titleStatus = TencentNotificationHelper.normalizeConversationTitle(rawTitle)
         val cleanTitle = titleStatus.cleanText
@@ -85,18 +97,105 @@ class WeChatParser : NotificationParser {
             TencentNotificationHelper.extractAndStripLeadingStatusTags(it).cleanText
         }
 
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = cleanTitle,
+            rawBody = cleanContent,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
+        if (redactionKind != RedactionKind.NONE) {
+            val genericWeChatTitles = setOf("微信", "wechat", "weixin")
+            val nonGenericTitle = cleanTitle.takeIf {
+                it.isNotEmpty() && it.lowercase(Locale.ROOT) !in genericWeChatTitles &&
+                    !PrivacyRedactionDetector.isRedactedMessageContent(it)
+            }
+            val recoveredFromTicker = cleanTicker
+                ?.substringBefore(": ")
+                ?.trim()
+                ?.takeIf {
+                    it.isNotEmpty() && it.lowercase(Locale.ROOT) !in genericWeChatTitles &&
+                        !PrivacyRedactionDetector.isRedactedMessageContent(it)
+                }
+            val recoveredSource = nonGenericTitle ?: recoveredFromTicker
+            val placeholder = PrivacyRedactionDetector.placeholderFor(redactionKind)
+
+            return if (recoveredSource != null) {
+                val resolvedGroup = if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
+                    TencentNotificationHelper.normalizeConversationTitle(conversationTitle ?: recoveredSource)
+                        .cleanText
+                        .ifEmpty { recoveredSource }
+                } else null
+                val resolvedType = if (resolvedGroup != null) 2 else 1
+                InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.CHAT.code,
+                    postTime = postTime,
+                    title = resolvedGroup ?: recoveredSource,
+                    content = placeholder,
+                    attachmentType = 0,
+                    messageType = resolvedType,
+                    isMentioned = hasOfficialAtMe,
+                    groupName = resolvedGroup,
+                    senderName = recoveredSource
+                )
+            } else {
+                val marker = if (redactionKind == RedactionKind.APP_PREVIEW_OR_LOCK_HIDDEN) {
+                    PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+                } else {
+                    PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER
+                }
+                InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.CHAT.code,
+                    postTime = postTime,
+                    title = "微信",
+                    content = placeholder,
+                    attachmentType = 0,
+                    messageType = 3,
+                    isMentioned = false,
+                    groupName = null,
+                    senderName = "微信 · 隐私保护通知",
+                    senderId = marker
+                )
+            }
+        }
+
         val messageType: Int
         var extractedGroupName: String? = null
         var extractedSenderName: String
+        var resolvedIsMentioned = hasOfficialAtMe
+        val groupAtMeSpeaker = if (cleanTitle.isNotEmpty() && cleanTitle !in WECHAT_BUILTIN_SYSTEM_TITLES) {
+            TencentNotificationHelper.matchGroupAtMeSystemTemplate(cleanContent)
+        } else null
+        val voipCallerFromGenericTitle = if (cleanTitle in GENERIC_VOIP_SHELL_TITLES) {
+            TencentNotificationHelper.matchGenericVoipCallCaller(cleanContent)
+        } else null
+        val hasGroupTitleCue = GROUP_CONTAINER_SUFFIXES.any { cleanTitle.endsWith(it, ignoreCase = true) }
 
         when {
+            // 0a. 泛化标题下的音视频呼叫还原（如 title="微信", text="张三邀请你进行语音通话" -> 归入张三会话）
+            voipCallerFromGenericTitle != null -> {
+                messageType = 1
+                extractedSenderName = voipCallerFromGenericTitle
+                resolvedIsMentioned = true
+            }
+
+            // 0b. 微信固定无冒号群 @ 模板（如 #741 title="Family", text="LukeSamuel在群聊中@了你"）
+            groupAtMeSpeaker != null -> {
+                messageType = 2
+                extractedGroupName = cleanTitle
+                extractedSenderName = groupAtMeSpeaker.ifEmpty { cleanTitle }
+                resolvedIsMentioned = true
+            }
+
             // 1. 微信底层系统安全提醒 / 微信支付 / 官方内置服务号 -> 单向通知 (messageType = 3)
             isWeChatSystemOrOfficialPush(
                 cleanTitle = cleanTitle,
                 cleanBody = cleanContent,
                 channelId = channelId,
                 category = category,
-                hasOfficialAtMe = hasOfficialAtMe,
+                hasOfficialAtMe = resolvedIsMentioned,
                 hasMassBroadcast = hasMassBroadcast
             ) -> {
                 messageType = 3
@@ -115,7 +214,11 @@ class WeChatParser : NotificationParser {
                     .cleanText
                     .ifEmpty { cleanTitle }
                 extractedGroupName = resolvedGroup
-                val split = TencentNotificationHelper.splitGroupSpeakerAndContent(cleanContent, resolvedGroup)
+                val split = TencentNotificationHelper.splitGroupSpeakerAndContent(
+                    body = cleanContent,
+                    cleanTitle = resolvedGroup,
+                    allowNumericSpeaker = true
+                )
                 if (split != null) {
                     extractedSenderName = split.first
                     cleanContent = split.second
@@ -136,21 +239,28 @@ class WeChatParser : NotificationParser {
                 val tickerProvesPrivateChat = cleanTitle.isNotEmpty() &&
                     !cleanTicker.isNullOrEmpty() &&
                     cleanTicker.startsWith("$cleanTitle: ") &&
-                    !hasOfficialAtMe &&
+                    !resolvedIsMentioned &&
                     !hasMassBroadcast
 
                 if (tickerProvesPrivateChat) {
                     messageType = 1
                     extractedSenderName = cleanTitle
                 } else {
-                    val split = TencentNotificationHelper.splitGroupSpeakerAndContent(cleanContent, cleanTitle)
+                    val tickerProvesNonSelfSpeaker = cleanTitle.isNotEmpty() &&
+                        !cleanTicker.isNullOrEmpty() &&
+                        !cleanTicker.startsWith("$cleanTitle: ")
+                    val split = TencentNotificationHelper.splitGroupSpeakerAndContent(
+                        body = cleanContent,
+                        cleanTitle = cleanTitle,
+                        allowNumericSpeaker = hasGroupTitleCue || tickerProvesNonSelfSpeaker || bodyStatus.hadUnreadCountPrefix
+                    )
                     if (split != null) {
-                        // 群聊命中（如 title="Family", text="WM: 发什么信息？", ticker="WM: 发什么信息？"）
+                        // 群聊命中（含 #1223 亿城嘉园业主群 "[2条]16: 有一个双车位出租，价格优惠"）
                         messageType = 2
                         extractedGroupName = cleanTitle.ifEmpty { "微信群聊" }
                         extractedSenderName = split.first
                         cleanContent = split.second
-                    } else if (hasOfficialAtMe || hasMassBroadcast) {
+                    } else if (resolvedIsMentioned || hasMassBroadcast) {
                         messageType = 2
                         extractedGroupName = cleanTitle.ifEmpty { "微信群聊" }
                         extractedSenderName = cleanTitle.ifEmpty { "微信群成员" }
@@ -175,8 +285,9 @@ class WeChatParser : NotificationParser {
         }
 
         val attachmentType = TencentNotificationHelper.detectAttachmentType(cleanContent)
-        val effectiveTitle = when (messageType) {
-            2 -> extractedGroupName ?: cleanTitle.ifEmpty { extractedSenderName }
+        val effectiveTitle = when {
+            voipCallerFromGenericTitle != null -> voipCallerFromGenericTitle
+            messageType == 2 -> extractedGroupName ?: cleanTitle.ifEmpty { extractedSenderName }
             else -> cleanTitle.ifEmpty { extractedSenderName }
         }
 
@@ -198,9 +309,10 @@ class WeChatParser : NotificationParser {
             content = cleanContent,
             attachmentType = attachmentType,
             messageType = messageType,
-            isMentioned = hasOfficialAtMe,
+            isMentioned = resolvedIsMentioned,
             groupName = extractedGroupName,
-            senderName = extractedSenderName
+            senderName = extractedSenderName,
+            shortcutId = shortcutId
         )
     }
 
@@ -226,7 +338,7 @@ class WeChatParser : NotificationParser {
             return true
         }
 
-        if (cleanTitle in WECHAT_BUILTIN_SYSTEM_TITLES) {
+        if (cleanTitle in WECHAT_BUILTIN_SYSTEM_TITLES || cleanBody.contains("请在企业微信中查看")) {
             return true
         }
 
@@ -243,6 +355,14 @@ class WeChatParser : NotificationParser {
     }
 
     companion object {
+        private val GENERIC_VOIP_SHELL_TITLES = setOf(
+            "微信",
+            "WeChat",
+            "Weixin",
+            "语音通话",
+            "视频通话"
+        )
+
         private val WECHAT_BUILTIN_SYSTEM_TITLES = setOf(
             "微信",
             "下线通知",
@@ -259,6 +379,7 @@ class WeChatParser : NotificationParser {
             "订阅号消息",
             "公众号",
             "腾讯新闻",
+            "新闻公告",
             "微信运动",
             "文件传输助手"
         )

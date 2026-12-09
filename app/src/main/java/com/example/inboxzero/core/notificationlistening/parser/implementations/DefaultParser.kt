@@ -1,11 +1,14 @@
 package com.example.inboxzero.core.notificationlistening.parser.implementations
 
 import android.app.Notification
+import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
@@ -29,7 +32,15 @@ class DefaultParser : NotificationParser {
         }
         val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+        val shortcutId = notification.shortcutId?.trim()?.takeIf { it.isNotEmpty() }
+        val (styleSender, styleText) = extractLatestMessagingStylePair(extras)
+        val tickerText = notification.tickerText?.toString()?.trim()
         val hasReplyAction = hasInlineReplyAction(notification)
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = effectiveText
+        ) != RedactionKind.NONE
         val appDisplayName = NotificationProcessScheduler.messageRepository
             ?.resolveAppDisplayName(sbn.packageName)
             ?: FeedAndServiceParser.resolveFallbackAppDisplayName(sbn.packageName)
@@ -43,9 +54,14 @@ class DefaultParser : NotificationParser {
             category = notification.category,
             rawTitle = rawTitle,
             rawBody = effectiveText,
+            tickerText = tickerText,
             conversationTitle = conversationTitle,
             isSystemGroup = isSystemGroup,
-            hasReplyAction = hasReplyAction
+            hasReplyAction = hasReplyAction,
+            hasOsSensitiveSignal = hasOsSensitiveSignal,
+            shortcutId = shortcutId,
+            messagingStyleSender = styleSender,
+            messagingStyleText = styleText
         )
 
         return ParsedNotification(
@@ -63,13 +79,48 @@ class DefaultParser : NotificationParser {
         category: String? = null,
         rawTitle: String,
         rawBody: String,
+        tickerText: String? = null,
         conversationTitle: String? = null,
         isSystemGroup: Boolean = false,
-        hasReplyAction: Boolean = false
+        hasReplyAction: Boolean = false,
+        hasOsSensitiveSignal: Boolean = false,
+        shortcutId: String? = null,
+        messagingStyleSender: String? = null,
+        messagingStyleText: String? = null
     ): InboxMessage {
-        val cleanTitle = FeedAndServiceParser.stripInvisibleControls(rawTitle)
-        val cleanText = FeedAndServiceParser.stripInvisibleControls(rawBody)
+        val rawCleanTitle = FeedAndServiceParser.stripInvisibleControls(rawTitle)
+        val rawCleanText = FeedAndServiceParser.stripInvisibleControls(rawBody.ifBlank { messagingStyleText.orEmpty() })
+        val isProtectedCommPkg = FeedAndServiceParser.isProtectedCommunicationPackage(packageName)
+        val pkgLower = packageName.trim().lowercase()
+        val isDialerOrCallLogPkg = pkgLower.contains("contacts") ||
+            pkgLower.contains("dialer") ||
+            pkgLower.contains("incallui") ||
+            pkgLower.contains("telecom")
+        val isProtectedImApp = isProtectedCommPkg && !isDialerOrCallLogPkg
+        val hasOsConversationMetadata = !shortcutId.isNullOrEmpty() ||
+            isSystemGroup ||
+            !conversationTitle.isNullOrEmpty()
+        val isBidirectionalChatCandidate = isProtectedImApp || hasOsConversationMetadata || hasReplyAction
+
+        val titleStatus = if (isBidirectionalChatCandidate) {
+            TencentNotificationHelper.normalizeConversationTitle(rawCleanTitle)
+        } else {
+            TencentNotificationHelper.StrippedStatusResult(rawCleanTitle, false, false, false)
+        }
+        val cleanTitle = titleStatus.cleanText
+        val bodyStatus = if (isBidirectionalChatCandidate) {
+            TencentNotificationHelper.extractAndStripLeadingStatusTags(rawCleanText)
+        } else {
+            TencentNotificationHelper.StrippedStatusResult(rawCleanText, false, false, false)
+        }
+        var cleanText = bodyStatus.cleanText
+
         val packageCategory = AppCategory.fromPackageName(packageName)
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = cleanTitle,
+            rawBody = cleanText,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
 
         // ==========================================
         // 1. 多媒体附件类型推断
@@ -79,14 +130,50 @@ class DefaultParser : NotificationParser {
         // ==========================================
         // 2. 消息拓扑类型推断 (1=单聊, 2=群聊, 3=系统/服务/动态单向通知)
         // ==========================================
-        val isMentioned = containsChatMentionSignal(cleanTitle) || containsChatMentionSignal(cleanText)
+        val isMentioned = titleStatus.hasOfficialAtMe ||
+            bodyStatus.hasOfficialAtMe ||
+            containsChatMentionSignal(cleanTitle) ||
+            containsChatMentionSignal(cleanText)
         val isSystemCategory = category in SYSTEM_SERVICE_CATEGORIES
+        val isGenericAppShellTitle = cleanTitle.equals(appDisplayName.trim(), ignoreCase = true)
+
+        val isEnterpriseBuiltinOneWayChannel = isProtectedImApp &&
+            !hasOsConversationMetadata &&
+            (cleanTitle in ENTERPRISE_IM_ONE_WAY_APP_TITLES || cleanText.startsWith("[行业资讯]"))
+
+        if (isEnterpriseBuiltinOneWayChannel) {
+            val channelTitle = cleanTitle.ifEmpty { appDisplayName }
+            val inferredCat = AppCategory.inferCategory(
+                packageName = packageName,
+                messageType = 3,
+                title = channelTitle,
+                senderName = channelTitle,
+                content = cleanText
+            ).code
+            return InboxMessage(
+                systemKey = systemKey,
+                packageName = packageName,
+                appCategory = inferredCat,
+                postTime = postTime,
+                title = channelTitle,
+                content = cleanText,
+                attachmentType = attachmentType,
+                messageType = 3,
+                isMentioned = false,
+                groupName = null,
+                senderName = channelTitle,
+                senderId = FeedAndServiceParser.SERVICE_FULFILLMENT_MARKER
+            )
+        }
 
         val isOneWaySystemOrFeed = cleanTitle.isEmpty() ||
+            redactionKind != RedactionKind.NONE ||
             packageName == "android" ||
             packageName == "com.android.systemui" ||
             isSystemCategory ||
-            ((packageCategory == AppCategory.SERVICE || packageCategory == AppCategory.FEED) && !hasReplyAction)
+            (isProtectedImApp && isGenericAppShellTitle && !hasOsConversationMetadata) ||
+            ((packageCategory == AppCategory.SERVICE || packageCategory == AppCategory.FEED) &&
+                !isBidirectionalChatCandidate)
 
         if (isOneWaySystemOrFeed) {
             val dualTrack = FeedAndServiceParser.parseOneWayNotification(
@@ -95,7 +182,9 @@ class DefaultParser : NotificationParser {
                 channelId = channelId,
                 category = category,
                 rawTitle = cleanTitle,
-                rawBody = cleanText
+                rawBody = cleanText,
+                tickerText = tickerText,
+                hasOsSensitiveSignal = hasOsSensitiveSignal
             )
             return InboxMessage(
                 systemKey = systemKey,
@@ -119,24 +208,53 @@ class DefaultParser : NotificationParser {
 
         if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
             messageType = 2
-            extractedGroupName = conversationTitle ?: cleanTitle
-        } else if ((packageCategory == AppCategory.CHAT || packageCategory == AppCategory.WORK || hasReplyAction) &&
+            val resolvedGroup = TencentNotificationHelper
+                .normalizeConversationTitle(conversationTitle ?: cleanTitle)
+                .cleanText
+                .ifEmpty { cleanTitle }
+            extractedGroupName = resolvedGroup
+            val cleanStyleSender = messagingStyleSender?.trim()?.takeIf { it.isNotEmpty() && it != resolvedGroup }
+            if (cleanStyleSender != null) {
+                extractedSenderName = cleanStyleSender
+                if (cleanText.startsWith("$cleanStyleSender: ")) {
+                    cleanText = cleanText.removePrefix("$cleanStyleSender: ").trim()
+                }
+            } else {
+                val split = TencentNotificationHelper.splitGroupSpeakerAndContent(cleanText, resolvedGroup, allowNumericSpeaker = true)
+                if (split != null) {
+                    extractedSenderName = split.first
+                    cleanText = split.second
+                } else {
+                    extractedSenderName = resolvedGroup
+                }
+            }
+        } else if ((packageCategory == AppCategory.CHAT || packageCategory == AppCategory.WORK || isBidirectionalChatCandidate) &&
             cleanTitle.contains(": ")
         ) {
             val parts = cleanTitle.split(": ", limit = 2)
             if (parts.size == 2) {
+                val cleanGroupPart = TencentNotificationHelper.normalizeConversationTitle(parts[0]).cleanText.ifEmpty { parts[0].trim() }
                 messageType = 2
-                extractedGroupName = parts[0].trim()
+                extractedGroupName = cleanGroupPart
                 extractedSenderName = parts[1].trim()
+            }
+        } else if (isProtectedImApp) {
+            val split = TencentNotificationHelper.splitGroupSpeakerAndContent(cleanText, cleanTitle)
+            if (split != null) {
+                messageType = 2
+                extractedGroupName = cleanTitle
+                extractedSenderName = split.first
+                cleanText = split.second
             }
         }
 
         if (extractedSenderName.isEmpty()) extractedSenderName = "未知发件人"
+        val effectiveTitle = extractedGroupName ?: cleanTitle.ifEmpty { extractedSenderName }
 
         val inferredCategoryCode = AppCategory.inferCategory(
             packageName = packageName,
             messageType = messageType,
-            title = cleanTitle.ifEmpty { extractedSenderName },
+            title = effectiveTitle,
             senderName = extractedSenderName,
             groupName = extractedGroupName,
             content = cleanText
@@ -147,14 +265,26 @@ class DefaultParser : NotificationParser {
             packageName = packageName,
             appCategory = inferredCategoryCode,
             postTime = postTime,
-            title = cleanTitle.ifEmpty { extractedSenderName },
+            title = effectiveTitle,
             content = cleanText,
             attachmentType = attachmentType,
             messageType = messageType,
             isMentioned = isMentioned,
             groupName = extractedGroupName,
-            senderName = extractedSenderName
+            senderName = extractedSenderName,
+            shortcutId = shortcutId
         )
+    }
+
+    private fun extractLatestMessagingStylePair(extras: Bundle): Pair<String?, String?> {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val rawMessages = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return null to null
+            val lastBundle = rawMessages.lastOrNull() as? Bundle ?: return null to null
+            val sender = lastBundle.getCharSequence("sender")?.toString()?.trim()
+            val text = lastBundle.getCharSequence("text")?.toString()?.trim()
+            sender to text
+        }.getOrDefault(null to null)
     }
 
     /**
@@ -178,6 +308,16 @@ class DefaultParser : NotificationParser {
 
     companion object {
         private val NON_EMAIL_MENTION_REGEX = Regex("""(?<![A-Za-z0-9._%+-])@(?![\s@]|$)""")
+        private val ENTERPRISE_IM_ONE_WAY_APP_TITLES = setOf(
+            "通勤提醒",
+            "新闻公告",
+            "企业公告",
+            "考勤打卡",
+            "打卡提醒",
+            "日程提醒",
+            "审批提醒",
+            "行业资讯"
+        )
         private val SYSTEM_SERVICE_CATEGORIES = setOf(
             Notification.CATEGORY_SYSTEM,
             Notification.CATEGORY_SERVICE,

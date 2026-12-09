@@ -120,7 +120,7 @@ class FeedAndServiceParserTest {
             MessageRepository.computeSessionId(msg)
         }.toSet()
 
-        assertEquals(setOf("com.autonavi.minimap|direct|高德地图 · 打车出行"), rideSessionIds)
+        assertEquals(setOf("com.autonavi.minimap|conv|高德地图 · 打车出行"), rideSessionIds)
 
         val fakeSalaryClickbait = defaultParser.parseFields(
             systemKey = "k_amap_bait",

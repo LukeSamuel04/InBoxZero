@@ -11,6 +11,7 @@ import com.example.inboxzero.core.ai.pipeline.UrgencyScoringPipeline
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
@@ -231,13 +232,18 @@ class AiAnalysisCoordinator(
                 }
             }
 
+            val isRedactedPlaceholder = PrivacyRedactionDetector.isRedactedMessage(message)
             val policy = configProvider.debouncePolicy
-            val baseDelayMs = policy.computeDebounceMillis(
-                messageType = message.messageType,
-                appCategory = AppCategory.fromCode(message.appCategory),
-                isMentioned = message.isMentioned,
-                hasInstantSignal = hasInstantSignal
-            )
+            val baseDelayMs = if (isRedactedPlaceholder) {
+                0L
+            } else {
+                policy.computeDebounceMillis(
+                    messageType = message.messageType,
+                    appCategory = AppCategory.fromCode(message.appCategory),
+                    isMentioned = message.isMentioned,
+                    hasInstantSignal = hasInstantSignal
+                )
+            }
             val requestedDelayMs = if (isExplicitWhitelisted && !hasInstantSignal) {
                 minOf(baseDelayMs, WHITELIST_FAST_TRACK_MAX_DELAY_MS)
             } else {

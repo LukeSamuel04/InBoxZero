@@ -34,6 +34,14 @@ data class InboxSession(
     val expireAtMillis: Long? = null,
     val extractedCode: String? = null,
 
+    // 4b. 系统隐私隐藏通知状态（⚠️ 角标、区间置顶与 3 分钟高优自动降级低优）
+    val isPurePrivacyBlindBox: Boolean = false,
+    val hasUnreadPrivacyRedaction: Boolean = false,
+    val showPrivacyWarningBadge: Boolean = false,
+    val isPinnedAtTierTop: Boolean = false,
+    val privacyHighTierExpireAtMillis: Long? = null,
+    val isLatestMessagePrivacyRedacted: Boolean = false,
+
     // 5. 聚合消息列表、交互状态与 AI 评分显式反馈状态
     val unreadCount: Int = 1,
     val isRead: Boolean = false,

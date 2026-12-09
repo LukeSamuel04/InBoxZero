@@ -691,7 +691,9 @@ private fun ArchivedSessionCard(
         !isGoldInstantStyle &&
         effectiveScore < UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING
     val collapsedBody = when {
-        !isAiEnabled || isFoldedNoiseTier -> rawLatestSingleLine
+        !isAiEnabled -> rawLatestSingleLine
+        session.isPurePrivacyBlindBox && !rawLatestSingleLine.startsWith("【") -> strings.inboxPrivacyHiddenPrompt
+        isFoldedNoiseTier -> rawLatestSingleLine
         !session.aiSummary.isNullOrBlank() -> session.aiSummary
         else -> rawLatestSingleLine
     }
@@ -864,6 +866,9 @@ private fun ArchivedSessionCard(
                             score = effectiveScore,
                             isRead = true,
                             isDegradedFallback = session.isDegradedFallback,
+                            showPrivacyWarning = session.showPrivacyWarningBadge &&
+                                livePreviewTier == null &&
+                                optimisticCommittedTier == null,
                             isInstantActive = false,
                             isInstantExpired = false,
                             isStaticInstantGold = isGoldInstantStyle
@@ -916,7 +921,8 @@ private fun ArchivedSessionCard(
                         ) { msg ->
                             ArchivedMessageBubble(
                                 message = msg,
-                                isGroupChat = (session.messageType == 2)
+                                isGroupChat = (session.messageType == 2),
+                                sessionDisplayTitle = session.groupName ?: session.resolveLocalizedTitle(strings)
                             )
                         }
 
@@ -962,7 +968,7 @@ private fun ArchivedSessionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
                         )
 
-                        if (isAiEnabled) {
+                        if (isAiEnabled && !session.isPurePrivacyBlindBox) {
                             Spacer(modifier = Modifier.height(8.dp))
                             InboxFeedbackBar(
                                 currentEffectiveTier = currentEffectiveTier,
@@ -1023,11 +1029,18 @@ private val ARCHIVE_BUBBLE_TIME_FORMATTER = object : ThreadLocal<SimpleDateForma
 @Composable
 private fun ArchivedMessageBubble(
     message: InboxMessage,
-    isGroupChat: Boolean
+    isGroupChat: Boolean,
+    sessionDisplayTitle: String = ""
 ) {
     val timeText = remember(message.postTime) {
         ARCHIVE_BUBBLE_TIME_FORMATTER.get()!!.format(Date(message.postTime))
     }
+    val cleanSender = message.senderName.trim()
+    val cleanSessionTitle = sessionDisplayTitle.trim()
+    val showSpeakerHeader = isGroupChat &&
+        cleanSender.isNotEmpty() &&
+        !cleanSender.equals(cleanSessionTitle, ignoreCase = true) &&
+        !message.content.trimStart().startsWith(cleanSender)
 
     Column(
         modifier = Modifier
@@ -1041,9 +1054,9 @@ private fun ArchivedMessageBubble(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (isGroupChat && message.senderName.isNotBlank()) {
+            if (showSpeakerHeader) {
                 Text(
-                    text = message.senderName,
+                    text = cleanSender,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),

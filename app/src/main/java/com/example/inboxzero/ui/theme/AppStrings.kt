@@ -263,7 +263,9 @@ data class InboxStrings(
     val inboxEmptyTitle: String,
     val inboxEmptySubtitle: String,
     val inboxBtnLoadOlderViewportTemplate: String,
-    val inboxLabelReachedEarliestTemplate: String
+    val inboxLabelReachedEarliestTemplate: String,
+    val inboxPrivacyHiddenPrompt: String,
+    val inboxPrivacyHiddenSuffix: String
 )
 
 data class ArchiveStrings(
@@ -592,6 +594,8 @@ data class AppStrings(
     val inboxEmptySubtitle: String get() = inbox.inboxEmptySubtitle
     val inboxBtnLoadOlderViewportTemplate: String get() = inbox.inboxBtnLoadOlderViewportTemplate
     val inboxLabelReachedEarliestTemplate: String get() = inbox.inboxLabelReachedEarliestTemplate
+    val inboxPrivacyHiddenPrompt: String get() = inbox.inboxPrivacyHiddenPrompt
+    val inboxPrivacyHiddenSuffix: String get() = inbox.inboxPrivacyHiddenSuffix
     val inboxTopPillAiPrefix: String get() = archive.inboxTopPillAiPrefix
     val inboxTopPillArchiveTemplate: String get() = archive.inboxTopPillArchiveTemplate
     val inboxBtnOpenArchiveVault: String get() = archive.inboxBtnOpenArchiveVault
@@ -931,7 +935,9 @@ val ZhStrings = AppStrings(
         inboxEmptyTitle = "🎉 收件箱已清零 (Inbox Zero)",
         inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧",
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · 点击加载更早消息",
-        inboxLabelReachedEarliestTemplate = "— 已到最早记录 · 共 %d 条 —"
+        inboxLabelReachedEarliestTemplate = "— 已到最早记录 · 共 %d 条 —",
+        inboxPrivacyHiddenPrompt = "该消息被系统隐藏，请前往查看",
+        inboxPrivacyHiddenSuffix = "（含被系统隐藏消息，请前往查看）"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI 降噪 ",
@@ -1271,7 +1277,9 @@ val EnStrings = AppStrings(
         inboxEmptyTitle = "🎉 You've reached Inbox Zero",
         inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!",
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tap to load earlier",
-        inboxLabelReachedEarliestTemplate = "— Earliest message · %d total —"
+        inboxLabelReachedEarliestTemplate = "— Earliest message · %d total —",
+        inboxPrivacyHiddenPrompt = "Message hidden by system; open app to view",
+        inboxPrivacyHiddenSuffix = " (contains hidden message; open app to view)"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI Triage ",
@@ -1611,7 +1619,9 @@ val SvStrings = AppStrings(
         inboxEmptyTitle = "🎉 Inkorgen är tom (Inbox Zero)",
         inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!",
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tryck för äldre",
-        inboxLabelReachedEarliestTemplate = "— Äldsta meddelandet · %d totalt —"
+        inboxLabelReachedEarliestTemplate = "— Äldsta meddelandet · %d totalt —",
+        inboxPrivacyHiddenPrompt = "Meddelandet döljs av systemet; öppna appen för att visa",
+        inboxPrivacyHiddenSuffix = " (innehåller dolt meddelande; öppna appen)"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI-filter ",

@@ -6,6 +6,8 @@ import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import java.util.Locale
@@ -45,6 +47,12 @@ class DingTalkParser : NotificationParser {
         val tickerText = notification.tickerText?.toString()?.trim()
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        val shortcutId = notification.shortcutId?.trim()?.takeIf { it.isNotEmpty() }
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = rawBody
+        ) != RedactionKind.NONE
         val rawLog = NotificationRawInspector.inspect(sbn)
 
         val message = parseFields(
@@ -56,7 +64,9 @@ class DingTalkParser : NotificationParser {
             rawBody = rawBody,
             tickerText = tickerText,
             conversationTitle = conversationTitle,
-            isSystemGroup = isSystemGroup
+            isSystemGroup = isSystemGroup,
+            hasOsSensitiveSignal = hasOsSensitiveSignal,
+            shortcutId = shortcutId
         )
 
         return ParsedNotification(
@@ -74,7 +84,9 @@ class DingTalkParser : NotificationParser {
         rawBody: String,
         tickerText: String?,
         conversationTitle: String? = null,
-        isSystemGroup: Boolean = false
+        isSystemGroup: Boolean = false,
+        hasOsSensitiveSignal: Boolean = false,
+        shortcutId: String? = null
     ): InboxMessage {
         val normalizedChannel = channelId.trim()
         val isLocalForegroundChannel = normalizedChannel.startsWith("dt_msg", ignoreCase = true)
@@ -82,16 +94,23 @@ class DingTalkParser : NotificationParser {
         val sanitizedRawTitle = stripInvisibleControls(rawTitle).trim()
         val sanitizedRawBody = stripInvisibleControls(rawBody).trim()
         val sanitizedTicker = tickerText?.let { stripInvisibleControls(it).trim() }?.takeIf { it.isNotEmpty() }
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = sanitizedRawTitle,
+            rawBody = sanitizedRawBody,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
 
         // =====================================================================
-        // Step 1 (议题 5.1): 锁屏 / 应用锁隐私遮罩检测与 tickerText 真实会话还原
+        // Step 1 (议题 5.1): 锁屏 / 应用锁 / Android 15 敏感隐私遮罩检测与 tickerText 真实会话还原
         // =====================================================================
-        if (isPrivacyMaskedContent(sanitizedRawBody)) {
+        if (isPrivacyMaskedContent(sanitizedRawBody) || redactionKind != RedactionKind.NONE) {
             val nonGenericTitle = sanitizedRawTitle.takeIf {
-                it.isNotEmpty() && !isGenericDingTalkAppTitle(it) && !isPrivacyMaskedContent(it)
+                it.isNotEmpty() && !isGenericDingTalkAppTitle(it) &&
+                    !isPrivacyMaskedContent(it) && !PrivacyRedactionDetector.isRedactedMessageContent(it)
             }
             val recoveredFromTicker = sanitizedTicker?.takeIf {
-                !isGenericDingTalkAppTitle(it) && !isPrivacyMaskedContent(it)
+                !isGenericDingTalkAppTitle(it) &&
+                    !isPrivacyMaskedContent(it) && !PrivacyRedactionDetector.isRedactedMessageContent(it)
             }
             val recoveredSource = nonGenericTitle ?: recoveredFromTicker
             if (recoveredSource != null) {
@@ -99,10 +118,16 @@ class DingTalkParser : NotificationParser {
                     .replace(TRAILING_GROUP_COUNT_REGEX, "")
                     .trim()
                     .ifEmpty { recoveredSource }
-                val recoveredCategory = if (isMarketingPluginTitle(cleanRecovered) || isBroadcastChannelTitle(cleanRecovered)) {
+                val isMarketingOrFeed = isMarketingPluginTitle(cleanRecovered)
+                val recoveredCategory = if (isMarketingOrFeed || isBroadcastChannelTitle(cleanRecovered)) {
                     AppCategory.FEED.code
                 } else {
                     AppCategory.WORK.code
+                }
+                val marker = if (isMarketingOrFeed) {
+                    PrivacyRedactionDetector.PRIVACY_FEED_PUSH_MARKER
+                } else {
+                    DINGTALK_PRIVACY_MASKED_MARKER
                 }
                 return InboxMessage(
                     systemKey = systemKey,
@@ -116,10 +141,15 @@ class DingTalkParser : NotificationParser {
                     isMentioned = false,
                     groupName = null,
                     senderName = cleanRecovered,
-                    senderId = DINGTALK_PRIVACY_MASKED_MARKER,
+                    senderId = marker,
                     isLocalResync = isLocalForegroundChannel
                 )
             } else {
+                val marker = if (redactionKind == RedactionKind.APP_PREVIEW_OR_LOCK_HIDDEN) {
+                    PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+                } else {
+                    PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER
+                }
                 return InboxMessage(
                     systemKey = systemKey,
                     packageName = packageName,
@@ -132,7 +162,7 @@ class DingTalkParser : NotificationParser {
                     isMentioned = false,
                     groupName = null,
                     senderName = "钉钉 · 隐私通知",
-                    senderId = DINGTALK_PRIVACY_MASKED_MARKER,
+                    senderId = marker,
                     isLocalResync = isLocalForegroundChannel
                 )
             }
@@ -153,8 +183,48 @@ class DingTalkParser : NotificationParser {
         val preservedAlertBadge = bodyStripped.preservedAlertBadge ?: titleStripped.preservedAlertBadge
 
         // =====================================================================
-        // Step 3 (议题 3.1 方案 A): 工作通知 / 审批助手 / 运营插件 / 播报机器人前置分流
+        // Step 3 (议题 3.1 方案 A): 系统信道前置分流 (dt_ding / 工作通知 / 审批助手 / 运营插件 / 播报机器人)
         // =====================================================================
+
+        // 3.0 系统级 DING 强提醒与已读回执专用通道
+        // - 前台本地通道 (如真机 #973/#1233 channelId="dt_ding", title="接收人已读")
+        // - 离线厂商通道泛化标题下的 DING 消息与确认回执 (如真机 #949/#964/#1050/#1217 id=1569|tag=12, title="钉钉", text="[DING确认]..." / "[DING]...发来DING消息：...")
+        val isOfflineGenericDingNotice = (cleanTitle.isEmpty() || isGenericDingTalkAppTitle(cleanTitle)) && (
+            preservedAlertBadge == "[DING]" ||
+                sanitizedRawBody.startsWith("[DING]") ||
+                sanitizedRawBody.startsWith("[DING确认]") ||
+                cleanBody.startsWith("[DING确认]")
+            )
+        if (normalizedChannel.equals("dt_ding", ignoreCase = true) ||
+            cleanTitle == "接收人已读" ||
+            cleanTitle == "未读提醒" ||
+            isOfflineGenericDingNotice
+        ) {
+            val dingChannelTitle = "钉钉 · DING提醒"
+            val isReadOrConfirmReceipt = cleanTitle == "接收人已读" ||
+                sanitizedRawBody.startsWith("[DING确认]") ||
+                cleanBody.startsWith("[DING确认]")
+            val formattedDingBody = if (cleanTitle == "接收人已读" && !cleanBody.startsWith("【接收人已读】")) {
+                "【接收人已读】${restoreAlertBadgeIfMissing(cleanBody, preservedAlertBadge)}"
+            } else {
+                restoreAlertBadgeIfMissing(cleanBody, preservedAlertBadge)
+            }
+            return InboxMessage(
+                systemKey = systemKey,
+                packageName = packageName,
+                appCategory = AppCategory.WORK.code,
+                postTime = postTime,
+                title = dingChannelTitle,
+                content = formattedDingBody,
+                attachmentType = 0,
+                messageType = 3,
+                isMentioned = !isReadOrConfirmReceipt && (isMentionedByTag || preservedAlertBadge == "[DING]"),
+                groupName = null,
+                senderName = dingChannelTitle,
+                senderId = DINGTALK_SYSTEM_CHANNEL_MARKER,
+                isLocalResync = isLocalForegroundChannel
+            )
+        }
 
         // 3.1 企业工作通知: "工作通知:浙江省体育彩票管理中心" -> "工作通知 · 浙江省体育彩票管理中心"
         val workNoticeOrg = extractWorkNoticeOrgName(cleanTitle)
@@ -248,8 +318,27 @@ class DingTalkParser : NotificationParser {
             )
         }
 
-        // 3.5 离线泛化标题 "钉钉" 兜底（供议题 2.3 本地通道后续换真标题重刷时原地升级吸收）
+        // 3.5 离线泛化标题 "钉钉"：优先检查是否为音视频呼叫模板（还原真实主叫归入单聊），否则进入系统通知兜底
         if (cleanTitle.isEmpty() || isGenericDingTalkAppTitle(cleanTitle)) {
+            val voipCaller = TencentNotificationHelper.matchGenericVoipCallCaller(cleanBody)
+            if (voipCaller != null) {
+                return InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.WORK.code,
+                    postTime = postTime,
+                    title = voipCaller,
+                    content = restoreAlertBadgeIfMissing(cleanBody, preservedAlertBadge),
+                    attachmentType = 2,
+                    messageType = 1,
+                    isMentioned = true,
+                    groupName = null,
+                    senderName = voipCaller,
+                    senderId = DINGTALK_CONFIRMED_PRIVATE_MARKER,
+                    shortcutId = shortcutId,
+                    isLocalResync = isLocalForegroundChannel
+                )
+            }
             val genericName = "钉钉系统通知"
             val highAlert = isMentionedByTag || MEETING_OR_CALL_ALERT_REGEX.containsMatchIn(cleanBody)
             return InboxMessage(
@@ -294,7 +383,28 @@ class DingTalkParser : NotificationParser {
         // Step 4 (议题 1 & 议题 4.2/4.3): 单聊 vs 群聊四层协议语法判定
         // =====================================================================
 
-        // 4.1 群专属无冒号自然语言动作句式（100% 确定为群聊，如 #291 "许立新在群组里发了一个文件"）
+        // 4.1 群专属无冒号自然语言动作句式（100% 确定为群聊，如 #291 "许立新在群组里发了一个文件" / #777 "程宇旸在群组里发了一条消息"）
+        val groupGenericMsgMatch = GROUP_GENERIC_MSG_ACTION_REGEX.matchEntire(cleanBody)
+        if (groupGenericMsgMatch != null) {
+            val speaker = groupGenericMsgMatch.groupValues[1].trim()
+            return InboxMessage(
+                systemKey = systemKey,
+                packageName = packageName,
+                appCategory = AppCategory.WORK.code,
+                postTime = postTime,
+                title = cleanTitle,
+                content = restoreAlertBadgeIfMissing(cleanBody, preservedAlertBadge),
+                attachmentType = 0,
+                messageType = 2,
+                isMentioned = isMentionedByTag,
+                groupName = cleanTitle,
+                senderName = speaker.ifEmpty { cleanTitle },
+                senderId = DINGTALK_CONFIRMED_GROUP_MARKER,
+                shortcutId = shortcutId,
+                isLocalResync = isLocalForegroundChannel
+            )
+        }
+
         val groupMediaMatch = GROUP_MEDIA_ACTION_REGEX.matchEntire(cleanBody)
         if (groupMediaMatch != null) {
             val speaker = groupMediaMatch.groupValues[1].trim()
@@ -315,6 +425,7 @@ class DingTalkParser : NotificationParser {
                 groupName = cleanTitle,
                 senderName = speaker.ifEmpty { cleanTitle },
                 senderId = DINGTALK_CONFIRMED_GROUP_MARKER,
+                shortcutId = shortcutId,
                 isLocalResync = isLocalForegroundChannel
             )
         }
@@ -337,8 +448,51 @@ class DingTalkParser : NotificationParser {
                 groupName = cleanTitle,
                 senderName = speaker.ifEmpty { cleanTitle },
                 senderId = DINGTALK_CONFIRMED_GROUP_MARKER,
+                shortcutId = shortcutId,
                 isLocalResync = isLocalForegroundChannel
             )
+        }
+
+        // 群内在线文档与评论动作（如 #1216 "[钉钉文档]技术部2026年12月周报" / #1225 "卞俊华评论了12月18日反馈结果.xls"）
+        if (hasExplicitGroupTitleCue(cleanTitle) || isSystemGroup || !conversationTitle.isNullOrBlank() || provesGroupByTag) {
+            val commentMatch = GROUP_DOC_COMMENT_ACTION_REGEX.matchEntire(cleanBody)
+            if (commentMatch != null) {
+                val speaker = commentMatch.groupValues[1].trim()
+                return InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.WORK.code,
+                    postTime = postTime,
+                    title = cleanTitle,
+                    content = restoreAlertBadgeIfMissing(cleanBody, preservedAlertBadge),
+                    attachmentType = 3,
+                    messageType = 2,
+                    isMentioned = isMentionedByTag,
+                    groupName = cleanTitle,
+                    senderName = speaker.ifEmpty { cleanTitle },
+                    senderId = DINGTALK_CONFIRMED_GROUP_MARKER,
+                    shortcutId = shortcutId,
+                    isLocalResync = isLocalForegroundChannel
+                )
+            }
+            if (cleanBody.startsWith("[钉钉文档]") || cleanBody.startsWith("[在线文档]")) {
+                return InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.WORK.code,
+                    postTime = postTime,
+                    title = cleanTitle,
+                    content = restoreAlertBadgeIfMissing(cleanBody, preservedAlertBadge),
+                    attachmentType = 3,
+                    messageType = 2,
+                    isMentioned = isMentionedByTag,
+                    groupName = cleanTitle,
+                    senderName = cleanTitle,
+                    senderId = DINGTALK_CONFIRMED_GROUP_MARKER,
+                    shortcutId = shortcutId,
+                    isLocalResync = isLocalForegroundChannel
+                )
+            }
         }
 
         // 4.2 单聊专属无冒号动作与占位句式（100% 确定为真人单聊）
@@ -486,6 +640,7 @@ class DingTalkParser : NotificationParser {
             groupName = cleanTitle,
             senderName = speaker,
             senderId = groupConfidenceMarker,
+            shortcutId = shortcutId,
             isLocalResync = isLocalForegroundChannel
         )
     }
@@ -592,6 +747,14 @@ class DingTalkParser : NotificationParser {
         // 其余标题（含可能带“会/科/室”单字的同事人名如“王会”或随意短标题如“周末球局”）一律输出 DT_GROUP_CANDIDATE，交由数据库单聊历史状态机兜底核验。
         private val UNAMBIGUOUS_GROUP_TITLE_REGEX = Regex(
             """^.{2,}(?:群|组|部|中心|团队|委员会|专班|办公室|讨论区|工作坊|项目部|指挥部)$"""
+        )
+
+        private val GROUP_GENERIC_MSG_ACTION_REGEX = Regex(
+            """^([^:：\n]{1,24}?)在群(?:组|聊)?(?:里|中)(?:发了(?:一条|多条|\d+条)(?:消息|新消息)|@了你)\s*$"""
+        )
+
+        private val GROUP_DOC_COMMENT_ACTION_REGEX = Regex(
+            """^([^:：\n]{1,20}?)(?:评论了|更新了|编辑了|创建了)(.{2,60})$"""
         )
 
         private val GROUP_MEDIA_ACTION_REGEX = Regex(

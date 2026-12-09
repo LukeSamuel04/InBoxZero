@@ -84,7 +84,7 @@ class SmsParserTest {
             gatewayA.content
         )
         assertEquals(
-            "com.hihonor.mms|direct|浙江体彩的推送短信",
+            "com.hihonor.mms|push|浙江体彩的推送短信",
             MessageRepository.computeSessionId(gatewayA)
         )
         assertEquals(

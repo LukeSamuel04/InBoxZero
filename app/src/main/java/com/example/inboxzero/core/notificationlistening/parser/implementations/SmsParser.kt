@@ -9,6 +9,8 @@ import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import java.util.Locale
@@ -49,6 +51,11 @@ class SmsParser : NotificationParser {
             primaryText
         }
         val (styleSender, styleText) = extractLatestMessagingStylePair(extras)
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = effectiveText
+        ) != RedactionKind.NONE
         val rawLog = NotificationRawInspector.inspect(sbn)
 
         val message = parseFields(
@@ -60,7 +67,8 @@ class SmsParser : NotificationParser {
             rawTitle = rawTitle,
             rawBody = effectiveText,
             messagingStyleSender = styleSender,
-            messagingStyleText = styleText
+            messagingStyleText = styleText,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
         )
 
         return ParsedNotification(
@@ -78,37 +86,49 @@ class SmsParser : NotificationParser {
         rawTitle: String,
         rawBody: String,
         messagingStyleSender: String? = null,
-        messagingStyleText: String? = null
+        messagingStyleText: String? = null,
+        hasOsSensitiveSignal: Boolean = false
     ): InboxMessage {
         val rawEffectiveTitle = rawTitle.ifBlank { messagingStyleSender.orEmpty() }
         val rawEffectiveBody = if (rawBody.isNotBlank()) rawBody else messagingStyleText.orEmpty()
 
         val strippedTitle = stripSmsUnreadSuffix(FeedAndServiceParser.stripInvisibleControls(rawEffectiveTitle))
         val cleanBody = FeedAndServiceParser.stripInvisibleControls(rawEffectiveBody)
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = strippedTitle,
+            rawBody = cleanBody,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
 
         // =====================================================================
-        // Step 1: 系统「验证码安全保护」或锁屏隐私遮蔽短信（如荣耀 #248 title="信息", text="敏感数据已隐藏"）
+        // Step 1: 系统「验证码安全保护」或锁屏隐私遮蔽短信（如荣耀 #248/#978/#1286 title="信息", text="敏感数据已隐藏"）
         // =====================================================================
-        if (LocalRuleScoringEngine.isPrivacyMaskedNotification(strippedTitle, cleanBody)) {
+        if (redactionKind != RedactionKind.NONE || LocalRuleScoringEngine.isPrivacyMaskedNotification(strippedTitle, cleanBody)) {
             val isGenericAppShellTitle = strippedTitle.isEmpty() || strippedTitle in GENERIC_SMS_APP_TITLES
             val maskedSender = if (isGenericAppShellTitle) {
                 "短信 · 隐私保护通知"
             } else {
                 "$strippedTitle · 隐私保护通知"
             }
+            val marker = if (redactionKind == RedactionKind.APP_PREVIEW_OR_LOCK_HIDDEN) {
+                PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+            } else {
+                PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER
+            }
+            val effectiveContent = cleanBody.ifBlank { PrivacyRedactionDetector.placeholderFor(redactionKind) }
             return InboxMessage(
                 systemKey = systemKey,
                 packageName = packageName,
                 appCategory = AppCategory.SERVICE.code,
                 postTime = postTime,
                 title = strippedTitle.ifEmpty { "短信" },
-                content = cleanBody,
+                content = effectiveContent,
                 attachmentType = 0,
                 messageType = 3,
                 isMentioned = false,
                 groupName = null,
                 senderName = maskedSender,
-                senderId = SMS_SERVICE_TRACK_MARKER
+                senderId = marker
             )
         }
 
@@ -303,20 +323,25 @@ class SmsParser : NotificationParser {
         val hasPickupCode = InstantNotificationDetector.extractParcelPickupCode("$title $body") != null
         if (hasPickupCode) return false
 
-        // 法定商业营销退订尾缀（如“拒收请回复R”、“回T退订”）直接归入品牌推送短信轨（前序已豁免验证码与取件码）
+        val isDisguisedLoanOrPromo = DISGUISED_SMS_LOAN_OR_PROMO_KEYWORDS.any { body.contains(it) }
+
+        // 个人真实月度账单送达通知（部分银行法定附带“拒收请回复R”尾缀，需前置豁免防误归营销推送轨）
+        if (!isDisguisedLoanOrPromo && MONTHLY_STATEMENT_DELIVERY_REGEX.containsMatchIn(body)) {
+            return false
+        }
+
+        // 法定商业营销退订尾缀（如“拒收请回复R”、“回T退订”）直接归入品牌推送短信轨（前序已豁免验证码、取件码与月度账单）
         if (hasUnsubscribeFooter) return true
 
         val lower = body.lowercase(Locale.ROOT)
 
         // 个人真实账务流水、充值缴存、票务物流与医疗政务履约 -> 严留服务轨
-        if (PERSONAL_FULFILLMENT_SMS_REGEX.containsMatchIn(body) &&
-            !DISGUISED_SMS_LOAN_OR_PROMO_KEYWORDS.any { body.contains(it) }
-        ) {
+        if (!isDisguisedLoanOrPromo && PERSONAL_FULFILLMENT_SMS_REGEX.containsMatchIn(body)) {
             return false
         }
 
         if (LocalRuleScoringEngine.looksLikeObviousPromoNoise(lower)) return true
-        if (DISGUISED_SMS_LOAN_OR_PROMO_KEYWORDS.any { body.contains(it) }) return true
+        if (isDisguisedLoanOrPromo) return true
         if (LOTTERY_BROADCAST_SMS_REGEX.containsMatchIn(body)) return true
 
         return false
@@ -471,8 +496,12 @@ class SmsParser : NotificationParser {
             "立减金", "限时疯抢", "百亿补贴", "折起", "满减", "领券", "神券", "免费领", "点击领取"
         )
 
+        private val MONTHLY_STATEMENT_DELIVERY_REGEX = Regex(
+            """(?:\d{1,2}月|月度|本期|信用卡)账单已(?:送达|生成|出)"""
+        )
+
         private val LOTTERY_BROADCAST_SMS_REGEX = Regex(
-            """开奖号码[：:].*(?:销售额|奖池)"""
+            """开奖号码[：:].*(?:销售额|奖池)|第\d+期[：:].*销售点\d+注.*奖"""
         )
     }
 }

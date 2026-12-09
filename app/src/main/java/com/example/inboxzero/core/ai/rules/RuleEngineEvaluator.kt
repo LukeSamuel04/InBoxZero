@@ -122,9 +122,10 @@ object RuleEngineEvaluator {
             .ifEmpty { listOf(latest) }
 
         val pkgKey = normalizeKey(latest.packageName)
-        val isGroupChat = (latest.senderInfo.messageType == 2)
+        val isGroupChat = chronologicalMessages.any { it.senderInfo.messageType == 2 }
         val sessionContainerKeys = buildSet {
-            latest.senderInfo.groupName?.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }
+            chronologicalMessages.lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }
+                ?.senderInfo?.groupName?.let { add(normalizeKey(it)) }
             latest.title.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }
             if (!isGroupChat) {
                 latest.senderInfo.senderName.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }

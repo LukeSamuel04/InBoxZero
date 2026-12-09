@@ -455,6 +455,7 @@ private object DebugReplayCoordinator {
                                     category = rawCategory,
                                     rawTitle = sbnTitle,
                                     rawBody = effectiveBody,
+                                    tickerText = sbnTicker,
                                     conversationTitle = sbnConvTitle,
                                     isSystemGroup = sbnIsGroup,
                                     hasReplyAction = rawHasReply
@@ -495,7 +496,10 @@ private object DebugReplayCoordinator {
                         title.contains("@") || content.contains("@")
                     }
 
-                    val systemKey = "sim_remote_${batchId}_$index"
+                    val systemKey = item.optString("systemKey", "").trim().ifEmpty {
+                        "sim_remote_${batchId}_$index"
+                    }
+                    val senderId = item.optString("senderId", "").trim().ifEmpty { null }
                     val appCategoryCode = if (item.has("appCategory")) {
                         item.optInt("appCategory", AppCategory.SERVICE.code)
                     } else {
@@ -534,7 +538,8 @@ private object DebugReplayCoordinator {
                             messageType = messageType,
                             isMentioned = isMentioned,
                             groupName = groupName,
-                            senderName = senderName
+                            senderName = senderName,
+                            senderId = senderId
                         )
                         app.repository.insertMessage(
                             inboxMessage = liveMessage,
@@ -555,6 +560,7 @@ private object DebugReplayCoordinator {
                             isMentioned = isMentioned,
                             groupName = groupName,
                             senderName = senderName,
+                            senderId = senderId,
                             rawExtrasDump = rawExtrasDump,
                             preset = presetObj,
                             triggerAiIfPending = triggerAiForPresets
@@ -587,6 +593,7 @@ private object DebugReplayCoordinator {
         isMentioned: Boolean,
         groupName: String?,
         senderName: String,
+        senderId: String?,
         rawExtrasDump: String,
         preset: JSONObject,
         triggerAiIfPending: Boolean
@@ -602,7 +609,8 @@ private object DebugReplayCoordinator {
             messageType = messageType,
             isMentioned = isMentioned,
             groupName = groupName,
-            senderName = senderName
+            senderName = senderName,
+            senderId = senderId
         )
         val sessionId = MessageRepository.computeSessionId(tempModel)
         val dedupKey = "preset|$systemKey|$postTime"
@@ -665,7 +673,8 @@ private object DebugReplayCoordinator {
                 messageType = messageType,
                 isMentioned = isMentioned,
                 groupName = groupName,
-                senderName = senderName
+                senderName = senderName,
+                senderId = senderId
             ),
             aiMetadata = AiMetadata(
                 aiProcessStatus = status,

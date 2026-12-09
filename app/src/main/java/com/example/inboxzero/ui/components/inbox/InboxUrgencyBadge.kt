@@ -47,6 +47,7 @@ fun InboxUrgencyBadge(
     modifier: Modifier = Modifier,
     isRead: Boolean = false,
     isDegradedFallback: Boolean = false,
+    showPrivacyWarning: Boolean = false,
     isInstantActive: Boolean = false,
     isInstantExpired: Boolean = false,
     isStaticInstantGold: Boolean = false,
@@ -177,7 +178,11 @@ fun InboxUrgencyBadge(
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
 
-            val scoreLabel = if (isDegradedFallback) "~$score" else score.toString()
+            val scoreLabel = when {
+                showPrivacyWarning -> "⚠️"
+                isDegradedFallback -> "~$score"
+                else -> score.toString()
+            }
 
             if (isRead) {
                 val frostedBg = if (score < 20) {

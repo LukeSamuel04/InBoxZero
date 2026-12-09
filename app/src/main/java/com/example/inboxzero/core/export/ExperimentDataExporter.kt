@@ -448,7 +448,7 @@ object ExperimentDataExporter {
                     put("versionName", BuildConfig.VERSION_NAME)
                     put("versionCode", BuildConfig.VERSION_CODE)
                     put("buildType", BuildConfig.BUILD_TYPE)
-                    put("roomDatabaseVersion", 7)
+                    put("roomDatabaseVersion", 9)
                     put("isNotificationListenerEnabled", listenerEnabled)
                 }
             )

@@ -3,6 +3,7 @@ package com.example.inboxzero.data.repository
 import android.content.Context
 import com.example.inboxzero.core.ai.config.InstantCardConstants
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
@@ -107,14 +108,17 @@ class MessageRepository(
         // 1. 议题 1 第4层：钉钉候选群聊与历史确凿单聊拓扑交叉核验（防曾发过普通单聊的同事后续发带冒号文本被误拆为群）
         val topologyResolvedMessage = reconcileDingTalkTopologyWithHistory(inboxMessage)
 
+        // 1b. Android 15+ 隐私隐藏通知确定性历史会话归并（唯一 sbn.key 单会话溯源 + tickerText 存活会话还原，防 QQ 共享槽位误合）
+        val privacyReboundMessage = rebindPrivacyRedactedMessageToHistoricalSession(topologyResolvedMessage)
+
         // 2. 议题 2.3：钉钉系统通知冷启动打开 App 换标题重刷吸收（如离线 title="钉钉" -> 本地 dt_msg1 title="企业审批统计已生成"）
-        val dingTalkResyncReceipt = absorbDingTalkColdStartSystemResyncIfApplicable(topologyResolvedMessage)
+        val dingTalkResyncReceipt = absorbDingTalkColdStartSystemResyncIfApplicable(privacyReboundMessage)
         if (dingTalkResyncReceipt != null) {
             return dingTalkResyncReceipt
         }
 
-        val resolvedSessionId = resolveSessionIdOnInsert(topologyResolvedMessage)
-        val deduplicatedMessage = deduplicateEmailTurnsOnInsert(topologyResolvedMessage, resolvedSessionId)
+        val resolvedSessionId = resolveSessionIdOnInsert(privacyReboundMessage)
+        val deduplicatedMessage = deduplicateEmailTurnsOnInsert(privacyReboundMessage, resolvedSessionId)
 
         // 3. 议题 2.4 (选项 A)：钉钉同一未归档工作通知卡片内，相同 [审批] 跨小时流转原地更新时间并递增次数
         val mergedApprovalReceipt = mergeDingTalkRepeatedApprovalInPlaceIfApplicable(
@@ -142,6 +146,9 @@ class MessageRepository(
         if (droppedPlaceholderReceipt != null) {
             return droppedPlaceholderReceipt
         }
+
+        // 4b. Android 15+ 解锁后同 systemKey 明文补发原地替换：若 15 分钟内同槽位曾落盘未读脱敏占位行，自动清理临时占位行由明文接管
+        supersedeUnreadRedactedPlaceholderOnSameSystemKey(deduplicatedMessage)
 
         // 5. 议题 2.1：跨通道同会话同内容重复广播幂等防重（普通推送 15s；系统短信横幅+免打扰双通道重刷扩展至 60s）
         if (!isSimulatedSystemKey(deduplicatedMessage.systemKey)) {
@@ -252,6 +259,84 @@ class MessageRepository(
             nowMillis = nowMillis,
             demotedScore = InstantCardConstants.EXPIRED_DEMOTED_SCORE
         )
+    }
+
+    suspend fun evaluatePendingPrivacyRedactedSession(
+        sessionId: String,
+        finalScore: Int,
+        ruleScore: Int,
+        resolvedCategoryCode: Int? = null
+    ) {
+        messageDao.evaluatePendingPrivacyRedactedMessages(
+            sessionId = sessionId,
+            finalScore = finalScore,
+            ruleScore = ruleScore,
+            resolvedCategoryCode = resolvedCategoryCode
+        )
+    }
+
+    suspend fun findLatestHistoricalCleartextScore(sessionId: String): Int? {
+        return messageDao.findLatestMessagesForSessionAnyState(sessionId = sessionId, limit = 15)
+            .firstOrNull { !PrivacyRedactionDetector.isRedactedEntity(it) && it.aiMetadata.urgencyScore != null }
+            ?.aiMetadata
+            ?.urgencyScore
+    }
+
+    /**
+     * 第 3 类纯未知隐私盲盒满 3 分钟未读后，从高优区间置顶 (`78`) 自动退火降级至低优区间置顶 (`24`)
+     */
+    suspend fun demoteExpiredPrivacyBlindBoxes(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val activeEntities = messageDao.getAllActiveMessagesSnapshot()
+        if (activeEntities.isEmpty()) return 0
+
+        var demotedSessions = 0
+        for ((sessionId, sessionEntities) in activeEntities.groupBy { it.sessionId }) {
+            if (!isPureCategory3BlindBoxEntities(sessionEntities)) continue
+            val latest = sessionEntities.maxByOrNull { it.postTime } ?: continue
+            val isAllRead = sessionEntities.all { it.interactionState.isRead }
+            val isExpired = (nowMillis - latest.postTime) >= PrivacyRedactionDetector.BLIND_BOX_HIGH_TIER_TTL_MILLIS
+            val currentScore = latest.aiMetadata.urgencyScore ?: PrivacyRedactionDetector.BLIND_BOX_INITIAL_HIGH_SCORE
+            if ((isExpired || isAllRead) && currentScore > PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE) {
+                val updated = messageDao.demotePrivacyBlindBoxScore(
+                    sessionId = sessionId,
+                    lowScore = PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE
+                )
+                if (updated > 0) {
+                    demotedSessions++
+                }
+            }
+        }
+        return demotedSessions
+    }
+
+    /**
+     * 当用户在系统横幅或原应用内读完/划掉通知触发 `onNotificationRemoved(sbn)` 时：
+     * 若命中纯未知隐私盲盒空壳卡（0 明文记录），自动将其标为已读并降级至低优分 (`24`) 解除高优置顶（绝不删除或归档）。
+     */
+    suspend fun markPurePrivacyBlindBoxReadOnSystemDismiss(
+        packageName: String,
+        systemKey: String
+    ) {
+        if (systemKey.isBlank() || isSimulatedSystemKey(systemKey)) return
+        val matchedRows = messageDao.findRecentMessagesBySystemKey(
+            packageName = packageName,
+            systemKey = systemKey,
+            limit = 8
+        ).filter { !it.interactionState.isArchived }
+        if (matchedRows.isEmpty()) return
+
+        for (sessionId in matchedRows.map { it.sessionId }.distinct()) {
+            val activeSessionRows = messageDao.getRecentSessionMessages(sessionId = sessionId, limit = 20)
+            if (isPureCategory3BlindBoxEntities(activeSessionRows)) {
+                messageDao.markSessionAsRead(sessionId)
+                messageDao.demotePrivacyBlindBoxScore(
+                    sessionId = sessionId,
+                    lowScore = PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE
+                )
+            }
+        }
     }
 
     suspend fun getRecentSessionMessages(sessionId: String, limit: Int = 10): List<MessageEntity> {
@@ -391,7 +476,7 @@ class MessageRepository(
                 val latestIsTimeSensitive = latestEntity.aiMetadata.isTimeSensitive
                 val isInstantExpired = !isInstantActive && latestIsTimeSensitive
 
-                val effectiveScore = if (isInstantActive) {
+                val rawEffectiveScore = if (isInstantActive) {
                     100
                 } else {
                     chronologicalEntities
@@ -399,6 +484,45 @@ class MessageRepository(
                         ?.aiMetadata
                         ?.urgencyScore ?: 50
                 }
+
+                val feedbackState = UserFeedbackState.fromCode(latestEntity.feedbackRecord.userFeedbackState)
+                val userTargetTier = FeedbackRatingTier.fromLevel(latestEntity.feedbackRecord.userTargetTier)
+
+                val allMessagesRedacted = chronologicalEntities.all { PrivacyRedactionDetector.isRedactedEntity(it) }
+                val hasUnreadRedaction = unreadEntities.any { PrivacyRedactionDetector.isRedactedEntity(it) }
+                val latestIsRedacted = PrivacyRedactionDetector.isRedactedEntity(latestEntity)
+                val isCategory3PureBlindBox = isPureCategory3BlindBoxEntities(chronologicalEntities)
+                val hasKnownHistoricalCleartext = !allMessagesRedacted ||
+                    chronologicalEntities.any { it.senderInfo.senderId == PrivacyRedactionDetector.PRIVACY_KNOWN_SESSION_MARKER }
+
+                var privacyHighTierExpireAt: Long? = null
+                val effectiveScore = if (
+                    !isPendingGroup &&
+                    !isInstantActive &&
+                    isCategory3PureBlindBox &&
+                    feedbackState != UserFeedbackState.CORRECTED
+                ) {
+                    val blindExpireAt = latestEntity.postTime + PrivacyRedactionDetector.BLIND_BOX_HIGH_TIER_TTL_MILLIS
+                    if (!isSessionRead && nowMillis < blindExpireAt) {
+                        privacyHighTierExpireAt = blindExpireAt
+                        maxOf(rawEffectiveScore, PrivacyRedactionDetector.BLIND_BOX_INITIAL_HIGH_SCORE)
+                    } else {
+                        PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE
+                    }
+                } else {
+                    rawEffectiveScore
+                }
+
+                val showPrivacyWarningBadge = !isPendingGroup &&
+                    !isInstantActive &&
+                    feedbackState != UserFeedbackState.CORRECTED &&
+                    (hasUnreadRedaction || !hasKnownHistoricalCleartext)
+
+                val isPinnedAtTierTop = !isPendingGroup &&
+                    !isInstantActive &&
+                    !isSessionRead &&
+                    hasUnreadRedaction &&
+                    effectiveScore >= UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING
 
                 val effectiveAiScore = chronologicalEntities
                     .lastOrNull { it.aiMetadata.aiScore != null }
@@ -435,8 +559,6 @@ class MessageRepository(
 
                 val hasUnreadMention = unreadEntities.any { it.senderInfo.isMentioned }
                 val isUserPromoted = chronologicalEntities.any { it.interactionState.isUserPromoted }
-                val feedbackState = UserFeedbackState.fromCode(latestEntity.feedbackRecord.userFeedbackState)
-                val userTargetTier = FeedbackRatingTier.fromLevel(latestEntity.feedbackRecord.userTargetTier)
                 val isDegradedFallback = !isPendingGroup &&
                     !isInstantActive &&
                     (latestEntity.aiMetadata.aiProcessStatus == 3) &&
@@ -447,6 +569,24 @@ class MessageRepository(
                     .mapNotNull { it.interactionState.archivedAt }
                     .maxOrNull()
 
+                // 会话级拓扑单调收敛：同一 conv 会话内只要存在任意确凿群证据 (messageType == 2)，整张卡片即为群聊，
+                // 彻底消除无冒号群事件（如群文档、表格评论、无冒号群 @）导致卡片拓扑与规则栏来回跳变。
+                val hasGroupTurn = chronologicalEntities.any { it.senderInfo.messageType == 2 }
+                val allSystemTurns = chronologicalEntities.all { it.senderInfo.messageType == 3 }
+                val resolvedSessionMessageType = when {
+                    hasGroupTurn -> 2
+                    allSystemTurns -> 3
+                    else -> 1
+                }
+                val resolvedGroupName = if (resolvedSessionMessageType == 2) {
+                    chronologicalEntities.lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }
+                        ?.senderInfo?.groupName
+                        ?: latestEntity.title.takeIf { it.isNotBlank() }
+                        ?: latestEntity.senderInfo.senderName
+                } else {
+                    latestEntity.senderInfo.groupName
+                }
+
                 InboxSession(
                     sessionId = sessionId,
                     packageName = latestEntity.packageName,
@@ -454,9 +594,9 @@ class MessageRepository(
                     appCategory = AppCategory.fromCode(latestEntity.packageName.let { latestEntity.appCategory }),
                     latestPostTime = activeInstantEntity?.postTime ?: latestEntity.postTime,
                     latestArchivedAt = latestArchivedAt,
-                    messageType = latestEntity.senderInfo.messageType,
+                    messageType = resolvedSessionMessageType,
                     isMentioned = hasUnreadMention,
-                    groupName = latestEntity.senderInfo.groupName,
+                    groupName = resolvedGroupName,
                     senderName = latestEntity.senderInfo.senderName,
                     senderId = latestEntity.senderInfo.senderId,
                     isAnalyzing = isPendingGroup,
@@ -470,13 +610,19 @@ class MessageRepository(
                     isInstantExpired = isInstantExpired,
                     expireAtMillis = activeInstantEntity?.aiMetadata?.expireAt,
                     extractedCode = effectiveExtractedCode,
+                    isPurePrivacyBlindBox = allMessagesRedacted,
+                    hasUnreadPrivacyRedaction = hasUnreadRedaction,
+                    showPrivacyWarningBadge = showPrivacyWarningBadge,
+                    isPinnedAtTierTop = isPinnedAtTierTop,
+                    privacyHighTierExpireAtMillis = privacyHighTierExpireAt,
+                    isLatestMessagePrivacyRedacted = latestIsRedacted,
                     unreadCount = unreadEntities.size,
                     isRead = isSessionRead,
                     isUserPromoted = isUserPromoted,
                     feedbackState = feedbackState,
                     userTargetTier = userTargetTier,
                     messages = chronologicalEntities.map { mapToModel(it) },
-                    canInlineReply = (latestEntity.senderInfo.messageType != 3) && !isInstantActive,
+                    canInlineReply = (resolvedSessionMessageType != 3) && !isInstantActive,
                     smartReplies = effectiveSmartReplies
                 )
             }
@@ -528,10 +674,22 @@ class MessageRepository(
 
     suspend fun markSessionAsRead(sessionId: String) {
         messageDao.markSessionAsRead(sessionId)
+        demotePureBlindBoxScoreOnReadIfApplicable(sessionId)
     }
 
     suspend fun markEvaluatedSessionAsRead(sessionId: String) {
         messageDao.markEvaluatedSessionAsRead(sessionId)
+        demotePureBlindBoxScoreOnReadIfApplicable(sessionId)
+    }
+
+    private suspend fun demotePureBlindBoxScoreOnReadIfApplicable(sessionId: String) {
+        val activeRows = messageDao.getRecentSessionMessages(sessionId = sessionId, limit = 20)
+        if (isPureCategory3BlindBoxEntities(activeRows)) {
+            messageDao.demotePrivacyBlindBoxScore(
+                sessionId = sessionId,
+                lowScore = PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE
+            )
+        }
     }
 
     suspend fun markPendingSessionAsRead(sessionId: String) {
@@ -695,11 +853,61 @@ class MessageRepository(
         private const val DINGTALK_PLACEHOLDER_WINDOW_MILLIS = 3_000L
         private const val GATEWAY_DUPLICATE_WINDOW_MILLIS = 15_000L
         private const val SMS_DUAL_CHANNEL_DEDUP_WINDOW_MILLIS = 60_000L
+        private const val PRIVACY_CLEARTEXT_SUPERSEDE_WINDOW_MILLIS = 15L * 60_000L
+
+        internal fun isPureCategory3BlindBoxEntities(entities: List<MessageEntity>): Boolean {
+            if (entities.isEmpty()) return false
+            if (!entities.all { PrivacyRedactionDetector.isRedactedEntity(it) }) return false
+            return entities.none { entity ->
+                val marker = entity.senderInfo.senderId.orEmpty()
+                marker == PrivacyRedactionDetector.PRIVACY_KNOWN_SESSION_MARKER ||
+                    marker == PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER ||
+                    FeedAndServiceParser.isFeedPushTrack(marker) ||
+                    SmsParser.isSmsPromoPushTrack(marker)
+            }
+        }
 
         private fun isSimulatedSystemKey(systemKey: String): Boolean {
             return systemKey.startsWith("sim_") || systemKey.startsWith("key_")
         }
 
+        private val SMS_NUMERIC_ADDRESS_KEY_REGEX = Regex("""^\+?[\d\s\-()]{4,}$""")
+        private val TRAILING_DYNAMIC_MEMBER_COUNT_REGEX = Regex("""^(.+?)\s*[（\(](\d{1,5})[）\)]$""")
+        private val SUFFIX_ONLY_MEMBER_COUNT_REGEX = Regex("""^\s*[（\(](\d{1,5})[）\)]$""")
+
+        internal fun normalizeSmsAddressForSessionKey(rawTarget: String): String {
+            val trimmed = rawTarget.trim()
+            if (!SMS_NUMERIC_ADDRESS_KEY_REGEX.matches(trimmed)) return trimmed
+            val compact = trimmed.filter { it.isDigit() || it == '+' }
+            if (compact.count { it.isDigit() } < 4) return trimmed
+            return when {
+                compact.startsWith("+86") && compact.length == 14 -> compact.removePrefix("+86")
+                compact.startsWith("0086") && compact.length == 15 -> compact.removePrefix("0086")
+                else -> compact
+            }
+        }
+
+        private fun extractCanonicalTargetTitle(model: InboxMessage): String {
+            val rawTarget = if (model.messageType == 2 && !model.groupName.isNullOrBlank()) {
+                model.groupName.trim()
+            } else {
+                model.senderName.trim().ifEmpty { model.title.trim() }.ifEmpty { "unknown" }
+            }
+            return if (SmsParser.isSmsPackage(model.packageName)) {
+                normalizeSmsAddressForSessionKey(rawTarget)
+            } else {
+                rawTarget
+            }
+        }
+
+        /**
+         * 工业级去拓扑化会话路由主键契约：
+         * 1. `mail` 轨：邮件四元回复链 (`<pkg>|mail|<mailbox>|<sender>|<baseSubject>#<rootTime>`)；
+         * 2. `push` 轨：改写了卡片总标题的纯资讯/商业营销折叠桶 (`<pkg>|push|<App的推送通知 / 品牌的推送短信>`)；
+         * 3. `sc` 轨：原应用提供了 Android 11+ 官方内核 `shortcutId` (`<pkg>|sc|<shortcutId>`)；
+         * 4. `conv` 轨：统一规范化信封标题 (`<pkg>|conv|<canonicalTitle>`) —— 彻底废除旧版 `|group|` vs `|direct|`
+         *    与 `|chat|` vs `|notice|` 的主键分叉，使任何正文格式突变或前后台推送通道切换均无法引发裂卡。
+         */
         fun computeSessionId(
             model: InboxMessage,
             existingMailChainSessionId: String? = null
@@ -721,12 +929,18 @@ class MessageRepository(
                 return "$chainKey#${model.postTime}"
             }
 
-            return if (model.messageType == 2 && !model.groupName.isNullOrBlank()) {
-                "${model.packageName}|group|${model.groupName.trim()}"
-            } else {
-                val target = model.senderName.trim().ifEmpty { model.title.trim() }.ifEmpty { "unknown" }
-                "${model.packageName}|direct|$target"
+            if (FeedAndServiceParser.isFeedPushTrack(marker) || SmsParser.isSmsPromoPushTrack(marker)) {
+                val pushBucket = model.senderName.trim().ifEmpty { model.title.trim() }.ifEmpty { "push" }
+                return "${model.packageName}|push|$pushBucket"
             }
+
+            val cleanShortcut = model.shortcutId?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanShortcut != null) {
+                return "${model.packageName}|sc|$cleanShortcut"
+            }
+
+            val canonicalTarget = extractCanonicalTargetTitle(model)
+            return "${model.packageName}|conv|$canonicalTarget"
         }
 
         fun computeDedupKey(sessionId: String, model: InboxMessage): String {
@@ -790,7 +1004,80 @@ class MessageRepository(
             }
             return computeSessionId(model, existingMailChainSessionId = resolvedExisting)
         }
-        return computeSessionId(model)
+        val baseSessionId = computeSessionId(model)
+        val canonicalTitle = extractCanonicalTargetTitle(model)
+
+        // 1. 前台携带 shortcutId 时，若此前离线推送已先建立同窗口标题的 conv 会话，沿用已有会话防前后台切换断链
+        if (!model.shortcutId.isNullOrBlank() && canonicalTitle.isNotEmpty()) {
+            val offlineConvId = "${model.packageName}|conv|$canonicalTitle"
+            if (messageDao.findLatestMessagesForSessionAnyState(offlineConvId, limit = 1).isNotEmpty()) {
+                return offlineConvId
+            }
+            return baseSessionId
+        }
+
+        val convPrefix = "${model.packageName}|conv|"
+        if (!baseSessionId.startsWith(convPrefix)) {
+            return baseSessionId
+        }
+        val targetName = baseSessionId.removePrefix(convPrefix)
+        if (targetName.isEmpty()) return baseSessionId
+
+        // 2. 离线推送无 shortcutId 时，若前台已建立同标题的 sc 会话，自动桥接归入该 sc 会话
+        val activeShortcutSession = messageDao.findLatestActiveShortcutSessionForTitle(
+            packageName = model.packageName,
+            canonicalTitle = targetName
+        )
+        if (!activeShortcutSession.isNullOrBlank()) {
+            return activeShortcutSession
+        }
+
+        // 3. 动态群人数括号查库锚定对齐（如前台 "研发群(38)" <-> 离线 "研发群"），仅在库中已存在对应无括号/带人数会话且 N>=3 时对齐，
+        //    绝不盲切 "2026级计科(1)班" 或将 "计算机(1)" 与 "计算机(2)" 误合。
+        val trailingCountMatch = TRAILING_DYNAMIC_MEMBER_COUNT_REGEX.matchEntire(targetName)
+        if (trailingCountMatch != null) {
+            val strippedBase = trailingCountMatch.groupValues[1].trim()
+            val memberCount = trailingCountMatch.groupValues[2].toIntOrNull() ?: 0
+            if (strippedBase.isNotEmpty() && memberCount >= 3) {
+                val bareConvId = "$convPrefix$strippedBase"
+                if (messageDao.findLatestMessagesForSessionAnyState(bareConvId, limit = 1).isNotEmpty()) {
+                    return bareConvId
+                }
+            }
+        } else {
+            val candidates = messageDao.findMatchingConvSessionsByPrefix(
+                packageName = model.packageName,
+                sessionPrefix = baseSessionId
+            )
+            val bracketedMatches = candidates.filter { candId ->
+                if (candId == baseSessionId) return@filter false
+                val suffix = candId.removePrefix(baseSessionId)
+                val m = SUFFIX_ONLY_MEMBER_COUNT_REGEX.matchEntire(suffix) ?: return@filter false
+                (m.groupValues[1].toIntOrNull() ?: 0) >= 3
+            }
+            if (bracketedMatches.size == 1) {
+                return bracketedMatches.first()
+            }
+        }
+
+        // 4. 社媒/电商私信跨前后台对齐：若离线推送因丢失 RemoteInput 被加上 "<App> · <联系人>" 前缀，
+        //    而库内已存在前台建立的活跃双向聊天会话 "<pkg>|conv|<联系人>"，自动对齐回原联系人会话。
+        if (model.messageType == 3) {
+            val appLabel = resolveAppDisplayName(model.packageName)
+            val appPrefix = "$appLabel · "
+            if (targetName.startsWith(appPrefix)) {
+                val bareContact = targetName.removePrefix(appPrefix).trim()
+                if (bareContact.isNotEmpty()) {
+                    val bareSessionId = "$convPrefix$bareContact"
+                    val existingChatRows = messageDao.findLatestMessagesForSessionAnyState(bareSessionId, limit = 4)
+                    if (existingChatRows.any { it.senderInfo.messageType == 1 || it.senderInfo.messageType == 2 }) {
+                        return bareSessionId
+                    }
+                }
+            }
+        }
+
+        return baseSessionId
     }
 
     private suspend fun deduplicateEmailTurnsOnInsert(
@@ -826,8 +1113,8 @@ class MessageRepository(
 
         val candidateContactName = model.title.trim()
         if (candidateContactName.isEmpty()) return model
-        val directSessionId = "${model.packageName}|direct|$candidateContactName"
-        val isKnownPrivateContact = messageDao.hasConfirmedPrivateSession(directSessionId)
+        val convSessionId = "${model.packageName}|conv|$candidateContactName"
+        val isKnownPrivateContact = messageDao.hasConfirmedPrivateSession(convSessionId)
         if (!isKnownPrivateContact) return model
 
         val originalBodyWithColon = "${model.senderName}: ${model.content}"
@@ -964,12 +1251,24 @@ class MessageRepository(
             resolvedSessionId,
             model.copy(postTime = nextPostTime)
         )
+        val shouldRefreshBlindBoxScore = isPureCategory3BlindBoxEntities(activeInSession) &&
+            existingMatch.feedbackRecord.userFeedbackState != 2
+        val updatedAiMetadata = if (shouldRefreshBlindBoxScore) {
+            existingMatch.aiMetadata.copy(
+                urgencyScore = PrivacyRedactionDetector.BLIND_BOX_INITIAL_HIGH_SCORE,
+                ruleScore = PrivacyRedactionDetector.BLIND_BOX_INITIAL_HIGH_SCORE
+            )
+        } else {
+            existingMatch.aiMetadata
+        }
 
         runCatching {
             messageDao.updateMessage(
                 existingMatch.copy(
+                    systemKey = model.systemKey.ifBlank { existingMatch.systemKey },
                     postTime = nextPostTime,
                     dedupKey = updatedDedupKey,
+                    aiMetadata = updatedAiMetadata,
                     interactionState = existingMatch.interactionState.copy(
                         isRead = false,
                         readAt = null
@@ -1026,6 +1325,119 @@ class MessageRepository(
             messageDao.deleteMessagesByIds(placeholderIds)
         }
         return null
+    }
+
+    /**
+     * 第 2 类确定性历史会话归并（Zero-Guesswork Historical Rebinding）：
+     * 1. 若真实状态栏槽位 `(packageName, systemKey)` 近期历史明文记录 100% 唯一指向同一 `sessionId`（如微信/钉钉独立会话槽位），
+     *    直接复刻该历史会话的群聊/单聊拓扑并归入原卡；若同一槽位曾承载多个不同会话（如 QQ 共享 `id=513` 槽位），绝不强行猜测归并；
+     * 2. 若外层 `tickerText` 已恢复出具体会话名（如钉钉 `tickerText="开奖公告"`），进一步对照本地明文历史修正群聊/单聊类型。
+     */
+    private suspend fun rebindPrivacyRedactedMessageToHistoricalSession(
+        model: InboxMessage
+    ): InboxMessage {
+        if (!PrivacyRedactionDetector.isRedactedMessage(model)) return model
+        val marker = model.senderId.orEmpty()
+        if (FeedAndServiceParser.isFeedPushTrack(marker) || SmsParser.isSmsPromoPushTrack(marker)) {
+            return model
+        }
+
+        if (!isSimulatedSystemKey(model.systemKey) && model.systemKey.isNotBlank()) {
+            val recentByKey = messageDao.findRecentMessagesBySystemKey(
+                packageName = model.packageName,
+                systemKey = model.systemKey,
+                limit = 8
+            )
+            val cleartextRows = recentByKey.filter { !PrivacyRedactionDetector.isRedactedEntity(it) }
+            val distinctSessionIds = cleartextRows.map { it.sessionId }.distinct()
+            if (distinctSessionIds.size == 1) {
+                val anchor = cleartextRows.first()
+                val anchorMarker = anchor.senderInfo.senderId.orEmpty()
+                val isMailChain = anchorMarker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+                    anchorMarker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+                if (!isMailChain) {
+                    if (anchor.senderInfo.messageType == 2 && !anchor.senderInfo.groupName.isNullOrBlank()) {
+                        val gName = anchor.senderInfo.groupName.trim()
+                        return model.copy(
+                            appCategory = anchor.appCategory,
+                            messageType = 2,
+                            groupName = gName,
+                            title = gName,
+                            senderName = gName,
+                            senderId = PrivacyRedactionDetector.PRIVACY_KNOWN_SESSION_MARKER
+                        )
+                    } else {
+                        val directTarget = anchor.senderInfo.senderName.trim().ifEmpty { anchor.title.trim() }
+                        if (directTarget.isNotEmpty()) {
+                            return model.copy(
+                                appCategory = anchor.appCategory,
+                                messageType = anchor.senderInfo.messageType,
+                                groupName = null,
+                                title = directTarget,
+                                senderName = directTarget,
+                                senderId = PrivacyRedactionDetector.PRIVACY_KNOWN_SESSION_MARKER
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (marker != PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER &&
+            marker != PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+        ) {
+            val cleanTarget = model.groupName?.trim()?.takeIf { it.isNotEmpty() } ?: model.senderName.trim()
+            if (cleanTarget.isNotEmpty()) {
+                val convHistory = messageDao.findLatestMessagesForSessionAnyState(
+                    sessionId = "${model.packageName}|conv|$cleanTarget",
+                    limit = 8
+                ).filter { !PrivacyRedactionDetector.isRedactedEntity(it) }
+
+                if (convHistory.isNotEmpty()) {
+                    val newestCleartext = convHistory.first()
+                    val isGroupHistory = convHistory.any { it.senderInfo.messageType == 2 }
+                    return model.copy(
+                        appCategory = newestCleartext.appCategory,
+                        messageType = if (isGroupHistory) 2 else newestCleartext.senderInfo.messageType,
+                        groupName = if (isGroupHistory) cleanTarget else null,
+                        title = cleanTarget,
+                        senderName = cleanTarget,
+                        senderId = PrivacyRedactionDetector.PRIVACY_KNOWN_SESSION_MARKER
+                    )
+                }
+            }
+        }
+
+        return model
+    }
+
+    /**
+     * 解锁后同 `systemKey` 明文重发原地替换：
+     * 若 15 分钟内同一 `(packageName, systemKey)` 刚写入过未读脱敏占位行，删除该临时占位行以便真实明文无缝接管。
+     */
+    private suspend fun supersedeUnreadRedactedPlaceholderOnSameSystemKey(
+        cleartextModel: InboxMessage
+    ) {
+        if (PrivacyRedactionDetector.isRedactedMessage(cleartextModel)) return
+        if (cleartextModel.systemKey.isBlank() || isSimulatedSystemKey(cleartextModel.systemKey)) return
+
+        val recentOnSameSlot = messageDao.findRecentMessagesBySystemKey(
+            packageName = cleartextModel.packageName,
+            systemKey = cleartextModel.systemKey,
+            limit = 6
+        )
+        val placeholderIds = recentOnSameSlot
+            .filter { row ->
+                !row.interactionState.isArchived &&
+                    !row.interactionState.isRead &&
+                    PrivacyRedactionDetector.isRedactedEntity(row) &&
+                    kotlin.math.abs(cleartextModel.postTime - row.postTime) <= PRIVACY_CLEARTEXT_SUPERSEDE_WINDOW_MILLIS
+            }
+            .map { it.id }
+
+        if (placeholderIds.isNotEmpty()) {
+            messageDao.deleteMessagesByIds(placeholderIds)
+        }
     }
 
     private fun mapToEntity(
