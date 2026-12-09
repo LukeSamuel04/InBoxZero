@@ -87,11 +87,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.InterceptRule
 import com.example.inboxzero.data.model.PresetRuleAppOption
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.RuleTargetType
+import com.example.inboxzero.ui.components.shared.dialogs.MuteEntireAppConfirmDialog
 import com.example.inboxzero.ui.components.shared.notificationapplogo.NotificationAppLogo
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.components.shared.switches.SecondarySwitch
@@ -137,6 +139,7 @@ fun RuleManageScreen(
 
     var isAddEditorOpen by rememberSaveable { mutableStateOf(false) }
     var revealedDeleteRuleId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingReEnableAppRule by remember { mutableStateOf<InterceptRule?>(null) }
 
     fun triggerHaptic() {
         if (uiState.isHapticEnabled) {
@@ -378,7 +381,14 @@ fun RuleManageScreen(
                         },
                         onToggleEnabled = { enabled ->
                             triggerHaptic()
-                            viewModel.setRuleEnabled(rule.id, enabled)
+                            if (enabled &&
+                                rule.actionType == RuleActionType.BLACKLIST &&
+                                rule.targetType == RuleTargetType.APP_PACKAGE
+                            ) {
+                                pendingReEnableAppRule = rule
+                            } else {
+                                viewModel.setRuleEnabled(rule.id, enabled)
+                            }
                         },
                         onDeleteConfirmed = {
                             triggerHaptic()
@@ -395,6 +405,18 @@ fun RuleManageScreen(
                 }
             }
         }
+    }
+
+    pendingReEnableAppRule?.let { targetRule ->
+        MuteEntireAppConfirmDialog(
+            appDisplayName = targetRule.displayLabel,
+            onDismiss = { pendingReEnableAppRule = null },
+            onConfirmMuteWholeApp = {
+                pendingReEnableAppRule = null
+                viewModel.setRuleEnabled(targetRule.id, true)
+            },
+            onSelectMutePushOnly = null
+        )
     }
 }
 
@@ -515,6 +537,9 @@ private fun InlineAddRuleCard(
     var selectedPresetApp by remember(activeActionType, selectedTargetIndex) {
         mutableStateOf<PresetRuleAppOption?>(null)
     }
+    var pendingAddMuteAppDraft by remember {
+        mutableStateOf<Triple<String, String, String>?>(null)
+    }
 
     val targetOptions = if (isWhitelistMode) {
         strings.ruleWhitelistTargetTabs
@@ -557,7 +582,11 @@ private fun InlineAddRuleCard(
         else -> null
     }
 
-    val canSave = inputText.trim().isNotEmpty()
+    val isBlockedProtectedBlacklistPkg = !isWhitelistMode &&
+        targetType == RuleTargetType.APP_PACKAGE &&
+        inputText.trim().isNotEmpty() &&
+        FeedAndServiceParser.isProtectedCommunicationPackage(inputText.trim())
+    val canSave = inputText.trim().isNotEmpty() && !isBlockedProtectedBlacklistPkg
 
     Column(
         modifier = Modifier
@@ -693,9 +722,13 @@ private fun InlineAddRuleCard(
                             else -> raw
                         }
                         val scopePkg = if (targetType == RuleTargetType.APP_PACKAGE) raw else null
-                        onSaveRule(targetType, raw, label, scopePkg)
-                        inputFieldValue = TextFieldValue("")
-                        selectedPresetApp = null
+                        if (!isWhitelistMode && targetType == RuleTargetType.APP_PACKAGE) {
+                            pendingAddMuteAppDraft = Triple(raw, label, raw)
+                        } else {
+                            onSaveRule(targetType, raw, label, scopePkg)
+                            inputFieldValue = TextFieldValue("")
+                            selectedPresetApp = null
+                        }
                     }
                     .padding(horizontal = 14.dp, vertical = 9.dp)
             ) {
@@ -716,6 +749,20 @@ private fun InlineAddRuleCard(
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
         }
+    }
+
+    pendingAddMuteAppDraft?.let { (rawPkg, resolvedLabel, scopePkg) ->
+        MuteEntireAppConfirmDialog(
+            appDisplayName = resolvedLabel,
+            onDismiss = { pendingAddMuteAppDraft = null },
+            onConfirmMuteWholeApp = {
+                pendingAddMuteAppDraft = null
+                onSaveRule(RuleTargetType.APP_PACKAGE, rawPkg, resolvedLabel, scopePkg)
+                inputFieldValue = TextFieldValue("")
+                selectedPresetApp = null
+            },
+            onSelectMutePushOnly = null
+        )
     }
 }
 

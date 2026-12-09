@@ -1,17 +1,24 @@
 package com.example.inboxzero.data.local
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.messages.MessageDao
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
 import com.example.inboxzero.data.local.rawlogs.RawLogDao
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
 import com.example.inboxzero.data.local.rules.RuleDao
+import com.example.inboxzero.data.model.RuleActionType
+import com.example.inboxzero.data.model.RuleTargetType
+import com.example.inboxzero.data.repository.RuleRepository
+import java.util.Locale
 
 @Database(
     entities = [
@@ -19,7 +26,7 @@ import com.example.inboxzero.data.local.rules.RuleDao
         NotificationRawLogEntity::class,
         InterceptRuleEntity::class
     ],
-    version = 9, // v9：会话聚合主键统一升级为去拓扑化 conv/push/sc/mail 四轨契约（自动愈合并合存量裂卡）
+    version = 10, // v10：黑名单作用域包名隔离唯一键升级 + 早期单篇资讯标题黑名单无损收敛为 <App>的推送通知
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -280,6 +287,209 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v9 -> v10 黑名单作用域包名隔离与旧版单篇资讯标题规则自愈迁移：
+         * 1. 为所有带 `scopePackageName` 的 `SESSION_SOURCE` 规则升级包名作用域唯一键 (`<pkg>::<key>`)，彻底杜绝同名频道（如微信“服务通知”与建行“服务通知”）跨 App 串扰；
+         * 2. 将早期 v1.2 按单篇资讯/营销标题保存的失效 `SESSION_SOURCE` 黑名单自动收敛并去重为 `<App>的推送通知` 规则；
+         * 3. 将收敛后的应用推送黑名单即时应用至存量推送桶消息（稳定压降至 10 分折叠，消除单篇命中导致的 10/30 分反复横跳）。
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val knownSessionNamesByPkg = HashMap<String, MutableSet<String>>()
+                val latestPushBucketByPkg = HashMap<String, String>()
+                db.query(
+                    """
+                    SELECT `packageName`, `senderName`, `groupName`, `senderId`
+                    FROM `messages`
+                    ORDER BY `postTime` ASC, `id` ASC
+                    """.trimIndent()
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val pkgLower = cursor.getString(0)?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                        if (pkgLower.isEmpty()) continue
+                        val senderName = cursor.getString(1)?.trim().orEmpty()
+                        val groupName = cursor.getString(2)?.trim().orEmpty()
+                        val senderId = cursor.getString(3)?.trim().orEmpty()
+
+                        val nameSet = knownSessionNamesByPkg.getOrPut(pkgLower) { HashSet() }
+                        if (senderName.isNotEmpty()) {
+                            nameSet.add(senderName.lowercase(Locale.ROOT))
+                        }
+                        if (groupName.isNotEmpty()) {
+                            nameSet.add(groupName.lowercase(Locale.ROOT))
+                        }
+                        if (senderName.isNotEmpty() &&
+                            (FeedAndServiceParser.isFeedPushTrack(senderId) ||
+                                RuleRepository.isFeedPushBucketTitle(senderName))
+                        ) {
+                            latestPushBucketByPkg[pkgLower] = senderName
+                        }
+                    }
+                }
+
+                data class RawRuleRow(
+                    val id: Long,
+                    val actionType: Int,
+                    val targetType: Int,
+                    val matchValue: String,
+                    val displayLabel: String,
+                    val scopePackageName: String?,
+                    val isEnabled: Boolean,
+                    val createdAt: Long
+                )
+
+                val existingRows = ArrayList<RawRuleRow>()
+                db.query(
+                    """
+                    SELECT `id`, `actionType`, `targetType`, `matchValue`, `displayLabel`,
+                           `scopePackageName`, `isEnabled`, `createdAt`
+                    FROM `intercept_rules`
+                    ORDER BY `id` ASC
+                    """.trimIndent()
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        existingRows.add(
+                            RawRuleRow(
+                                id = cursor.getLong(0),
+                                actionType = cursor.getInt(1),
+                                targetType = cursor.getInt(2),
+                                matchValue = cursor.getString(3).orEmpty(),
+                                displayLabel = cursor.getString(4).orEmpty(),
+                                scopePackageName = cursor.getString(5)?.trim()?.ifEmpty { null },
+                                isEnabled = cursor.getInt(6) != 0,
+                                createdAt = cursor.getLong(7)
+                            )
+                        )
+                    }
+                }
+
+                if (existingRows.isEmpty()) return
+
+                data class MigratedRuleRecord(
+                    val keepId: Long,
+                    val actionType: Int,
+                    val targetType: Int,
+                    val matchValue: String,
+                    val normalizedMatchKey: String,
+                    val displayLabel: String,
+                    val scopePackageName: String?,
+                    val isEnabled: Boolean,
+                    val createdAt: Long
+                )
+
+                val mergedByCompositeKey = LinkedHashMap<String, MigratedRuleRecord>()
+                val newlyMutedPushPackages = HashSet<String>()
+
+                for (row in existingRows) {
+                    val cleanMatch = row.matchValue.trim()
+                    if (cleanMatch.isEmpty()) continue
+                    val scopePkg = row.scopePackageName
+                    val pkgLower = scopePkg?.lowercase(Locale.ROOT).orEmpty()
+
+                    var resolvedMatchValue = cleanMatch
+                    var resolvedDisplayLabel = row.displayLabel.trim().ifEmpty { cleanMatch }
+
+                    if (row.targetType == RuleTargetType.SESSION_SOURCE.code &&
+                        row.actionType == RuleActionType.BLACKLIST.code &&
+                        pkgLower.isNotEmpty() &&
+                        !FeedAndServiceParser.isProtectedCommunicationPackage(pkgLower) &&
+                        !RuleRepository.isFeedPushBucketTitle(cleanMatch) &&
+                        !cleanMatch.contains(" · ")
+                    ) {
+                        val fallbackAppName = FeedAndServiceParser.resolveFallbackAppDisplayName(pkgLower)
+                        val knownSessionNames = knownSessionNamesByPkg[pkgLower].orEmpty()
+                        val matchesKnownContainer = cleanMatch.lowercase(Locale.ROOT) in knownSessionNames ||
+                            cleanMatch.equals(fallbackAppName, ignoreCase = true)
+
+                        if (!matchesKnownContainer) {
+                            val canonicalPushBucket = latestPushBucketByPkg[pkgLower]
+                                ?: "${fallbackAppName}的推送通知"
+                            resolvedMatchValue = canonicalPushBucket
+                            resolvedDisplayLabel = canonicalPushBucket
+                        }
+                    }
+
+                    val newNormalizedKey = RuleRepository.buildNormalizedRuleKey(
+                        targetTypeCode = row.targetType,
+                        rawMatchValue = resolvedMatchValue,
+                        scopePackageName = scopePkg
+                    )
+                    val dedupeKey = "${row.targetType}|$newNormalizedKey"
+
+                    val previous = mergedByCompositeKey[dedupeKey]
+                    if (previous == null) {
+                        mergedByCompositeKey[dedupeKey] = MigratedRuleRecord(
+                            keepId = row.id,
+                            actionType = row.actionType,
+                            targetType = row.targetType,
+                            matchValue = resolvedMatchValue,
+                            normalizedMatchKey = newNormalizedKey,
+                            displayLabel = resolvedDisplayLabel,
+                            scopePackageName = scopePkg,
+                            isEnabled = row.isEnabled,
+                            createdAt = row.createdAt
+                        )
+                    } else {
+                        mergedByCompositeKey[dedupeKey] = previous.copy(
+                            actionType = row.actionType,
+                            matchValue = resolvedMatchValue,
+                            displayLabel = resolvedDisplayLabel,
+                            isEnabled = previous.isEnabled || row.isEnabled,
+                            createdAt = maxOf(previous.createdAt, row.createdAt)
+                        )
+                    }
+                }
+
+                db.execSQL("DELETE FROM `intercept_rules`")
+                for (record in mergedByCompositeKey.values) {
+                    val cv = ContentValues().apply {
+                        put("id", record.keepId)
+                        put("actionType", record.actionType)
+                        put("targetType", record.targetType)
+                        put("matchValue", record.matchValue)
+                        put("normalizedMatchKey", record.normalizedMatchKey)
+                        put("displayLabel", record.displayLabel)
+                        if (record.scopePackageName != null) {
+                            put("scopePackageName", record.scopePackageName)
+                        } else {
+                            putNull("scopePackageName")
+                        }
+                        put("isEnabled", if (record.isEnabled) 1 else 0)
+                        put("createdAt", record.createdAt)
+                    }
+                    db.insert("intercept_rules", SQLiteDatabase.CONFLICT_REPLACE, cv)
+
+                    if (record.isEnabled &&
+                        record.targetType == RuleTargetType.SESSION_SOURCE.code &&
+                        record.actionType == RuleActionType.BLACKLIST.code &&
+                        !record.scopePackageName.isNullOrBlank() &&
+                        RuleRepository.isFeedPushBucketTitle(record.matchValue)
+                    ) {
+                        newlyMutedPushPackages.add(record.scopePackageName.lowercase(Locale.ROOT))
+                    }
+                }
+
+                for (mutedPkgLower in newlyMutedPushPackages) {
+                    db.execSQL(
+                        """
+                        UPDATE `messages`
+                        SET `urgencyScore` = 10,
+                            `ruleScore` = 10,
+                            `aiProcessStatus` = CASE
+                                WHEN `aiScore` IS NOT NULL THEN `aiProcessStatus`
+                                ELSE 2
+                            END
+                        WHERE LOWER(TRIM(`packageName`)) = ?
+                          AND `senderId` LIKE 'FEED_PUSH_TRACK%'
+                          AND `userFeedbackState` != 2
+                          AND NOT (`isTimeSensitive` = 1 AND `isExpiredDemoted` = 0)
+                        """.trimIndent(),
+                        arrayOf<Any>(mutedPkgLower)
+                    )
+                }
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             val appContext = context.applicationContext
             return INSTANCE ?: synchronized(this) {
@@ -288,7 +498,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "inboxzero_db"
                 )
-                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
 

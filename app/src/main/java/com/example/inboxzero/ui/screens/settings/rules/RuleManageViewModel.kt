@@ -131,6 +131,12 @@ class RuleManageViewModel(
     ) {
         val trimmed = rawMatchValue.trim()
         if (trimmed.isEmpty()) return
+        if (actionType == RuleActionType.BLACKLIST &&
+            targetType == RuleTargetType.APP_PACKAGE &&
+            FeedAndServiceParser.isProtectedCommunicationPackage(trimmed)
+        ) {
+            return
+        }
 
         viewModelScope.launch {
             val saved = ruleRepository.addOrUpdateRule(

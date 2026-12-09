@@ -1,9 +1,12 @@
 package com.example.inboxzero.core.ai.rules
 
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.InterceptRule
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.RuleTargetType
+import com.example.inboxzero.data.repository.RuleRepository
 import java.util.Locale
 
 /**
@@ -123,19 +126,45 @@ object RuleEngineEvaluator {
 
         val pkgKey = normalizeKey(latest.packageName)
         val isGroupChat = chronologicalMessages.any { it.senderInfo.messageType == 2 }
+        val isEmailSession = EmailParser.isEmailPackage(latest.packageName) ||
+            latest.senderInfo.senderId?.startsWith("MAIL_") == true
+        val isFeedPushSession = FeedAndServiceParser.isFeedPushTrack(latest.senderInfo.senderId)
+        val isOneWaySession = !isGroupChat && latest.senderInfo.messageType == 3
+
         val sessionContainerKeys = buildSet {
-            chronologicalMessages.lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }
-                ?.senderInfo?.groupName?.let { add(normalizeKey(it)) }
-            latest.title.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }
-            if (!isGroupChat) {
-                latest.senderInfo.senderName.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }
+            when {
+                isEmailSession -> {
+                    val senderOrFallback = latest.senderInfo.senderName.ifBlank { latest.title }
+                    if (senderOrFallback.isNotBlank()) add(normalizeKey(senderOrFallback))
+                }
+                isOneWaySession -> {
+                    // 单向通知（App推送桶 / 品牌短信推送 / 公众号频道 / 服务栏目 / 服务主卡）：
+                    // 严格只锚定规范容器名 senderName，绝不将单篇动态标题 latest.title 纳入匹配，消除 10/30 分横跳
+                    val canonicalContainer = latest.senderInfo.senderName.ifBlank { latest.title }
+                    if (canonicalContainer.isNotBlank()) add(normalizeKey(canonicalContainer))
+                }
+                isGroupChat -> {
+                    val groupTitle = chronologicalMessages
+                        .lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }
+                        ?.senderInfo?.groupName
+                        ?: latest.title
+                    if (groupTitle.isNotBlank()) add(normalizeKey(groupTitle))
+                }
+                else -> {
+                    latest.senderInfo.senderName.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }
+                    latest.title.takeIf { it.isNotBlank() }?.let { add(normalizeKey(it)) }
+                }
             }
         }
 
         // 群内发言人集合（专供白名单 VIP 联系人穿透：导师在大群发话可提权，但黑名单个人在大群发话绝不误杀整群）
-        val unreadSpeakerKeys = unreadOrLatest
-            .mapNotNull { it.senderInfo.senderName.takeIf(String::isNotBlank)?.let(::normalizeKey) }
-            .toSet()
+        val unreadSpeakerKeys = if (isOneWaySession && !isEmailSession) {
+            emptySet()
+        } else {
+            unreadOrLatest
+                .mapNotNull { it.senderInfo.senderName.takeIf(String::isNotBlank)?.let(::normalizeKey) }
+                .toSet()
+        }
 
         val combinedActiveTextLower = unreadOrLatest.joinToString("\n") { msg ->
             "${msg.title} ${msg.senderInfo.senderName} ${msg.content}"
@@ -154,12 +183,21 @@ object RuleEngineEvaluator {
 
             when (rule.targetType) {
                 RuleTargetType.SESSION_SOURCE -> {
+                    val ruleScopeKey = rule.scopePackageName?.let(::normalizeKey).orEmpty()
+                    if (ruleScopeKey.isNotEmpty() && ruleScopeKey != pkgKey) {
+                        continue
+                    }
+                    val matchesPushBucketByScope = isFeedPushSession &&
+                        ruleScopeKey.isNotEmpty() &&
+                        RuleRepository.isFeedPushBucketTitle(rule.matchValue)
+                    val matchesContainer = (ruleKey in sessionContainerKeys) || matchesPushBucketByScope
+
                     if (rule.actionType == RuleActionType.WHITELIST) {
-                        if (ruleKey in sessionContainerKeys || ruleKey in unreadSpeakerKeys) {
+                        if (matchesContainer || ruleKey in unreadSpeakerKeys) {
                             whitelistSourceOrAppHit = true
                         }
                     } else {
-                        if (ruleKey in sessionContainerKeys) {
+                        if (matchesContainer) {
                             blacklistSourceOrAppHit = true
                         }
                     }

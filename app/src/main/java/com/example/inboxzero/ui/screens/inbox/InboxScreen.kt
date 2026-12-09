@@ -68,9 +68,12 @@ import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.repository.RuleRepository
 import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
+import com.example.inboxzero.ui.components.inbox.SourceRuleCardArchetype
 import com.example.inboxzero.ui.components.inbox.resolveLocalizedTitle
+import com.example.inboxzero.ui.components.inbox.resolveSourceRuleCardArchetype
 import com.example.inboxzero.ui.components.shared.containers.CollapsibleContainer
 import com.example.inboxzero.ui.components.shared.containers.SecondaryContainer
+import com.example.inboxzero.ui.components.shared.dialogs.MuteEntireAppConfirmDialog
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
@@ -112,6 +115,7 @@ fun InboxScreen(
     var isPendingBoxExpanded by rememberSaveable { mutableStateOf(false) }
     var isExpiredAuthExpanded by rememberSaveable { mutableStateOf(false) }
     var isNoiseVaultExpanded by rememberSaveable { mutableStateOf(false) }
+    var pendingMuteAppSession by remember { mutableStateOf<InboxSession?>(null) }
 
     // =========================================================================
     // 看板毫秒级真实审阅与扫视遥测（仅 Tab 0 可见且前台活跃时运行，30s 无操作防发呆截断）
@@ -369,7 +373,12 @@ fun InboxScreen(
                     ),
                 onToggleSourceRule = if (uiState.isAiEnabled) {
                     { targetAction ->
-                        val label = session.resolveLocalizedTitle(strings)
+                        val archetype = resolveSourceRuleCardArchetype(session)
+                        val label = if (archetype == SourceRuleCardArchetype.EMAIL_SENDER) {
+                            session.senderName.trim().ifEmpty { session.resolveLocalizedTitle(strings) }
+                        } else {
+                            session.resolveLocalizedTitle(strings)
+                        }
                         viewModel.toggleSessionSourceRule(
                             session = session,
                             targetAction = targetAction
@@ -387,19 +396,29 @@ fun InboxScreen(
                         }
                     }
                 } else null,
-                onToggleMuteApp = if (uiState.isAiEnabled && session.messageType == 3) {
+                onToggleMuteApp = if (uiState.isAiEnabled && resolveSourceRuleCardArchetype(session).showsEntireAppMuteButton) {
                     {
-                        viewModel.toggleAppPackageMute(session) { isNowMuted ->
-                            val toastTemplate = if (isNowMuted) {
-                                strings.sourceRuleToastAppMuted
-                            } else {
-                                strings.sourceRuleToastAppUnmuted
+                        val archetype = resolveSourceRuleCardArchetype(session)
+                        val isAppCurrentlyMuted =
+                            RuleRepository.normalizeMatchKey(session.packageName) in uiState.mutedAppPackages
+                        val hasLegacyMainCardSourceMute =
+                            archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN &&
+                                uiState.directSessionRuleActions[session.sessionId] == RuleActionType.BLACKLIST
+
+                        if (isAppCurrentlyMuted || hasLegacyMainCardSourceMute) {
+                            viewModel.setAppPackageMuted(
+                                session = session,
+                                muted = false,
+                                clearMainCardSourceMute = (archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN)
+                            ) {
+                                Toast.makeText(
+                                    context,
+                                    strings.sourceRuleToastAppUnmuted.replace("%s", session.appDisplayName),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                            Toast.makeText(
-                                context,
-                                toastTemplate.replace("%s", session.appDisplayName),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        } else {
+                            pendingMuteAppSession = session
                         }
                     }
                 } else null
@@ -818,6 +837,44 @@ fun InboxScreen(
 
             Spacer(modifier = Modifier.height(96.dp))
         }
+    }
+
+    pendingMuteAppSession?.let { targetSession ->
+        val archetype = resolveSourceRuleCardArchetype(targetSession)
+        MuteEntireAppConfirmDialog(
+            appDisplayName = targetSession.appDisplayName,
+            onDismiss = { pendingMuteAppSession = null },
+            onConfirmMuteWholeApp = {
+                pendingMuteAppSession = null
+                viewModel.setAppPackageMuted(
+                    session = targetSession,
+                    muted = true
+                ) { isNowMuted ->
+                    if (isNowMuted) {
+                        Toast.makeText(
+                            context,
+                            strings.sourceRuleToastAppMuted.replace("%s", targetSession.appDisplayName),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onSelectMutePushOnly = if (archetype.isFromPushCard) {
+                {
+                    pendingMuteAppSession = null
+                    val pushCardLabel = targetSession.resolveLocalizedTitle(strings)
+                    viewModel.ensureSessionPushOnlyMuted(targetSession) { applied ->
+                        if (applied) {
+                            Toast.makeText(
+                                context,
+                                strings.sourceRuleToastBlacklisted.replace("%s", pushCardLabel),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            } else null
+        )
     }
 }
 

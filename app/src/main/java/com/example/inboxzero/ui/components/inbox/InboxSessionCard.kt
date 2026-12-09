@@ -947,21 +947,16 @@ fun InboxSessionCard(
 
                         if (!isBaselineMode && onToggleSourceRule != null) {
                             Spacer(modifier = Modifier.height(7.dp))
+                            val ruleArchetype = resolveSourceRuleCardArchetype(session)
                             InboxSourceRuleBar(
-                                messageType = session.messageType,
-                                activeRuleAction = if (session.messageType == 3) {
+                                archetype = ruleArchetype,
+                                activeRuleAction = if (session.messageType == 3 || ruleArchetype.showsEntireAppMuteButton) {
                                     directSourceRuleAction
                                 } else {
                                     activeSourceRuleAction
                                 },
                                 isHapticEnabled = isHapticEnabled,
                                 onToggleRuleAction = onToggleSourceRule,
-                                isFeedPushTrack = FeedAndServiceParser.isFeedPushTrack(session.senderId) ||
-                                    SmsParser.isSmsPromoPushTrack(session.senderId),
-                                showMuteEntireAppOption = (
-                                    session.messageType == 3 &&
-                                        !FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)
-                                    ),
                                 isAppPackageMuted = isAppPackageMuted,
                                 onToggleMuteApp = onToggleMuteApp
                             )
