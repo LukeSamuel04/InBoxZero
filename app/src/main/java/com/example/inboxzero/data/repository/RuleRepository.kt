@@ -394,7 +394,8 @@ class RuleRepository(
         }
 
         /**
-         * 纯函数计算某个会话当前命中的【显式来源或整包应用】规则状态（用于看板卡片展开态胶囊高亮与标题星标展示）
+         * 纯函数计算某个会话当前命中的【显式会话容器或整包应用】规则状态（用于看板卡片展开态胶囊高亮与标题星标展示）：
+         * 单聊仅匹配联系人、群聊仅匹配群名称、单向通知仅匹配对应频道/栏目/推送桶/发件人，绝不跨群聊穿透个人规则。
          */
         fun resolveSessionSourceRuleAction(
             session: InboxSession,
@@ -404,34 +405,15 @@ class RuleRepository(
 
             val canonicalTitle = resolveCanonicalSourceTitle(session)
             val normalizedCanonicalTitle = normalizeMatchKey(canonicalTitle)
-            val normalizedSender = normalizeMatchKey(session.senderName)
             val normalizedPkg = normalizeMatchKey(session.packageName)
             val isFeedPushSession = FeedAndServiceParser.isFeedPushTrack(session.senderId)
-            val isChatSession = (session.messageType == 1 || session.messageType == 2)
 
-            // 优先级 1：会话来源规则（白名单在聊天中支持近期 VIP 发言人穿透；黑名单仅匹配当前会话容器防误标整群）
-            val recentSpeakers = if (isChatSession) {
-                session.messages
-                    .takeLast(8)
-                    .map { normalizeMatchKey(it.senderName) }
-                    .filter { it.isNotEmpty() }
-                    .toSet()
-            } else {
-                emptySet()
-            }
-
+            // 优先级 1：当前会话容器自身规则（联系人/群聊/频道/栏目/推送桶严格一一对应）
             val hasSourceWhitelist = enabledRules.any { rule ->
                 rule.isEnabled &&
                     rule.actionType == RuleActionType.WHITELIST &&
                     rule.targetType == RuleTargetType.SESSION_SOURCE &&
-                    isRuleScopeMatched(rule.scopePackageName, session.packageName) &&
-                    (
-                        matchesSessionContainer(rule, session, normalizedCanonicalTitle, isFeedPushSession) ||
-                            (isChatSession && (
-                                normalizeMatchKey(rule.matchValue) == normalizedSender ||
-                                    normalizeMatchKey(rule.matchValue) in recentSpeakers
-                                ))
-                        )
+                    matchesSessionContainer(rule, session, normalizedCanonicalTitle, isFeedPushSession)
             }
             if (hasSourceWhitelist) {
                 return RuleActionType.WHITELIST
@@ -464,8 +446,8 @@ class RuleRepository(
         }
 
         /**
-         * 仅解析单向通知会话自身（`SESSION_SOURCE` 粒度，不含整包黑名单穿透）的常驻规则动作，
-         * 确保展开态下「🔕 静默此App推送」与「🚫 静默此App」两个胶囊的选中态彼此独立、互不串亮。
+         * 仅解析会话容器自身（`SESSION_SOURCE` 粒度，不含整包黑名单穿透）的常驻规则动作，
+         * 确保展开态下「静默此栏目/此App推送」与「🚫 静默此App」两个胶囊的选中态彼此独立、互不串亮。
          */
         fun resolveDirectSessionOnlyRuleAction(
             session: InboxSession,
@@ -474,31 +456,15 @@ class RuleRepository(
             if (enabledRules.isEmpty()) return null
             val canonicalTitle = resolveCanonicalSourceTitle(session)
             val normalizedCanonicalTitle = normalizeMatchKey(canonicalTitle)
-            val normalizedSender = normalizeMatchKey(session.senderName)
             val normalizedPkg = normalizeMatchKey(session.packageName)
             val isFeedPushSession = FeedAndServiceParser.isFeedPushTrack(session.senderId)
-            val isChatSession = (session.messageType == 1 || session.messageType == 2)
-            val recentSpeakers = if (isChatSession) {
-                session.messages
-                    .takeLast(8)
-                    .map { normalizeMatchKey(it.senderName) }
-                    .filter { it.isNotEmpty() }
-                    .toSet()
-            } else {
-                emptySet()
-            }
 
             val hasSourceWhitelist = enabledRules.any { rule ->
                 rule.isEnabled &&
                     rule.actionType == RuleActionType.WHITELIST &&
                     (
                         (rule.targetType == RuleTargetType.SESSION_SOURCE &&
-                            isRuleScopeMatched(rule.scopePackageName, session.packageName) &&
-                            (matchesSessionContainer(rule, session, normalizedCanonicalTitle, isFeedPushSession) ||
-                                (isChatSession && (
-                                    normalizeMatchKey(rule.matchValue) == normalizedSender ||
-                                        normalizeMatchKey(rule.matchValue) in recentSpeakers
-                                    )))) ||
+                            matchesSessionContainer(rule, session, normalizedCanonicalTitle, isFeedPushSession)) ||
                             (rule.targetType == RuleTargetType.APP_PACKAGE &&
                                 normalizeMatchKey(rule.matchValue) == normalizedPkg)
                         )

@@ -860,8 +860,8 @@ class OpenAiCompatibleClient(
             latest.senderInfo.messageType != 2 &&
             distinctSenders.size <= 1
 
-        val unreadOrLatest = effectiveMessages.filter { !it.interactionState.isRead }
-            .ifEmpty { listOf(effectiveMessages.last()) }
+        val strictlyUnread = effectiveMessages.filter { !it.interactionState.isRead }
+        val unreadOrLatest = strictlyUnread.ifEmpty { listOf(effectiveMessages.last()) }
         val hasOsLowChannelSignal = !isEmailSession &&
             latest.senderInfo.messageType == 3 &&
             unreadOrLatest.all { FeedAndServiceParser.hasOsLowChannelMarker(it.senderInfo.senderId) }
@@ -877,7 +877,7 @@ class OpenAiCompatibleClient(
             else -> "System/Service Notification (Source: $primarySource)"
         }
 
-        val (hasPersonalMention, hasMassMentionOnly) = LocalRuleScoringEngine.resolveMentionSignals(unreadOrLatest)
+        val (hasPersonalMention, hasMassMentionOnly) = LocalRuleScoringEngine.resolveMentionSignals(strictlyUnread)
         val mentionStatus = when {
             hasPersonalMention -> "Direct @me (personal mention)"
             hasMassMentionOnly -> "Group-wide @all broadcast (not personal)"

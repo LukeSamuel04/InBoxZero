@@ -118,13 +118,13 @@ object LocalRuleScoringEngine {
         require(chronologicalMessages.isNotEmpty()) { "chronologicalMessages must not be empty" }
 
         val latest = chronologicalMessages.last()
-        val unreadOrLatest = chronologicalMessages.filter { !it.interactionState.isRead }
-            .ifEmpty { listOf(latest) }
+        val strictlyUnread = chronologicalMessages.filter { !it.interactionState.isRead }
+        val unreadOrLatest = strictlyUnread.ifEmpty { listOf(latest) }
         val combinedLower = unreadOrLatest.joinToString("\n") {
             "${it.senderInfo.groupName.orEmpty()} ${it.title} ${it.content}"
         }.lowercase(Locale.ROOT)
 
-        val (hasPersonalMention, hasMassMentionOnly) = resolveMentionSignals(unreadOrLatest)
+        val (hasPersonalMention, hasMassMentionOnly) = resolveMentionSignals(strictlyUnread)
         val isMissedCall = hasMissedCallSignal(combinedLower)
         val senderMarker = latest.senderInfo.senderId.orEmpty()
         val isFeedOrPromoTrack = FeedAndServiceParser.isFeedPushTrack(senderMarker) ||
@@ -302,12 +302,12 @@ object LocalRuleScoringEngine {
         combinedLower: String? = null
     ): Boolean {
         val latest = chronologicalMessages.last()
-        val unreadOrLatest = chronologicalMessages.filter { !it.interactionState.isRead }
-            .ifEmpty { listOf(latest) }
+        val strictlyUnread = chronologicalMessages.filter { !it.interactionState.isRead }
+        val unreadOrLatest = strictlyUnread.ifEmpty { listOf(latest) }
         val textLower = combinedLower ?: unreadOrLatest
             .joinToString("\n") { "${it.senderInfo.groupName.orEmpty()} ${it.title} ${it.content}" }
             .lowercase(Locale.ROOT)
-        val personalMention = hasPersonalMention ?: resolveMentionSignals(unreadOrLatest).first
+        val personalMention = hasPersonalMention ?: resolveMentionSignals(strictlyUnread).first
 
         // 1. 第一不拦：命中任何显式白名单
         if (ruleMatch.hasExplicitWhitelistHit) return true

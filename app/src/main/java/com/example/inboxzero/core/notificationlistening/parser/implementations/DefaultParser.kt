@@ -130,12 +130,16 @@ class DefaultParser : NotificationParser {
         // ==========================================
         // 2. 消息拓扑类型推断 (1=单聊, 2=群聊, 3=系统/服务/动态单向通知)
         // ==========================================
-        val isMentioned = titleStatus.hasOfficialAtMe ||
-            bodyStatus.hasOfficialAtMe ||
-            containsChatMentionSignal(cleanTitle) ||
-            containsChatMentionSignal(cleanText)
         val isSystemCategory = category in SYSTEM_SERVICE_CATEGORIES
         val isGenericAppShellTitle = cleanTitle.equals(appDisplayName.trim(), ignoreCase = true)
+        val groupAtMeSpeaker = if (isProtectedImApp && cleanTitle.isNotEmpty() && !isGenericAppShellTitle) {
+            TencentNotificationHelper.matchGroupAtMeSystemTemplate(cleanText)
+        } else null
+        val isMentioned = titleStatus.hasOfficialAtMe ||
+            bodyStatus.hasOfficialAtMe ||
+            groupAtMeSpeaker != null ||
+            hasExplicitSecondPersonMentionCue(cleanTitle) ||
+            hasExplicitSecondPersonMentionCue(cleanText)
 
         val isEnterpriseBuiltinOneWayChannel = isProtectedImApp &&
             !hasOsConversationMetadata &&
@@ -206,7 +210,11 @@ class DefaultParser : NotificationParser {
         var extractedGroupName: String? = null
         var extractedSenderName = cleanTitle
 
-        if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
+        if (groupAtMeSpeaker != null) {
+            messageType = 2
+            extractedGroupName = cleanTitle
+            extractedSenderName = groupAtMeSpeaker.ifEmpty { cleanTitle }
+        } else if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
             messageType = 2
             val resolvedGroup = TencentNotificationHelper
                 .normalizeConversationTitle(conversationTitle ?: cleanTitle)
@@ -299,15 +307,19 @@ class DefaultParser : NotificationParser {
     }
 
     /**
-     * 探测聊天 @提及 信号，排除形如 `user@domain.com` 的普通电子邮箱地址
+     * 仅匹配系统/客户端明确指向机主本人的二/一人称点名提示（如企微/飞书/Telegram/Teams 的 `@了你`、`提及了你`、`mentioned you`），
+     * 严禁对普通聊天正文里的裸 `@他人` 置位 `isMentioned`，彻底杜绝群友互相 `@别人` 引发虚假 78 分提权。
      */
-    private fun containsChatMentionSignal(input: String): Boolean {
-        if (!input.contains("@")) return false
-        return NON_EMAIL_MENTION_REGEX.containsMatchIn(input)
+    private fun hasExplicitSecondPersonMentionCue(input: String): Boolean {
+        if (input.isBlank()) return false
+        return EXPLICIT_PERSONAL_MENTION_CUE_REGEX.containsMatchIn(input)
     }
 
     companion object {
-        private val NON_EMAIL_MENTION_REGEX = Regex("""(?<![A-Za-z0-9._%+-])@(?![\s@]|$)""")
+        private val EXPLICIT_PERSONAL_MENTION_CUE_REGEX = Regex(
+            """@了你|提及了你|提到了你|有人@你|有人@我|\bmentioned\s+you\b|\bnämnde\s+dig\b""",
+            RegexOption.IGNORE_CASE
+        )
         private val ENTERPRISE_IM_ONE_WAY_APP_TITLES = setOf(
             "通勤提醒",
             "新闻公告",
