@@ -136,7 +136,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
                         val rawJson = payloadFile.readText(StandardCharsets.UTF_8)
                         payloadFile.delete()
 
-                        if (thresholdIdx in 0..2) {
+                        if (thresholdIdx in 0..com.example.inboxzero.data.local.UserPreferenceSettings.MAX_THRESHOLD_INDEX) {
                             app.userPreferenceSettings.setThresholdIndex(thresholdIdx)
                         }
                         if (!switchChannel.isNullOrEmpty()) {

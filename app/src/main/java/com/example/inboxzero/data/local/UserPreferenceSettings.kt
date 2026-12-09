@@ -373,17 +373,31 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putBoolean(KEY_AUTO_FOLD, enabled).apply()
     }
 
-    // --- 8. 自动折叠垃圾营销置信度严格度档位索引 (0: 极严 ≥0.98, 1: 标准 ≥0.94, 2: 宽松 ≥0.90) ---
-    private val _thresholdIndex = MutableStateFlow(prefs.getInt(KEY_THRESHOLD_INDEX, 1))
+    // --- 8. 广告折叠力度四档索引 (0: 轻度 ≥0.94, 1: 标准 ≥0.90 [默认], 2: 增强 ≥0.85, 3: 强力 ≥0.75) ---
+    private val _thresholdIndex = MutableStateFlow(loadMigratedThresholdIndex())
     val thresholdIndex: StateFlow<Int> = _thresholdIndex.asStateFlow()
 
+    private fun loadMigratedThresholdIndex(): Int {
+        if (prefs.contains(KEY_FOLD_INTENSITY_INDEX_V2)) {
+            return prefs.getInt(KEY_FOLD_INTENSITY_INDEX_V2, DEFAULT_THRESHOLD_INDEX)
+                .coerceIn(0, MAX_THRESHOLD_INDEX)
+        }
+        val migrated = if (prefs.contains(KEY_LEGACY_THRESHOLD_INDEX)) {
+            migrateLegacyThreeTierIndex(prefs.getInt(KEY_LEGACY_THRESHOLD_INDEX, 1))
+        } else {
+            DEFAULT_THRESHOLD_INDEX
+        }
+        prefs.edit().putInt(KEY_FOLD_INTENSITY_INDEX_V2, migrated).apply()
+        return migrated
+    }
+
     fun setThresholdIndex(index: Int) {
-        _thresholdIndex.value = index.coerceIn(0, 2)
-        prefs.edit().putInt(KEY_THRESHOLD_INDEX, _thresholdIndex.value).apply()
+        _thresholdIndex.value = index.coerceIn(0, MAX_THRESHOLD_INDEX)
+        prefs.edit().putInt(KEY_FOLD_INTENSITY_INDEX_V2, _thresholdIndex.value).apply()
     }
 
     /**
-     * 当前自动折叠所要求的 AI 商业广告/营销号置信度门槛 (`0.98 / 0.94 / 0.90`)
+     * 当前自动折叠所要求的 AI 商业广告/营销号置信度门槛 (`0.94 / 0.90 / 0.85 / 0.75`)
      */
     fun getCurrentSpamFoldThreshold(): Float {
         return spamFoldThresholdForIndex(_thresholdIndex.value)
@@ -405,12 +419,40 @@ class UserPreferenceSettings(context: Context) {
 
     companion object {
         const val NOISE_VAULT_SCORE_CEILING: Int = 20
+        const val DEFAULT_THRESHOLD_INDEX: Int = 1
+        const val MAX_THRESHOLD_INDEX: Int = 3
 
+        /**
+         * 广告折叠力度四档阈值映射（从左至右折叠范围单调递增）：
+         * - 0 (`LIGHT` / 轻度): `0.94f`（仅折叠直球硬广）
+         * - 1 (`STANDARD` / 标准，默认): `0.90f`（折叠全部商业广告、会员推销与标题党，保留正常资讯与账单）
+         * - 2 (`ENHANCED` / 增强): `0.85f`（额外折叠品牌软广与导流专栏）
+         * - 3 (`STRONG` / 强力): `0.75f`（最大力度收纳擦边营销与活动邀请，仍严守正事红线）
+         */
         fun spamFoldThresholdForIndex(index: Int): Float = when (index) {
-            0 -> 0.98f
-            1 -> 0.94f
-            2 -> 0.90f
-            else -> 0.94f
+            0 -> 0.94f
+            1 -> 0.90f
+            2 -> 0.85f
+            3 -> 0.75f
+            else -> 0.90f
+        }
+
+        fun foldIntensityKeyForIndex(index: Int): String = when (index) {
+            0 -> "LIGHT"
+            1 -> "STANDARD"
+            2 -> "ENHANCED"
+            3 -> "STRONG"
+            else -> "STANDARD"
+        }
+
+        /**
+         * 旧版三档 (`0: 0.98, 1: 0.94, 2: 0.90`) 向新版四档平滑迁移：
+         * - 旧版主动选过最保守档 (`0`) 的用户映射至新版 `0` (`轻度 0.94`)；
+         * - 旧版默认档 (`1`) 与旧版 `0.90` 档 (`2`) 统一平滑对齐至新版默认推荐档 `1` (`标准 0.90`)。
+         */
+        fun migrateLegacyThreeTierIndex(legacyIndex: Int): Int = when (legacyIndex) {
+            0 -> 0
+            else -> DEFAULT_THRESHOLD_INDEX
         }
 
         private const val KEY_LANGUAGE = "pref_language"
@@ -428,7 +470,8 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_ACTIVE_CLOUD_PROFILE_ID = "pref_active_cloud_profile_id"
         private const val KEY_OFFLINE_FALLBACK_MODE = "pref_offline_fallback_mode"
         private const val KEY_AUTO_FOLD = "pref_auto_fold_noise"
-        private const val KEY_THRESHOLD_INDEX = "pref_threshold_index"
+        private const val KEY_LEGACY_THRESHOLD_INDEX = "pref_threshold_index"
+        private const val KEY_FOLD_INTENSITY_INDEX_V2 = "pref_fold_intensity_index_v2"
         private const val KEY_HAPTIC = "pref_haptic_enabled"
     }
 }

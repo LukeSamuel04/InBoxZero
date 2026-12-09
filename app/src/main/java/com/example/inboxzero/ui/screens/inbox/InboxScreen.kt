@@ -465,12 +465,14 @@ fun InboxScreen(
             ) {
                 val canOpenRuleConfig = uiState.isAiEnabled && onOpenRuleManage != null
                 val leftPillText = if (uiState.isAiEnabled) {
-                    val thresholdShort = if (uiState.isAutoFoldEnabled) {
-                        String.format(java.util.Locale.US, "≥%.2f", uiState.spamFoldThreshold)
+                    val thresholdLabel = if (uiState.isAutoFoldEnabled) {
+                        strings.thresholdOptions.getOrElse(uiState.thresholdIndex) {
+                            strings.thresholdOptions.getOrElse(1) { "" }
+                        }
                     } else {
                         strings.summaryFilteringOff
                     }
-                    "${strings.inboxTopPillAiPrefix}$thresholdShort"
+                    "${strings.inboxTopPillAiPrefix.trimEnd()} · $thresholdLabel"
                 } else {
                     strings.inboxStatusBaseline.removePrefix("●").trim()
                 }

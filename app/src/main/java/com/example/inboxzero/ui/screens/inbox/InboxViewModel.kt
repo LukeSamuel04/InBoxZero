@@ -52,8 +52,9 @@ data class InboxUiState(
     val isLoading: Boolean = true,
     val isAiEnabled: Boolean = true,
     val isAutoFoldEnabled: Boolean = true,
+    val thresholdIndex: Int = UserPreferenceSettings.DEFAULT_THRESHOLD_INDEX,
     val thresholdScore: Int = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
-    val spamFoldThreshold: Float = UserPreferenceSettings.spamFoldThresholdForIndex(1),
+    val spamFoldThreshold: Float = UserPreferenceSettings.spamFoldThresholdForIndex(UserPreferenceSettings.DEFAULT_THRESHOLD_INDEX),
     val isHapticEnabled: Boolean = true,
     val selectedCategoryTab: Int = 0,
     val expandedCardKey: String? = null,
@@ -71,6 +72,7 @@ data class InboxUiState(
 private data class FilterPrefsSnapshot(
     val isAiEnabled: Boolean,
     val isAutoFoldEnabled: Boolean,
+    val thresholdIndex: Int,
     val thresholdScore: Int,
     val spamFoldThreshold: Float,
     val isHapticEnabled: Boolean
@@ -133,11 +135,13 @@ class InboxViewModel(
         userPreferenceSettings.thresholdIndex,
         userPreferenceSettings.isHapticEnabled
     ) { isAiEnabled, isAutoFold, thresholdIndex, isHaptic ->
+        val safeIdx = thresholdIndex.coerceIn(0, UserPreferenceSettings.MAX_THRESHOLD_INDEX)
         FilterPrefsSnapshot(
             isAiEnabled = isAiEnabled,
             isAutoFoldEnabled = isAutoFold,
+            thresholdIndex = safeIdx,
             thresholdScore = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
-            spamFoldThreshold = UserPreferenceSettings.spamFoldThresholdForIndex(thresholdIndex),
+            spamFoldThreshold = UserPreferenceSettings.spamFoldThresholdForIndex(safeIdx),
             isHapticEnabled = isHaptic
         )
     }
@@ -170,6 +174,7 @@ class InboxViewModel(
                 isLoading = false,
                 isAiEnabled = false,
                 isAutoFoldEnabled = prefs.isAutoFoldEnabled,
+                thresholdIndex = prefs.thresholdIndex,
                 thresholdScore = prefs.thresholdScore,
                 spamFoldThreshold = prefs.spamFoldThreshold,
                 isHapticEnabled = prefs.isHapticEnabled,
@@ -308,6 +313,7 @@ class InboxViewModel(
                 isLoading = false,
                 isAiEnabled = true,
                 isAutoFoldEnabled = prefs.isAutoFoldEnabled,
+                thresholdIndex = prefs.thresholdIndex,
                 thresholdScore = prefs.thresholdScore,
                 spamFoldThreshold = prefs.spamFoldThreshold,
                 isHapticEnabled = prefs.isHapticEnabled,

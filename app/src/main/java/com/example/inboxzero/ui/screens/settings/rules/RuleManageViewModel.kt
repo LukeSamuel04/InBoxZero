@@ -118,7 +118,7 @@ class RuleManageViewModel(
     }
 
     fun setThresholdIndex(index: Int) {
-        userPreferenceSettings.setThresholdIndex(index.coerceIn(0, 2))
+        userPreferenceSettings.setThresholdIndex(index.coerceIn(0, UserPreferenceSettings.MAX_THRESHOLD_INDEX))
     }
 
     fun addRule(

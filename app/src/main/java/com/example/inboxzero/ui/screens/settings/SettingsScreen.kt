@@ -352,7 +352,10 @@ fun SettingsScreen(
         // 模块三：降噪过滤策略
         // =====================================================================
         val currentThresholdText = strings.thresholdOptions.getOrElse(selectedThresholdIndex) {
-            strings.thresholdOptions.first()
+            strings.thresholdOptions.getOrElse(1) { strings.thresholdOptions.first() }
+        }
+        val currentThresholdDescription = strings.thresholdDescriptions.getOrElse(selectedThresholdIndex) {
+            strings.itemThresholdSub
         }
         val filteringBadge = if (isAutoFoldNoise) {
             currentThresholdText
@@ -387,7 +390,7 @@ fun SettingsScreen(
 
                 SettingItemBase(
                     title = strings.itemThreshold,
-                    subtitle = strings.itemThresholdSub,
+                    subtitle = currentThresholdDescription,
                     enabled = isAiEngineEnabled && isAutoFoldNoise,
                     trailingContent = {
                         SecondaryDropdown(
