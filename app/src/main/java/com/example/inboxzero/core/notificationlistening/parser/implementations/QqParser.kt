@@ -8,8 +8,11 @@ import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
+import java.util.Locale
 
 /**
  * QQ / TIM 专属通知解析器 (`com.tencent.mobileqq` / `com.tencent.tim` / `com.tencent.qqlite`)
@@ -40,6 +43,11 @@ class QqParser : NotificationParser {
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
         val (styleSender, styleText) = extractLatestMessagingStylePair(extras)
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = rawBody
+        ) != RedactionKind.NONE
         val rawLog = NotificationRawInspector.inspect(sbn)
 
         val message = parseFields(
@@ -54,7 +62,8 @@ class QqParser : NotificationParser {
             conversationTitle = conversationTitle,
             isSystemGroup = isSystemGroup,
             messagingStyleSender = styleSender,
-            messagingStyleText = styleText
+            messagingStyleText = styleText,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
         )
 
         return ParsedNotification(
@@ -75,7 +84,8 @@ class QqParser : NotificationParser {
         conversationTitle: String? = null,
         isSystemGroup: Boolean = false,
         messagingStyleSender: String? = null,
-        messagingStyleText: String? = null
+        messagingStyleText: String? = null,
+        hasOsSensitiveSignal: Boolean = false
     ): InboxMessage {
         val titleStatus = TencentNotificationHelper.normalizeConversationTitle(rawTitle)
         val cleanTitle = titleStatus.cleanText
@@ -91,6 +101,69 @@ class QqParser : NotificationParser {
         val hasMassBroadcast = titleStatus.hasMassBroadcast ||
             bodyStatus.hasMassBroadcast ||
             (tickerStatus?.hasMassBroadcast == true)
+
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = cleanTitle,
+            rawBody = cleanContent,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
+        if (redactionKind != RedactionKind.NONE) {
+            val genericQqTitles = setOf("qq", "tim", "轻聊版qq")
+            val nonGenericTitle = cleanTitle.takeIf {
+                it.isNotEmpty() && it.lowercase(Locale.ROOT) !in genericQqTitles &&
+                    !PrivacyRedactionDetector.isRedactedMessageContent(it)
+            }
+            val recoveredFromTicker = tickerStatus?.cleanText
+                ?.substringBefore(": ")
+                ?.let { TencentNotificationHelper.normalizeConversationTitle(it).cleanText }
+                ?.takeIf {
+                    it.isNotEmpty() && it.lowercase(Locale.ROOT) !in genericQqTitles &&
+                        !PrivacyRedactionDetector.isRedactedMessageContent(it)
+                }
+            val recoveredSource = nonGenericTitle ?: recoveredFromTicker
+            val placeholder = PrivacyRedactionDetector.placeholderFor(redactionKind)
+
+            return if (recoveredSource != null) {
+                val resolvedGroup = if (isSystemGroup || !conversationTitle.isNullOrEmpty()) {
+                    TencentNotificationHelper.normalizeConversationTitle(conversationTitle ?: recoveredSource)
+                        .cleanText
+                        .ifEmpty { recoveredSource }
+                } else null
+                InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.CHAT.code,
+                    postTime = postTime,
+                    title = resolvedGroup ?: recoveredSource,
+                    content = placeholder,
+                    attachmentType = 0,
+                    messageType = if (resolvedGroup != null) 2 else 1,
+                    isMentioned = hasOfficialAtMe,
+                    groupName = resolvedGroup,
+                    senderName = recoveredSource
+                )
+            } else {
+                val marker = if (redactionKind == RedactionKind.APP_PREVIEW_OR_LOCK_HIDDEN) {
+                    PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+                } else {
+                    PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER
+                }
+                InboxMessage(
+                    systemKey = systemKey,
+                    packageName = packageName,
+                    appCategory = AppCategory.CHAT.code,
+                    postTime = postTime,
+                    title = "QQ",
+                    content = placeholder,
+                    attachmentType = 0,
+                    messageType = 3,
+                    isMentioned = false,
+                    groupName = null,
+                    senderName = "QQ · 隐私保护通知",
+                    senderId = marker
+                )
+            }
+        }
 
         val messageType: Int
         var extractedGroupName: String? = null

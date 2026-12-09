@@ -6,6 +6,8 @@ import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
@@ -29,7 +31,13 @@ class DefaultParser : NotificationParser {
         }
         val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
+        val tickerText = notification.tickerText?.toString()?.trim()
         val hasReplyAction = hasInlineReplyAction(notification)
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = effectiveText
+        ) != RedactionKind.NONE
         val appDisplayName = NotificationProcessScheduler.messageRepository
             ?.resolveAppDisplayName(sbn.packageName)
             ?: FeedAndServiceParser.resolveFallbackAppDisplayName(sbn.packageName)
@@ -43,9 +51,11 @@ class DefaultParser : NotificationParser {
             category = notification.category,
             rawTitle = rawTitle,
             rawBody = effectiveText,
+            tickerText = tickerText,
             conversationTitle = conversationTitle,
             isSystemGroup = isSystemGroup,
-            hasReplyAction = hasReplyAction
+            hasReplyAction = hasReplyAction,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
         )
 
         return ParsedNotification(
@@ -63,13 +73,20 @@ class DefaultParser : NotificationParser {
         category: String? = null,
         rawTitle: String,
         rawBody: String,
+        tickerText: String? = null,
         conversationTitle: String? = null,
         isSystemGroup: Boolean = false,
-        hasReplyAction: Boolean = false
+        hasReplyAction: Boolean = false,
+        hasOsSensitiveSignal: Boolean = false
     ): InboxMessage {
         val cleanTitle = FeedAndServiceParser.stripInvisibleControls(rawTitle)
         val cleanText = FeedAndServiceParser.stripInvisibleControls(rawBody)
         val packageCategory = AppCategory.fromPackageName(packageName)
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = cleanTitle,
+            rawBody = cleanText,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
 
         // ==========================================
         // 1. 多媒体附件类型推断
@@ -83,6 +100,7 @@ class DefaultParser : NotificationParser {
         val isSystemCategory = category in SYSTEM_SERVICE_CATEGORIES
 
         val isOneWaySystemOrFeed = cleanTitle.isEmpty() ||
+            redactionKind != RedactionKind.NONE ||
             packageName == "android" ||
             packageName == "com.android.systemui" ||
             isSystemCategory ||
@@ -95,7 +113,9 @@ class DefaultParser : NotificationParser {
                 channelId = channelId,
                 category = category,
                 rawTitle = cleanTitle,
-                rawBody = cleanText
+                rawBody = cleanText,
+                tickerText = tickerText,
+                hasOsSensitiveSignal = hasOsSensitiveSignal
             )
             return InboxMessage(
                 systemKey = systemKey,

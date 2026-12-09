@@ -252,6 +252,7 @@ fun InboxScreen(
         triggerHaptic()
         flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = isFromPending)
+        viewModel.collapseExpandedCardIfMatching(session.sessionId)
         when (NotificationIntentCache.launchTargetWindow(context = context, session = session)) {
             WindowLaunchOutcome.OPENED_TARGET_WINDOW -> Unit
             WindowLaunchOutcome.FELL_BACK_TO_APP_HOME -> {
@@ -267,6 +268,7 @@ fun InboxScreen(
         triggerHaptic()
         flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = isFromPending)
+        viewModel.collapseExpandedCardIfMatching(session.sessionId)
         val launched = NotificationIntentCache.launchAppHome(
             context = context,
             packageName = session.packageName

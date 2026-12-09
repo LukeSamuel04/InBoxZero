@@ -6,6 +6,8 @@ import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import java.util.Locale
@@ -45,6 +47,11 @@ class DingTalkParser : NotificationParser {
         val tickerText = notification.tickerText?.toString()?.trim()
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim()
         val isSystemGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = rawBody
+        ) != RedactionKind.NONE
         val rawLog = NotificationRawInspector.inspect(sbn)
 
         val message = parseFields(
@@ -56,7 +63,8 @@ class DingTalkParser : NotificationParser {
             rawBody = rawBody,
             tickerText = tickerText,
             conversationTitle = conversationTitle,
-            isSystemGroup = isSystemGroup
+            isSystemGroup = isSystemGroup,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
         )
 
         return ParsedNotification(
@@ -74,7 +82,8 @@ class DingTalkParser : NotificationParser {
         rawBody: String,
         tickerText: String?,
         conversationTitle: String? = null,
-        isSystemGroup: Boolean = false
+        isSystemGroup: Boolean = false,
+        hasOsSensitiveSignal: Boolean = false
     ): InboxMessage {
         val normalizedChannel = channelId.trim()
         val isLocalForegroundChannel = normalizedChannel.startsWith("dt_msg", ignoreCase = true)
@@ -82,16 +91,23 @@ class DingTalkParser : NotificationParser {
         val sanitizedRawTitle = stripInvisibleControls(rawTitle).trim()
         val sanitizedRawBody = stripInvisibleControls(rawBody).trim()
         val sanitizedTicker = tickerText?.let { stripInvisibleControls(it).trim() }?.takeIf { it.isNotEmpty() }
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = sanitizedRawTitle,
+            rawBody = sanitizedRawBody,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
 
         // =====================================================================
-        // Step 1 (议题 5.1): 锁屏 / 应用锁隐私遮罩检测与 tickerText 真实会话还原
+        // Step 1 (议题 5.1): 锁屏 / 应用锁 / Android 15 敏感隐私遮罩检测与 tickerText 真实会话还原
         // =====================================================================
-        if (isPrivacyMaskedContent(sanitizedRawBody)) {
+        if (isPrivacyMaskedContent(sanitizedRawBody) || redactionKind != RedactionKind.NONE) {
             val nonGenericTitle = sanitizedRawTitle.takeIf {
-                it.isNotEmpty() && !isGenericDingTalkAppTitle(it) && !isPrivacyMaskedContent(it)
+                it.isNotEmpty() && !isGenericDingTalkAppTitle(it) &&
+                    !isPrivacyMaskedContent(it) && !PrivacyRedactionDetector.isRedactedMessageContent(it)
             }
             val recoveredFromTicker = sanitizedTicker?.takeIf {
-                !isGenericDingTalkAppTitle(it) && !isPrivacyMaskedContent(it)
+                !isGenericDingTalkAppTitle(it) &&
+                    !isPrivacyMaskedContent(it) && !PrivacyRedactionDetector.isRedactedMessageContent(it)
             }
             val recoveredSource = nonGenericTitle ?: recoveredFromTicker
             if (recoveredSource != null) {
@@ -99,10 +115,16 @@ class DingTalkParser : NotificationParser {
                     .replace(TRAILING_GROUP_COUNT_REGEX, "")
                     .trim()
                     .ifEmpty { recoveredSource }
-                val recoveredCategory = if (isMarketingPluginTitle(cleanRecovered) || isBroadcastChannelTitle(cleanRecovered)) {
+                val isMarketingOrFeed = isMarketingPluginTitle(cleanRecovered)
+                val recoveredCategory = if (isMarketingOrFeed || isBroadcastChannelTitle(cleanRecovered)) {
                     AppCategory.FEED.code
                 } else {
                     AppCategory.WORK.code
+                }
+                val marker = if (isMarketingOrFeed) {
+                    PrivacyRedactionDetector.PRIVACY_FEED_PUSH_MARKER
+                } else {
+                    DINGTALK_PRIVACY_MASKED_MARKER
                 }
                 return InboxMessage(
                     systemKey = systemKey,
@@ -116,10 +138,15 @@ class DingTalkParser : NotificationParser {
                     isMentioned = false,
                     groupName = null,
                     senderName = cleanRecovered,
-                    senderId = DINGTALK_PRIVACY_MASKED_MARKER,
+                    senderId = marker,
                     isLocalResync = isLocalForegroundChannel
                 )
             } else {
+                val marker = if (redactionKind == RedactionKind.APP_PREVIEW_OR_LOCK_HIDDEN) {
+                    PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+                } else {
+                    PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER
+                }
                 return InboxMessage(
                     systemKey = systemKey,
                     packageName = packageName,
@@ -132,7 +159,7 @@ class DingTalkParser : NotificationParser {
                     isMentioned = false,
                     groupName = null,
                     senderName = "钉钉 · 隐私通知",
-                    senderId = DINGTALK_PRIVACY_MASKED_MARKER,
+                    senderId = marker,
                     isLocalResync = isLocalForegroundChannel
                 )
             }

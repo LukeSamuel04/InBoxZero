@@ -9,6 +9,8 @@ import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.notificationlistening.parser.NotificationParser
 import com.example.inboxzero.core.notificationlistening.parser.NotificationRawInspector
 import com.example.inboxzero.core.notificationlistening.parser.ParsedNotification
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import java.util.Locale
@@ -49,6 +51,11 @@ class SmsParser : NotificationParser {
             primaryText
         }
         val (styleSender, styleText) = extractLatestMessagingStylePair(extras)
+        val hasOsSensitiveSignal = PrivacyRedactionDetector.detectFromSbn(
+            sbn = sbn,
+            rawTitle = rawTitle,
+            rawBody = effectiveText
+        ) != RedactionKind.NONE
         val rawLog = NotificationRawInspector.inspect(sbn)
 
         val message = parseFields(
@@ -60,7 +67,8 @@ class SmsParser : NotificationParser {
             rawTitle = rawTitle,
             rawBody = effectiveText,
             messagingStyleSender = styleSender,
-            messagingStyleText = styleText
+            messagingStyleText = styleText,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
         )
 
         return ParsedNotification(
@@ -78,37 +86,49 @@ class SmsParser : NotificationParser {
         rawTitle: String,
         rawBody: String,
         messagingStyleSender: String? = null,
-        messagingStyleText: String? = null
+        messagingStyleText: String? = null,
+        hasOsSensitiveSignal: Boolean = false
     ): InboxMessage {
         val rawEffectiveTitle = rawTitle.ifBlank { messagingStyleSender.orEmpty() }
         val rawEffectiveBody = if (rawBody.isNotBlank()) rawBody else messagingStyleText.orEmpty()
 
         val strippedTitle = stripSmsUnreadSuffix(FeedAndServiceParser.stripInvisibleControls(rawEffectiveTitle))
         val cleanBody = FeedAndServiceParser.stripInvisibleControls(rawEffectiveBody)
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = strippedTitle,
+            rawBody = cleanBody,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
 
         // =====================================================================
-        // Step 1: 系统「验证码安全保护」或锁屏隐私遮蔽短信（如荣耀 #248 title="信息", text="敏感数据已隐藏"）
+        // Step 1: 系统「验证码安全保护」或锁屏隐私遮蔽短信（如荣耀 #248/#978/#1286 title="信息", text="敏感数据已隐藏"）
         // =====================================================================
-        if (LocalRuleScoringEngine.isPrivacyMaskedNotification(strippedTitle, cleanBody)) {
+        if (redactionKind != RedactionKind.NONE || LocalRuleScoringEngine.isPrivacyMaskedNotification(strippedTitle, cleanBody)) {
             val isGenericAppShellTitle = strippedTitle.isEmpty() || strippedTitle in GENERIC_SMS_APP_TITLES
             val maskedSender = if (isGenericAppShellTitle) {
                 "短信 · 隐私保护通知"
             } else {
                 "$strippedTitle · 隐私保护通知"
             }
+            val marker = if (redactionKind == RedactionKind.APP_PREVIEW_OR_LOCK_HIDDEN) {
+                PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+            } else {
+                PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER
+            }
+            val effectiveContent = cleanBody.ifBlank { PrivacyRedactionDetector.placeholderFor(redactionKind) }
             return InboxMessage(
                 systemKey = systemKey,
                 packageName = packageName,
                 appCategory = AppCategory.SERVICE.code,
                 postTime = postTime,
                 title = strippedTitle.ifEmpty { "短信" },
-                content = cleanBody,
+                content = effectiveContent,
                 attachmentType = 0,
                 messageType = 3,
                 isMentioned = false,
                 groupName = null,
                 senderName = maskedSender,
-                senderId = SMS_SERVICE_TRACK_MARKER
+                senderId = marker
             )
         }
 

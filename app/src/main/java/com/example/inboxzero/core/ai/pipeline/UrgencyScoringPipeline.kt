@@ -12,8 +12,11 @@ import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleEvaluation
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
@@ -95,6 +98,67 @@ class UrgencyScoringPipeline(
                 poissonScore = localEval.poissonScore,
                 smartReplies = emptyList()
             )
+            return
+        }
+
+        // 系统/应用隐私隐藏占位通知 0-Token 确定性四分类直通（不向大模型发送空壳占位文本，不编造虚假 AI 数字分）
+        if (PrivacyRedactionDetector.isRedactedEntity(latestEntity)) {
+            val senderMarker = latestEntity.senderInfo.senderId.orEmpty()
+            val isFeedOrPromoTrack = FeedAndServiceParser.isFeedPushTrack(senderMarker) ||
+                SmsParser.isSmsPromoPushTrack(senderMarker)
+            val isAppLockAggregate = senderMarker == PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER
+            val previousCleartextScore = chronologicalContext
+                .dropLast(1)
+                .lastOrNull { !PrivacyRedactionDetector.isRedactedEntity(it) && it.aiMetadata.urgencyScore != null }
+                ?.aiMetadata
+                ?.urgencyScore
+                ?: repository.findLatestHistoricalCleartextScore(sessionId)
+
+            val deterministicScore = when {
+                // 第 1 类：资讯/营销推送轨被系统误伤 -> 直归折叠区 (14 分)
+                isFeedOrPromoTrack -> PrivacyRedactionDetector.REDACTED_FEED_FOLDED_SCORE
+                // 第 2 类：已并入本地历史已知会话 -> 100% 继承该会话原优先级分数
+                previousCleartextScore != null -> if (ruleMatch.hasExplicitWhitelistHit) {
+                    RuleEngineEvaluator.computeWhitelistBoostScore(previousCleartextScore)
+                } else {
+                    previousCleartextScore
+                }
+                // 第 4 类：应用关闭详情预览或应用锁锁屏隐藏 -> 中等提醒区间 (52 分)
+                isAppLockAggregate -> if (ruleMatch.hasExplicitWhitelistHit) {
+                    RuleEngineEvaluator.computeWhitelistBoostScore(PrivacyRedactionDetector.APP_LOCK_AGGREGATE_SCORE)
+                } else {
+                    PrivacyRedactionDetector.APP_LOCK_AGGREGATE_SCORE
+                }
+                // 第 3 类：系统短信等全新未知盲盒 -> 前 3 分钟高优置顶 (78+ 分)，3 分钟后或已读后自动降级低优置顶 (24 分)
+                else -> {
+                    val elapsedMs = (System.currentTimeMillis() - latestEntity.postTime).coerceAtLeast(0L)
+                    val isWithin3m = !latestEntity.interactionState.isRead &&
+                        elapsedMs < PrivacyRedactionDetector.BLIND_BOX_HIGH_TIER_TTL_MILLIS
+                    val rawBlindScore = if (isWithin3m) {
+                        PrivacyRedactionDetector.BLIND_BOX_INITIAL_HIGH_SCORE
+                    } else {
+                        PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE
+                    }
+                    if (ruleMatch.hasExplicitWhitelistHit) {
+                        RuleEngineEvaluator.computeWhitelistBoostScore(rawBlindScore)
+                    } else {
+                        rawBlindScore
+                    }
+                }
+            }
+
+            repository.evaluatePendingPrivacyRedactedSession(
+                sessionId = sessionId,
+                finalScore = deterministicScore,
+                ruleScore = deterministicScore,
+                resolvedCategoryCode = latestEntity.appCategory
+            )
+            runCatching {
+                Log.i(
+                    TAG,
+                    "🛡️ [0-Token 隐私隐藏四分类直通] [$sessionId] -> score=$deterministicScore (inherited=${previousCleartextScore != null}, feedTrack=$isFeedOrPromoTrack)"
+                )
+            }
             return
         }
 

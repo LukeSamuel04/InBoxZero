@@ -1,5 +1,7 @@
 package com.example.inboxzero.core.ai.rules
 
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
@@ -124,8 +126,14 @@ object LocalRuleScoringEngine {
 
         val (hasPersonalMention, hasMassMentionOnly) = resolveMentionSignals(unreadOrLatest)
         val isMissedCall = hasMissedCallSignal(combinedLower)
-        val isPrivacyMasked = isPrivacyMaskedNotification(latest.title, latest.content)
-        val hasPromoTail = !isPrivacyMasked && looksLikeObviousPromoNoise(combinedLower)
+        val senderMarker = latest.senderInfo.senderId.orEmpty()
+        val isFeedOrPromoTrack = FeedAndServiceParser.isFeedPushTrack(senderMarker) ||
+            senderMarker.startsWith("SMS_PROMO_PUSH_TRACK")
+        val rawPrivacyMasked = isPrivacyMaskedNotification(latest.title, latest.content)
+        // 第 1 类（已明确归入资讯/促销推送轨的隐藏通知）不享受隐私保护免折叠特权，防止被误伤广告混入主看板
+        val isPrivacyMasked = rawPrivacyMasked && !isFeedOrPromoTrack
+        val hasPromoTail = (!isPrivacyMasked && looksLikeObviousPromoNoise(combinedLower)) ||
+            (rawPrivacyMasked && isFeedOrPromoTrack)
         val hasHighClosureAffair = !hasPromoTail && (
             HIGH_CLOSURE_AFFAIR_KEYWORDS.any { combinedLower.contains(it) } ||
                 FeedAndServiceParser.isNonCollapsibleLedgerNotice(combinedLower)
@@ -160,7 +168,6 @@ object LocalRuleScoringEngine {
             title = latest.title,
             content = latest.content
         )
-        val senderMarker = latest.senderInfo.senderId.orEmpty()
         val isEmailSession = EmailParser.isEmailPackage(latest.packageName) ||
             senderMarker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
             senderMarker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
@@ -319,6 +326,9 @@ object LocalRuleScoringEngine {
     }
 
     fun isPrivacyMaskedNotification(title: String, content: String): Boolean {
+        if (PrivacyRedactionDetector.detectFromText(rawTitle = title, rawBody = content) != RedactionKind.NONE) {
+            return true
+        }
         val trimmedContent = content.trim()
         val combined = "$title $trimmedContent"
         return PRIVACY_MASK_MARKERS.any { marker ->

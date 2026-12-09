@@ -4,6 +4,7 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -39,6 +40,24 @@ class NotificationInterceptService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        handlePostedNotification(sbn = sbn, rankingMap = null)
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
+        handlePostedNotification(sbn = sbn, rankingMap = rankingMap)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        val removed = sbn ?: return
+        val pkg = removed.packageName
+        if (pkg == "android" || pkg == "com.android.systemui" || pkg == packageName) return
+        NotificationProcessScheduler.onSystemNotificationRemoved(
+            packageName = pkg,
+            systemKey = removed.key
+        )
+    }
+
+    private fun handlePostedNotification(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         val pkg = sbn.packageName
         // 1. 过滤系统底层无用通知与本应用自身通知，杜绝自激死循环
         if (pkg == "android" || pkg == "com.android.systemui" || pkg == packageName) return
@@ -47,6 +66,15 @@ class NotificationInterceptService : NotificationListenerService() {
         // 2. 过滤 Android 群组折叠汇总通知 (如“2个联系人发来5条消息”) 与进度条/音乐播放等常驻通知
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (sbn.isOngoing || (flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+
+        val hasOsSensitiveFlag = if (Build.VERSION.SDK_INT >= 35 && rankingMap != null) {
+            runCatching {
+                val ranking = Ranking()
+                rankingMap.getRanking(sbn.key, ranking) && invokeHasSensitiveContent(ranking)
+            }.getOrDefault(false)
+        } else {
+            false
+        }
 
         // 缓存原通知点击跳转句柄，供卡片展开态「打开对应窗口」与金色即时卡一键直达目标界面
         NotificationIntentCache.record(
@@ -57,11 +85,27 @@ class NotificationInterceptService : NotificationListenerService() {
         )
 
         // 3. 门卫将有效通知异步交由后台调度中心处理，零阻塞主线程
-        NotificationProcessScheduler.processNotification(sbn)
+        NotificationProcessScheduler.processNotification(
+            sbn = sbn,
+            hasOsSensitiveRankingFlag = hasOsSensitiveFlag
+        )
     }
 
     companion object {
         private const val TAG = "InboxZero_Service"
+
+        private val hasSensitiveContentMethod by lazy {
+            runCatching {
+                Ranking::class.java.getMethod("hasSensitiveContent")
+            }.getOrNull()
+        }
+
+        private fun invokeHasSensitiveContent(ranking: Ranking): Boolean {
+            val method = hasSensitiveContentMethod ?: return false
+            return runCatching {
+                method.invoke(ranking) as? Boolean == true
+            }.getOrDefault(false)
+        }
 
         @Volatile
         var isListenerConnected: Boolean = false

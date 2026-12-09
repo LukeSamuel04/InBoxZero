@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.example.inboxzero.core.notificationlistening.parser.ParserFactory
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
 import com.example.inboxzero.data.repository.MessageRepository
 import kotlinx.coroutines.CoroutineScope
@@ -60,14 +61,19 @@ object NotificationProcessScheduler {
     /**
      * 唯一入口：接收原始通知并开启完整的清洗、热冷分流落盘与算分调度生命周期
      */
-    fun processNotification(sbn: StatusBarNotification) {
+    fun processNotification(
+        sbn: StatusBarNotification,
+        hasOsSensitiveRankingFlag: Boolean = false
+    ) {
         scope.launch {
             try {
                 // 1. 路由分发：向工厂申请对应的解析器
                 val parser = ParserFactory.getParser(sbn.packageName)
 
-                // 2. 执行解析：同时拿到干净业务模型与冷库原始抓包快照
-                val parsed = parser.parse(sbn)
+                // 2. 执行解析：同时拿到干净业务模型与冷库原始抓包快照（透传 API 35+ Ranking.hasSensitiveContent() 信号）
+                val parsed = PrivacyRedactionDetector.withOsSensitiveRankingHint(hasOsSensitiveRankingFlag) {
+                    parser.parse(sbn)
+                }
                 val cleanMessage = parsed.message
 
                 // 3. 过滤空正文无效通知
@@ -75,17 +81,17 @@ object NotificationProcessScheduler {
                     return@launch
                 }
 
-                // 绑定 systemKey 归属的目标 sessionId（即使后续命中去重锁也刷新句柄归属）
-                val computedSessionId = MessageRepository.computeSessionId(cleanMessage)
-                NotificationIntentCache.bindSessionId(
-                    systemKey = sbn.key,
-                    sessionId = computedSessionId
-                )
-
-                // 4. 呼叫仓库执行热表幂等入库 + 冷表原始日志落盘
+                // 4. 呼叫仓库执行热表幂等入库（含同 systemKey 已知历史会话归并）+ 冷表原始日志落盘
                 val receipt = messageRepository?.insertMessage(
                     inboxMessage = cleanMessage,
                     rawDataLog = parsed.rawDataLog
+                )
+
+                // 绑定实际落盘后的目标 sessionId（确保通过历史 sbn.key 归并回老群的脱敏消息也能直达原窗口）
+                val finalSessionId = receipt?.sessionId ?: MessageRepository.computeSessionId(cleanMessage)
+                NotificationIntentCache.bindSessionId(
+                    systemKey = sbn.key,
+                    sessionId = finalSessionId
                 )
 
                 if (receipt?.isDuplicate == true) {
@@ -105,6 +111,24 @@ object NotificationProcessScheduler {
                 )
             } catch (e: Exception) {
                 Log.e("InboxZero_Scheduler", "通知处理流水线发生异常: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * 当用户在系统横幅或原应用内读完消息触发系统通知消除 (`onNotificationRemoved`) 时：
+     * 若对应会话是【无任何明文记录的纯隐私盲盒空壳卡】（如一次性隐藏短信验证码），自动将其标为已读并解除高优置顶。
+     */
+    fun onSystemNotificationRemoved(packageName: String, systemKey: String) {
+        if (systemKey.isBlank()) return
+        scope.launch {
+            runCatching {
+                messageRepository?.markPurePrivacyBlindBoxReadOnSystemDismiss(
+                    packageName = packageName,
+                    systemKey = systemKey
+                )
+            }.onFailure { err ->
+                Log.w("InboxZero_Scheduler", "处理通知消除联动跳过: ${err.message}")
             }
         }
     }

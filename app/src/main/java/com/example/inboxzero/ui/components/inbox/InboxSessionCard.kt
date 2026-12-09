@@ -403,7 +403,7 @@ fun InboxSessionCard(
 
     // 折叠收纳舱内的低优与商业推广卡片无需展示 AI 概括，直接呈现最新一条通知的原始清洗内容
     val isFoldedNoiseTier = !isBaselineMode && !isGoldenActive && !isVisualInstantExpired && score < threshold
-    val summaryDisplay = if (
+    val baseSummary = if (
         !isFoldedNoiseTier &&
         !session.isAnalyzing &&
         !session.aiSummary.isNullOrBlank() &&
@@ -412,6 +412,18 @@ fun InboxSessionCard(
         session.aiSummary
     } else {
         latestRawText
+    }
+    val summaryDisplay = when {
+        isBaselineMode || session.isAnalyzing -> baseSummary
+        !isFoldedNoiseTier && (
+            session.isPurePrivacyBlindBox ||
+                (session.hasUnreadPrivacyRedaction && session.isLatestMessagePrivacyRedacted)
+            ) -> strings.inboxPrivacyHiddenPrompt
+        !isFoldedNoiseTier && session.hasUnreadPrivacyRedaction ->
+            "$baseSummary${strings.inboxPrivacyHiddenSuffix}"
+        isFoldedNoiseTier && session.isPurePrivacyBlindBox && !latestRawText.startsWith("【") ->
+            strings.inboxPrivacyHiddenPrompt
+        else -> baseSummary
     }
 
     val cardShape = RoundedCornerShape(14.dp)
@@ -726,6 +738,7 @@ fun InboxSessionCard(
                                     score = score,
                                     isRead = session.isRead,
                                     isDegradedFallback = session.isDegradedFallback && livePreviewTier == null,
+                                    showPrivacyWarning = session.showPrivacyWarningBadge && livePreviewTier == null,
                                     isInstantActive = isGoldenActive,
                                     isInstantExpired = isVisualInstantExpired,
                                     remainingSeconds = remainingSeconds
@@ -903,6 +916,7 @@ fun InboxSessionCard(
 
                         if (!isBaselineMode &&
                             !session.isAnalyzing &&
+                            !session.isPurePrivacyBlindBox &&
                             onConfirmFeedbackAccurate != null &&
                             onSelectFeedbackTier != null &&
                             onResetFeedback != null

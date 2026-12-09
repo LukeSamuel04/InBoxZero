@@ -691,7 +691,9 @@ private fun ArchivedSessionCard(
         !isGoldInstantStyle &&
         effectiveScore < UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING
     val collapsedBody = when {
-        !isAiEnabled || isFoldedNoiseTier -> rawLatestSingleLine
+        !isAiEnabled -> rawLatestSingleLine
+        session.isPurePrivacyBlindBox && !rawLatestSingleLine.startsWith("【") -> strings.inboxPrivacyHiddenPrompt
+        isFoldedNoiseTier -> rawLatestSingleLine
         !session.aiSummary.isNullOrBlank() -> session.aiSummary
         else -> rawLatestSingleLine
     }
@@ -864,6 +866,9 @@ private fun ArchivedSessionCard(
                             score = effectiveScore,
                             isRead = true,
                             isDegradedFallback = session.isDegradedFallback,
+                            showPrivacyWarning = session.showPrivacyWarningBadge &&
+                                livePreviewTier == null &&
+                                optimisticCommittedTier == null,
                             isInstantActive = false,
                             isInstantExpired = false,
                             isStaticInstantGold = isGoldInstantStyle
@@ -962,7 +967,7 @@ private fun ArchivedSessionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
                         )
 
-                        if (isAiEnabled) {
+                        if (isAiEnabled && !session.isPurePrivacyBlindBox) {
                             Spacer(modifier = Modifier.height(8.dp))
                             InboxFeedbackBar(
                                 currentEffectiveTier = currentEffectiveTier,

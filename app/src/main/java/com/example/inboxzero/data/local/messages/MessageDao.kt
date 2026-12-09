@@ -669,4 +669,83 @@ interface MessageDao {
 
     @Query("UPDATE messages SET appCategory = :categoryCode WHERE sessionId = :sessionId AND isArchived = 0")
     suspend fun syncActiveSessionCategory(sessionId: String, categoryCode: Int)
+
+    /**
+     * 按 `(packageName, systemKey)` 查询近期历史消息：
+     * - 供隐私隐藏消息执行零猜测同槽位单会话溯源（要求该槽位历史仅唯一绑定单一 `sessionId`，防 QQ 共享槽位误合）；
+     * - 供人脸解锁后系统在同 `systemKey` 补发明文时原地替换早先的临时脱敏占位行；
+     * - 供系统状态栏通知消除 (`onNotificationRemoved`) 时定位并自动将纯盲盒空壳卡标为已读。
+     */
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE packageName = :packageName
+          AND systemKey = :systemKey
+        ORDER BY postTime DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun findRecentMessagesBySystemKey(
+        packageName: String,
+        systemKey: String,
+        limit: Int = 8
+    ): List<MessageEntity>
+
+    /**
+     * 跨归档状态读取指定 `sessionId` 的近期消息（覆盖未归档与已归档）：
+     * 供归并回老群/老联系人的脱敏通知在早先明文已归档时，依然能 100% 继承该历史会话的优先级分数。
+     */
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE sessionId = :sessionId
+        ORDER BY postTime DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun findLatestMessagesForSessionAnyState(
+        sessionId: String,
+        limit: Int = 15
+    ): List<MessageEntity>
+
+    /**
+     * 仅针对当前待处理 (`aiProcessStatus = 0`) 的隐私隐藏占位消息执行 0-Token 本地落分，
+     * 绝不覆盖同会话内早先明文消息已保存的 `aiSummary` 与 `aiScore`。
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET aiProcessStatus = 2,
+            appCategory = COALESCE(:resolvedCategoryCode, appCategory),
+            urgencyScore = CASE WHEN userFeedbackState = 2 THEN COALESCE(urgencyScore, :finalScore) ELSE :finalScore END,
+            ruleScore = :ruleScore
+        WHERE sessionId = :sessionId
+          AND isArchived = 0
+          AND aiProcessStatus = 0
+        """
+    )
+    suspend fun evaluatePendingPrivacyRedactedMessages(
+        sessionId: String,
+        finalScore: Int,
+        ruleScore: Int,
+        resolvedCategoryCode: Int? = null
+    )
+
+    /**
+     * 纯隐私盲盒空壳卡在满 3 分钟超时或被标为已读/消除后，从高优分平滑退回低优分 (`24`)
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET urgencyScore = :lowScore
+        WHERE sessionId = :sessionId
+          AND isArchived = 0
+          AND userFeedbackState != 2
+          AND COALESCE(urgencyScore, 78) > :lowScore
+        """
+    )
+    suspend fun demotePrivacyBlindBoxScore(
+        sessionId: String,
+        lowScore: Int = 24
+    ): Int
 }

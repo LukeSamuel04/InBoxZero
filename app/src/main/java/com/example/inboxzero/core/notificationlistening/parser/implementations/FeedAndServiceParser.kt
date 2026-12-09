@@ -2,6 +2,8 @@ package com.example.inboxzero.core.notificationlistening.parser.implementations
 
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.RedactionKind
 import com.example.inboxzero.data.model.AppCategory
 import java.util.Locale
 
@@ -177,16 +179,31 @@ object FeedAndServiceParser {
         channelId: String?,
         category: String?,
         rawTitle: String,
-        rawBody: String
+        rawBody: String,
+        tickerText: String? = null,
+        hasOsSensitiveSignal: Boolean = false
     ): OneWayParsedTrackResult {
         val cleanApp = appDisplayName.trim().ifEmpty { resolveFallbackAppDisplayName(packageName) }
         val cleanTitle = stripInvisibleControls(rawTitle)
         val cleanRawBody = stripInvisibleControls(rawBody)
+        val cleanTicker = tickerText
+            ?.let(::stripInvisibleControls)
+            ?.takeIf {
+                it.isNotEmpty() &&
+                    !it.equals(cleanApp, ignoreCase = true) &&
+                    !PrivacyRedactionDetector.isRedactedMessageContent(it)
+            }
         val combined = "$cleanTitle $cleanRawBody"
         val combinedLower = combined.lowercase(Locale.ROOT)
 
         val isOsLow = isOsLowOrPromoChannel(channelId = channelId, category = category)
-        val isPrivacyMasked = LocalRuleScoringEngine.isPrivacyMaskedNotification(cleanTitle, cleanRawBody)
+        val redactionKind = PrivacyRedactionDetector.detectFromText(
+            rawTitle = cleanTitle,
+            rawBody = cleanRawBody,
+            hasOsSensitiveSignal = hasOsSensitiveSignal
+        )
+        val isPrivacyMasked = redactionKind != RedactionKind.NONE ||
+            LocalRuleScoringEngine.isPrivacyMaskedNotification(cleanTitle, cleanRawBody)
         val hasAuthSignal = InstantNotificationDetector.hasSuspectedAuthSignal(
             packageName = packageName,
             title = cleanTitle,
@@ -194,9 +211,53 @@ object FeedAndServiceParser {
         )
 
         // =====================================================================
-        // Step 1: 短效安全验证 / 隐私脱敏遮罩 / 强履约多阶段流转 -> 强制进【轨道 1：服务履约轨】
+        // Step 1: 短效安全验证与隐私脱敏四分类前置分流
+        // - 若属于第 1 类（低优营销通道 / 纯内容媒体宿主 / tickerText 确证为证券评论或促销标题党），直归【轨道 2：推送通知轨】，不给免死金牌；
+        // - 其余隐私脱敏与短效安全验证进【轨道 1：服务履约轨】。
         // =====================================================================
-        if (hasAuthSignal || isPrivacyMasked) {
+        if (isPrivacyMasked && !hasAuthSignal) {
+            val tickerLower = cleanTicker.orEmpty().lowercase(Locale.ROOT)
+            val tickerProvesFeedOrPromo = cleanTicker != null && (
+                MARKET_COMMENTARY_COLUMN_KEYWORDS.any { cleanTicker.contains(it) } ||
+                    DISGUISED_LOAN_OR_PROMO_LURES.any { cleanTicker.contains(it) } ||
+                    LocalRuleScoringEngine.looksLikeObviousPromoNoise(tickerLower)
+                )
+
+            if (isOsLow || isPureContentFeedPackage(packageName) || tickerProvesFeedOrPromo) {
+                val pushSenderName = "${cleanApp}的推送通知"
+                val placeholder = PrivacyRedactionDetector.placeholderFor(redactionKind)
+                val formattedContent = if (cleanTicker != null) {
+                    "【$cleanTicker】$placeholder"
+                } else {
+                    placeholder
+                }
+                return OneWayParsedTrackResult(
+                    senderName = pushSenderName,
+                    senderId = PrivacyRedactionDetector.PRIVACY_FEED_PUSH_MARKER,
+                    cleanTitle = cleanTicker ?: cleanTitle.ifEmpty { pushSenderName },
+                    cleanContent = formattedContent,
+                    resolvedCategory = AppCategory.FEED
+                )
+            }
+
+            val effectiveSourceTitle = cleanTicker ?: cleanTitle
+            val header = normalizeServiceModuleHeader(effectiveSourceTitle, cleanApp)
+            val senderName = formatServiceTrackSender(cleanApp, header)
+            val normalizedBody = if (cleanRawBody.isNotEmpty()) {
+                cleanRawBody
+            } else {
+                PrivacyRedactionDetector.placeholderFor(redactionKind)
+            }
+            return OneWayParsedTrackResult(
+                senderName = senderName,
+                senderId = SERVICE_FULFILLMENT_MARKER,
+                cleanTitle = effectiveSourceTitle.ifEmpty { senderName },
+                cleanContent = normalizedBody,
+                resolvedCategory = AppCategory.SERVICE
+            )
+        }
+
+        if (hasAuthSignal) {
             val header = normalizeServiceModuleHeader(cleanTitle, cleanApp)
             val senderName = formatServiceTrackSender(cleanApp, header)
             val merged = mergeOneWayTitleAndBody(
