@@ -92,10 +92,52 @@ interface MessageDao {
     suspend fun deleteMessagesByIds(ids: List<Long>)
 
     /**
-     * 检查某个会话键下是否已存在确凿的真人单聊 (`messageType = 1`) 历史记录（供钉钉状态机防单聊带冒号误切群聊）
+     * 检查某个统一会话键下是否已确认属于真人单聊（存在 `messageType = 1` 且从未出现过 `messageType = 2` 群证据），
+     * 供离线无 `tickerText` 时保护已知单聊好友发带冒号句子不被误切发言人。
      */
-    @Query("SELECT EXISTS(SELECT 1 FROM messages WHERE sessionId = :directSessionId AND messageType = 1 LIMIT 1)")
-    suspend fun hasConfirmedPrivateSession(directSessionId: String): Boolean
+    @Query(
+        """
+        SELECT EXISTS(SELECT 1 FROM messages WHERE sessionId = :convSessionId AND messageType = 1 LIMIT 1)
+           AND NOT EXISTS(SELECT 1 FROM messages WHERE sessionId = :convSessionId AND messageType = 2 LIMIT 1)
+        """
+    )
+    suspend fun hasConfirmedPrivateSession(convSessionId: String): Boolean
+
+    /**
+     * 当应用在后台离线走厂商推送（`shortcutId == null`）时，桥接回前台已建立的同窗口标题 `pkg|sc|<shortcutId>` 活跃会话
+     */
+    @Query(
+        """
+        SELECT sessionId FROM messages
+        WHERE packageName = :packageName
+          AND isArchived = 0
+          AND sessionId LIKE (:packageName || '|sc|%')
+          AND (groupName = :canonicalTitle OR title = :canonicalTitle)
+        ORDER BY postTime DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestActiveShortcutSessionForTitle(
+        packageName: String,
+        canonicalTitle: String
+    ): String?
+
+    /**
+     * 按前缀查找同包名下的活跃 `conv` 会话（供动态群人数后缀 `研发群` <-> `研发群(38)` 查库对齐，零通配符碰撞）
+     */
+    @Query(
+        """
+        SELECT DISTINCT sessionId FROM messages
+        WHERE packageName = :packageName
+          AND isArchived = 0
+          AND sessionId LIKE (:sessionPrefix || '%')
+        LIMIT 8
+        """
+    )
+    suspend fun findMatchingConvSessionsByPrefix(
+        packageName: String,
+        sessionPrefix: String
+    ): List<String>
 
     /**
      * 15 秒级跨通道重复广播幂等查重（过滤荣耀/小米/vivo 系统推送网关数秒内的重复投递）

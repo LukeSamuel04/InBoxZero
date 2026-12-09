@@ -18,10 +18,12 @@ internal object TencentNotificationHelper {
 
     // 匹配标题末尾的动态未读计数尾巴：
     // - QQ 真机格式: "(2条新消息)", "(100条新消息)", "(100条以上新消息)", "(99+条新消息)", "(3条未读消息)", "（5条新消息）", "(99+)"
-    // - 微信/TIM 方括号格式: "[3条]", "[99+条]", "[5条新消息]"
-    // 严格锚定未读计数特征，绝不误伤 "2026级计科(1)班"、"研发组(深圳)"、"实验室(302)" 等正常带括号群名。
+    // - 微信/TIM/飞书 方括号格式: "[3条]", "[99+条]", "[5条新消息]"
+    // - 国际应用 (Telegram/WhatsApp/Teams/瑞语) 格式: "(3 messages)", "(2 new messages)", "(5 meddelanden)", "(3 nya meddelanden)"
+    // 严格锚定未读计数单位词，绝不误伤 "2026级计科(1)班"、"研发组(深圳)"、"实验室(302)" 等正常带括号群名。
     private val TRAILING_UNREAD_SUFFIX_REGEX = Regex(
-        """(?:\s*[（\(](?:\d+\+?\s*条(?:以上)?(?:新|未读)?(?:消息|通知)?|\d+\+)[）\)]|\s*\[\d+\+?\s*条(?:以上)?(?:新|未读)?(?:消息|通知)?\])+$"""
+        """(?:\s*[（\(](?:\d+\+?\s*条(?:以上)?(?:新|未读)?(?:消息|通知)?|\d+\+|\d+\+?\s*(?:new\s+|unread\s+|nya\s+|olästa\s+)?(?:messages?|meddelanden))[）\)]|\s*\[\d+\+?\s*(?:条(?:以上)?(?:新|未读)?(?:消息|通知)?|(?:new\s+)?messages?)\])+$""",
+        RegexOption.IGNORE_CASE
     )
 
     // 匹配正文或标题最开头的方括号未读计数前缀：如 "[2条]"、"[3条] "、"[99+条]"
@@ -130,12 +132,45 @@ internal object TencentNotificationHelper {
         )
     }
 
+    private val GROUP_AT_ME_SYSTEM_TEMPLATE_REGEX = Regex(
+        """^(.{1,28}?)在群(?:聊|组)中@了你$"""
+    )
+
+    private val GENERIC_VOIP_CALLER_TEMPLATE_REGEX = Regex(
+        """^([^:：\n]{1,24}?)(?:邀请你(?:进行|加入|参与)?(?:语音|视频)(?:通话|会议)|向你发起(?:语音|视频)通话)$"""
+    )
+
+    /**
+     * 匹配微信/QQ 系统固定无冒号群 @ 模板（如 `#741 "LukeSamuel在群聊中@了你"` 或 `"有人在群聊中@了你"`）：
+     * 返回提取出的发言人昵称（若为泛指 `"有人"` 则返回空串 `""`），未命中返回 `null`。
+     */
+    fun matchGroupAtMeSystemTemplate(cleanBody: String): String? {
+        val trimmed = cleanBody.trim()
+        if (trimmed == "有人在群聊中@了你" || trimmed == "有人在群组中@了你") return ""
+        val m = GROUP_AT_ME_SYSTEM_TEMPLATE_REGEX.matchEntire(trimmed) ?: return null
+        val speaker = m.groupValues[1].trim()
+        return if (speaker == "有人") "" else speaker
+    }
+
+    /**
+     * 当外层标题泛化为应用空壳名（如 `"微信"` / `"QQ"` / `"钉钉"`）时，从固定音视频呼叫模板还原真实主叫联系人
+     */
+    fun matchGenericVoipCallCaller(cleanBody: String): String? {
+        val m = GENERIC_VOIP_CALLER_TEMPLATE_REGEX.matchEntire(cleanBody.trim()) ?: return null
+        return m.groupValues[1].trim().takeIf { it.isNotEmpty() }
+    }
+
     /**
      * 从群消息正文中安全切分 `"{发言人昵称}: {实际内容}"`
      * 兼容包含特殊符号/未闭合全角括号的超长群昵称（如 `逃离塔克夫但是暗区剪辑版（史: ...`），
+     * 在已确认为群容器时兼容纯数字门牌/工号群昵称（如 `#1223 亿城嘉园业主群 -> "[2条]16: 有一个双车位出租"`），
      * 同时过滤富媒体标签开头（如 `[文件] 报告: v2.pdf`）、URL 与模板字段名。
      */
-    fun splitGroupSpeakerAndContent(body: String, cleanTitle: String): Pair<String, String>? {
+    fun splitGroupSpeakerAndContent(
+        body: String,
+        cleanTitle: String,
+        allowNumericSpeaker: Boolean = false
+    ): Pair<String, String>? {
         if (body.isBlank() || startsWithMediaPlaceholder(body)) return null
 
         val delimiterIdx = body.indexOf(": ")
@@ -149,7 +184,9 @@ internal object TencentNotificationHelper {
 
         val speakerLower = candidateSpeaker.lowercase(Locale.ROOT)
         if (speakerLower in NON_SPEAKER_PROSE_LABELS) return null
-        if (speakerLower.all { it.isDigit() }) return null
+        if (speakerLower.all { it.isDigit() }) {
+            if (!allowNumericSpeaker || speakerLower.length > 6) return null
+        }
         if (startsWithMediaPlaceholder(candidateSpeaker)) return null
 
         return Pair(candidateSpeaker, remainder)

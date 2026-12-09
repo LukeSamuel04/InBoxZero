@@ -54,10 +54,18 @@ object FeedAndServiceParser {
     )
 
     private val COMMUTE_TRAFFIC_REGEX = Regex(
-        """(?:上班|下班|回家|去公司|通勤|出发).*(?:途经|路况|拥堵|畅通|缓行)|途经.*(?:有拥堵|路况|缓行)"""
+        """(?:上班|下班|回家|去公司|通勤|出发|早高峰|晚高峰).*(?:途经|路况|拥堵|畅通|缓行)|途经.*(?:有拥堵|路况|缓行)"""
     )
 
     private val BRACKET_SERVICE_PREFIX_REGEX = Regex("""^【([^】]{2,10})】(.*)$""")
+
+    private val BRAND_ALIAS_SUFFIXES = setOf(
+        "网", "官方", "客户端", "app", "平台", "服务中心", "服务"
+    )
+
+    private val BATTERY_STATUS_TITLES = setOf(
+        "电量低", "电量很低", "电量不足", "低电量提醒"
+    )
 
     private val PERSONAL_SERVICE_HEADER_KEYWORDS = listOf(
         "动账", "交易", "入账", "扣款", "消费", "还款", "充值", "缴费", "退款成功",
@@ -69,18 +77,20 @@ object FeedAndServiceParser {
         "早参", "早班车", "盘前", "开盘", "盘中", "午评", "收评", "复盘", "盘后",
         "夜读", "外盘", "热点追踪", "市场解读", "风向标", "基金热点", "投资前瞻",
         "避雷针", "涨停分析", "金股", "研报", "晚间公告", "晚间要闻", "主题前瞻",
-        "首席笔记", "解盘", "收盘点评", "投顾"
+        "首席笔记", "解盘", "收盘点评", "投顾",
+        "信融周报", "周报", "周评", "一周策略", "要闻汇总", "期权学堂", "期权策略", "行情监控"
     )
 
     private val DISGUISED_LOAN_OR_PROMO_LURES = listOf(
         // 预授信贷款、备用金、分期与利率券伪装入账
         "备用金", "最高可借", "可借额度", "额度已批", "具体以审核为准", "以审核为准",
         "闪电贷", "借钱", "利率券", "免息券", "立减金", "待提现", "点击提现",
-        // 商业促销、打卡积分任务与清理类诱导
+        // 商业促销、打卡积分任务、周边推荐与清理类诱导
         "打卡任务", "攒视频会员", "理财攻略", "买1天得", "限时疯抢", "百亿补贴",
         "宠粉节", "免费抽", "100%中奖", "折优惠", "8折起", "立享", "限量派送",
         "升金有礼", "登录有礼", "见面有礼", "攒积分兑", "龙积分可兑", "话费充值福利",
-        "清堵塞", "释放手机空间", "马上清理垃圾", "参与知识挑战", "游戏机会", "打卡邀请"
+        "清堵塞", "释放手机空间", "马上清理垃圾", "参与知识挑战", "游戏机会", "打卡邀请",
+        "出游邀请", "好去处推荐", "别宅家了", "账户信息及时知", "燃油附加费再次调整"
     )
 
     private val SAFETY_WARNING_HEADER_KEYWORDS = listOf("预警", "警告", "安全", "风险", "灾害", "台风", "暴雨")
@@ -223,7 +233,7 @@ object FeedAndServiceParser {
                     LocalRuleScoringEngine.looksLikeObviousPromoNoise(tickerLower)
                 )
 
-            if (isOsLow || isPureContentFeedPackage(packageName) || tickerProvesFeedOrPromo) {
+            if (isOsLow || isPureContentFeedPackage(packageName) || isAssistantFeedBoardPackage(packageName) || tickerProvesFeedOrPromo) {
                 val pushSenderName = "${cleanApp}的推送通知"
                 val placeholder = PrivacyRedactionDetector.placeholderFor(redactionKind)
                 val formattedContent = if (cleanTicker != null) {
@@ -290,7 +300,10 @@ object FeedAndServiceParser {
             )
         }
 
-        if (!isOsLow && isMapOrMobilityApp(packageName) && COMMUTE_TRAFFIC_REGEX.containsMatchIn(cleanTitle)) {
+        if (!isOsLow && isMapOrMobilityApp(packageName) &&
+            (COMMUTE_TRAFFIC_REGEX.containsMatchIn(cleanTitle) ||
+                (cleanTitle.contains("高峰") && COMMUTE_TRAFFIC_REGEX.containsMatchIn(combined)))
+        ) {
             val senderName = "$cleanApp · 通勤路况"
             val merged = mergeOneWayTitleAndBody(
                 cleanTitle = cleanTitle,
@@ -307,19 +320,27 @@ object FeedAndServiceParser {
         }
 
         // =====================================================================
-        // Step 2: 低优营销通道 / 纯内容媒体软件 / 伪装借贷促销 / 证券评论专栏 / 悬念标题党 -> 进【轨道 2：推送通知轨】
+        // Step 2: 低优营销通道 / 纯内容媒体软件 / 负一屏资讯流 / 伪装借贷促销 / 证券评论专栏 / 悬念标题党 -> 进【轨道 2：推送通知轨】
         // =====================================================================
         val bracketMatch = BRACKET_SERVICE_PREFIX_REGEX.matchEntire(cleanTitle)
         val leadingBracketHeader = bracketMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
         val trailingTitleAfterBracket = bracketMatch?.groupValues?.getOrNull(2)?.trim().orEmpty()
         val hasPersonalBracketServiceHeader = leadingBracketHeader.isNotEmpty() &&
             PERSONAL_SERVICE_HEADER_KEYWORDS.any { leadingBracketHeader.contains(it) }
+        val hasPersonalServiceKeywordInTitle = PERSONAL_SERVICE_HEADER_KEYWORDS.any { cleanTitle.contains(it) }
 
         val isSafetyWarningTitle = SAFETY_WARNING_HEADER_KEYWORDS.any { cleanTitle.contains(it) }
+        val isEmptyCtaInvitePush = !hasPersonalBracketServiceHeader &&
+            !hasPersonalServiceKeywordInTitle &&
+            !isSafetyWarningTitle &&
+            cleanRawBody.isNotEmpty() &&
+            PURE_VIEW_ACTION_BODY_REGEX.matches(cleanRawBody)
 
         val shouldRouteToFeedPushTrack = when {
             isOsLow -> true
             isPureContentFeedPackage(packageName) -> true
+            isAssistantFeedBoardPackage(packageName) && !isSafetyWarningTitle -> true
+            isEmptyCtaInvitePush -> true
             LocalRuleScoringEngine.looksLikeObviousPromoNoise(combinedLower) -> true
             DISGUISED_LOAN_OR_PROMO_LURES.any { combined.contains(it) } -> true
             MARKET_COMMENTARY_COLUMN_KEYWORDS.any { cleanTitle.contains(it) } -> true
@@ -379,12 +400,23 @@ object FeedAndServiceParser {
             )
         }
 
-        val moduleHeader = normalizeServiceModuleHeader(cleanTitle, cleanApp)
+        val moduleHeader = if (isAssistantFeedBoardPackage(packageName) && isSafetyWarningTitle) {
+            "天气预警"
+        } else {
+            normalizeServiceModuleHeader(cleanTitle, cleanApp)
+        }
         val serviceSenderName = formatServiceTrackSender(cleanApp, moduleHeader)
+        val shouldPrependDynamicStatusTitle = cleanTitle.isNotEmpty() &&
+            !isBrandAliasTitle(cleanTitle.removeSurrounding("【", "】").trim(), cleanApp) &&
+            (
+                (moduleHeader.isEmpty() && !cleanTitle.equals(cleanApp, ignoreCase = true)) ||
+                    moduleHeader == "电量提醒" ||
+                    moduleHeader == "天气预警"
+                )
         val mergedServiceContent = mergeOneWayTitleAndBody(
             cleanTitle = cleanTitle,
             rawBody = cleanRawBody,
-            includeTitlePrefix = false
+            includeTitlePrefix = shouldPrependDynamicStatusTitle
         )
         val resolvedCat = AppCategory.inferCategory(
             packageName = packageName,
@@ -435,6 +467,17 @@ object FeedAndServiceParser {
             return strippedBody
         }
 
+        val innerBracketMatch = BRACKET_SERVICE_PREFIX_REGEX.matchEntire(cleanTitle)
+        if (innerBracketMatch != null) {
+            val badge = innerBracketMatch.groupValues[1].trim()
+            val afterBadge = innerBracketMatch.groupValues[2]
+                .trimEnd('!', '！', '?', '？', ':', '：', '>', ' ', '…', '.')
+                .trim()
+            if (afterBadge.length >= 4 && strippedBody.startsWith(afterBadge)) {
+                return "【$badge】$strippedBody"
+            }
+        }
+
         return if (cleanTitle.endsWith("】")) {
             "$cleanTitle$strippedBody"
         } else {
@@ -442,21 +485,50 @@ object FeedAndServiceParser {
         }
     }
 
+    private fun isBrandAliasTitle(unbracketedTitle: String, appDisplayName: String): Boolean {
+        if (unbracketedTitle.equals(appDisplayName, ignoreCase = true)) return true
+        if (unbracketedTitle.startsWith(appDisplayName, ignoreCase = true)) {
+            val rest = unbracketedTitle
+                .substring(appDisplayName.length)
+                .trimStart(' ', '·', '-', '—', ':')
+                .lowercase(Locale.ROOT)
+            if (rest.isEmpty() || rest in BRAND_ALIAS_SUFFIXES) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isOneOffOutcomeOrSentenceHeader(unbracketedTitle: String): Boolean {
+        return unbracketedTitle.contains("成功") ||
+            unbracketedTitle.contains("失败") ||
+            unbracketedTitle.startsWith("你收到") ||
+            unbracketedTitle.startsWith("您收到") ||
+            unbracketedTitle.startsWith("你有") ||
+            unbracketedTitle.startsWith("您有")
+    }
+
     private fun normalizeServiceModuleHeader(cleanTitle: String, appDisplayName: String): String {
         if (cleanTitle.isEmpty()) return ""
         val unbracketed = cleanTitle.removeSurrounding("【", "】").trim()
-        if (unbracketed.equals(appDisplayName, ignoreCase = true)) {
+        if (isBrandAliasTitle(unbracketed, appDisplayName)) {
+            return ""
+        }
+        if (unbracketed in BATTERY_STATUS_TITLES) {
+            return "电量提醒"
+        }
+        if (isOneOffOutcomeOrSentenceHeader(unbracketed)) {
             return ""
         }
         return unbracketed
     }
 
     private fun formatServiceTrackSender(appDisplayName: String, moduleHeader: String): String {
-        if (moduleHeader.isEmpty() || moduleHeader.equals(appDisplayName, ignoreCase = true)) {
+        if (moduleHeader.isEmpty() || isBrandAliasTitle(moduleHeader, appDisplayName)) {
             return appDisplayName
         }
-        if (moduleHeader.startsWith(appDisplayName)) {
-            val rest = moduleHeader.removePrefix(appDisplayName).trimStart(' ', '·', '-', '—', ':')
+        if (moduleHeader.startsWith(appDisplayName, ignoreCase = true)) {
+            val rest = moduleHeader.substring(appDisplayName.length).trimStart(' ', '·', '-', '—', ':')
             return if (rest.isEmpty()) appDisplayName else "$appDisplayName · $rest"
         }
         return "$appDisplayName · $moduleHeader"
@@ -520,6 +592,14 @@ object FeedAndServiceParser {
             pkg.contains("hunantv") ||
             pkg.contains("toutiao") ||
             pkg.contains("dragon.read")
+    }
+
+    private fun isAssistantFeedBoardPackage(packageName: String): Boolean {
+        val pkg = packageName.lowercase(Locale.ROOT)
+        return pkg.contains("hiboard") ||
+            pkg.contains("huawei.intelligent") ||
+            pkg.contains("personalassistant") ||
+            pkg.contains("assistantscreen")
     }
 
     private fun isMapOrMobilityApp(packageName: String): Boolean {

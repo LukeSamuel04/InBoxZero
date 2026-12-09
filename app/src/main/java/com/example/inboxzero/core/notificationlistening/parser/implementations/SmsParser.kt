@@ -323,20 +323,25 @@ class SmsParser : NotificationParser {
         val hasPickupCode = InstantNotificationDetector.extractParcelPickupCode("$title $body") != null
         if (hasPickupCode) return false
 
-        // 法定商业营销退订尾缀（如“拒收请回复R”、“回T退订”）直接归入品牌推送短信轨（前序已豁免验证码与取件码）
+        val isDisguisedLoanOrPromo = DISGUISED_SMS_LOAN_OR_PROMO_KEYWORDS.any { body.contains(it) }
+
+        // 个人真实月度账单送达通知（部分银行法定附带“拒收请回复R”尾缀，需前置豁免防误归营销推送轨）
+        if (!isDisguisedLoanOrPromo && MONTHLY_STATEMENT_DELIVERY_REGEX.containsMatchIn(body)) {
+            return false
+        }
+
+        // 法定商业营销退订尾缀（如“拒收请回复R”、“回T退订”）直接归入品牌推送短信轨（前序已豁免验证码、取件码与月度账单）
         if (hasUnsubscribeFooter) return true
 
         val lower = body.lowercase(Locale.ROOT)
 
         // 个人真实账务流水、充值缴存、票务物流与医疗政务履约 -> 严留服务轨
-        if (PERSONAL_FULFILLMENT_SMS_REGEX.containsMatchIn(body) &&
-            !DISGUISED_SMS_LOAN_OR_PROMO_KEYWORDS.any { body.contains(it) }
-        ) {
+        if (!isDisguisedLoanOrPromo && PERSONAL_FULFILLMENT_SMS_REGEX.containsMatchIn(body)) {
             return false
         }
 
         if (LocalRuleScoringEngine.looksLikeObviousPromoNoise(lower)) return true
-        if (DISGUISED_SMS_LOAN_OR_PROMO_KEYWORDS.any { body.contains(it) }) return true
+        if (isDisguisedLoanOrPromo) return true
         if (LOTTERY_BROADCAST_SMS_REGEX.containsMatchIn(body)) return true
 
         return false
@@ -491,8 +496,12 @@ class SmsParser : NotificationParser {
             "立减金", "限时疯抢", "百亿补贴", "折起", "满减", "领券", "神券", "免费领", "点击领取"
         )
 
+        private val MONTHLY_STATEMENT_DELIVERY_REGEX = Regex(
+            """(?:\d{1,2}月|月度|本期|信用卡)账单已(?:送达|生成|出)"""
+        )
+
         private val LOTTERY_BROADCAST_SMS_REGEX = Regex(
-            """开奖号码[：:].*(?:销售额|奖池)"""
+            """开奖号码[：:].*(?:销售额|奖池)|第\d+期[：:].*销售点\d+注.*奖"""
         )
     }
 }

@@ -897,7 +897,8 @@ fun InboxSessionCard(
                             ) { msg ->
                                 RawMessageRow(
                                     message = msg,
-                                    isGroupChat = (session.messageType == 2)
+                                    isGroupChat = (session.messageType == 2),
+                                    sessionDisplayTitle = session.groupName ?: session.uiDisplayTitle
                                 )
                             }
                         }
@@ -1135,14 +1136,21 @@ private fun GoldenQuickChip(
 @Composable
 private fun RawMessageRow(
     message: InboxMessage,
-    isGroupChat: Boolean
+    isGroupChat: Boolean,
+    sessionDisplayTitle: String = ""
 ) {
     val timeStr = remember(message.postTime) { formatPostTimeMillis(message.postTime) }
     val attachmentTag = remember(message.attachmentType, message.content) {
         formatAttachmentPrefix(message.attachmentType, message.content)
     }
-    val prefix = if (isGroupChat && message.senderName.isNotBlank()) {
-        "${message.senderName}: "
+    val cleanSender = message.senderName.trim()
+    val cleanSessionTitle = sessionDisplayTitle.trim()
+    val shouldShowSpeakerPrefix = isGroupChat &&
+        cleanSender.isNotEmpty() &&
+        !cleanSender.equals(cleanSessionTitle, ignoreCase = true) &&
+        !message.content.trimStart().startsWith(cleanSender)
+    val prefix = if (shouldShowSpeakerPrefix) {
+        "$cleanSender: "
     } else {
         ""
     }

@@ -250,7 +250,8 @@ class UrgencyScoringPipeline(
                     latestEntity.packageName
                 ) && hasAuthSignal
 
-                val isGoldenAuth = (latestEntity.senderInfo.messageType != 2) && (
+                val isGroupSession = chronologicalContext.any { it.senderInfo.messageType == 2 }
+                val isGoldenAuth = !isGroupSession && (
                     isDedicatedAuthApp ||
                         (llmOutput.isVerificationCode && (hasAuthSignal || numericOtp != null))
                     )

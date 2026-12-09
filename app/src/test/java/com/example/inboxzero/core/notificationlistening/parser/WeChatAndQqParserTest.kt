@@ -65,7 +65,7 @@ class WeChatAndQqParserTest {
 
         val distinctSessionIds = parsedMessages.map { MessageRepository.computeSessionId(it) }.toSet()
         assertEquals(
-            setOf("com.tencent.mobileqq|group|塔科夫和平军团交流会所"),
+            setOf("com.tencent.mobileqq|conv|塔科夫和平军团交流会所"),
             distinctSessionIds
         )
         assertEquals("逃离塔克夫但是暗区剪辑版（史", parsedMessages[2].senderName)
@@ -244,7 +244,7 @@ class WeChatAndQqParserTest {
         assertEquals("Family", familyGroup.groupName)
         assertEquals("WM", familyGroup.senderName)
         assertEquals("发什么信息？", familyGroup.content)
-        assertEquals("com.tencent.mm|group|Family", MessageRepository.computeSessionId(familyGroup))
+        assertEquals("com.tencent.mm|conv|Family", MessageRepository.computeSessionId(familyGroup))
     }
 
     @Test

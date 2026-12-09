@@ -37,7 +37,7 @@ class DingTalkParserTest {
         assertEquals("工会商讨组", m41.groupName)
         assertEquals("朱嘉", m41.senderName)
         assertEquals("快来参加我发起的群接龙，今年体检做过#胃肠镜#的领导、同事于下方接龙！", m41.content)
-        assertEquals("com.alibaba.android.rimet|group|工会商讨组", MessageRepository.computeSessionId(m41))
+        assertEquals("com.alibaba.android.rimet|conv|工会商讨组", MessageRepository.computeSessionId(m41))
 
         // 样本 #64：本地 dt_msg1 通道携带 [5条] 未读前缀 + 全角冒号
         val m64 = parser.parseFields(

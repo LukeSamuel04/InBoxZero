@@ -143,9 +143,14 @@ object LocalRuleScoringEngine {
         val effectiveCount3m = maxOf(recentCountIn3m, unreadOrLatest.count {
             latest.postTime - it.postTime <= BURST_WINDOW_MILLIS
         })
+        val effectiveSessionMessageType = when {
+            chronologicalMessages.any { it.senderInfo.messageType == 2 } -> 2
+            chronologicalMessages.all { it.senderInfo.messageType == 3 } -> 3
+            else -> latest.senderInfo.messageType
+        }
 
         val poissonDelta = computePoissonBurstScore(
-            messageType = latest.senderInfo.messageType,
+            messageType = effectiveSessionMessageType,
             hasPersonalMention = hasPersonalMention,
             recentCountIn3m = effectiveCount3m,
             isMissedCall = isMissedCall
@@ -171,9 +176,9 @@ object LocalRuleScoringEngine {
         val isEmailSession = EmailParser.isEmailPackage(latest.packageName) ||
             senderMarker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
             senderMarker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
-        val isRealImGroupChat = (latest.senderInfo.messageType == 2) && !isEmailSession
+        val isRealImGroupChat = (effectiveSessionMessageType == 2) && !isEmailSession
         val isDingTalkProtectedWorkOrPrivate =
-            senderMarker == DingTalkParser.DINGTALK_CONFIRMED_PRIVATE_MARKER ||
+            (!isRealImGroupChat && senderMarker == DingTalkParser.DINGTALK_CONFIRMED_PRIVATE_MARKER) ||
                 senderMarker.startsWith(DingTalkParser.DINGTALK_OA_APPROVAL_MARKER) ||
                 senderMarker == DingTalkParser.DINGTALK_APPROVAL_ASSISTANT_MARKER
         val isEligibleForAiAutoFold = !hasAuthSignal &&
@@ -197,7 +202,7 @@ object LocalRuleScoringEngine {
 
         // 2. 基础四维启发式分（应用类别 × 会话形态 × 提及信号 × 全人群民生/工作特征）
         val category = AppCategory.fromCode(latest.appCategory)
-        val isExpiredAuthNotice = latest.senderInfo.messageType == 3 &&
+        val isExpiredAuthNotice = effectiveSessionMessageType == 3 &&
             InstantNotificationDetector.isExpiredOrClosedAuthNotice(latest.title, latest.content)
         var baseScore = when {
             isExpiredAuthNotice -> 22
@@ -209,10 +214,10 @@ object LocalRuleScoringEngine {
             isPrivacyMasked -> 48
             hasMassMentionOnly && (category == AppCategory.WORK || hasRoutineAffair) -> 62
             hasMassMentionOnly -> 50
-            latest.senderInfo.messageType == 1 && (category == AppCategory.WORK || hasRoutineAffair) -> 64
-            latest.senderInfo.messageType == 1 -> 56
-            latest.senderInfo.messageType == 2 && (category == AppCategory.WORK || hasRoutineAffair) -> 54
-            latest.senderInfo.messageType == 2 -> 30
+            effectiveSessionMessageType == 1 && (category == AppCategory.WORK || hasRoutineAffair) -> 64
+            effectiveSessionMessageType == 1 -> 56
+            effectiveSessionMessageType == 2 && (category == AppCategory.WORK || hasRoutineAffair) -> 54
+            effectiveSessionMessageType == 2 -> 30
             category == AppCategory.WORK || hasRoutineAffair -> 54
             else -> 26
         }
@@ -313,7 +318,8 @@ object LocalRuleScoringEngine {
         if (category == AppCategory.WORK && !hasBulkPromoTail) return true
 
         // 3. 第三不拦：不含退订/满减推销标记的真人单聊或精确 @我 群消息
-        if ((latest.senderInfo.messageType == 1 || personalMention) && !hasBulkPromoTail) {
+        val isGroupSession = chronologicalMessages.any { it.senderInfo.messageType == 2 }
+        if (((!isGroupSession && latest.senderInfo.messageType == 1) || personalMention) && !hasBulkPromoTail) {
             return true
         }
 
