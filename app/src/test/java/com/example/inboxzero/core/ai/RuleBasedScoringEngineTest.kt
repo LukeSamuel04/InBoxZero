@@ -5,7 +5,10 @@ import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.implementations.DefaultParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
 import com.example.inboxzero.data.local.messages.InteractionState
@@ -51,7 +54,8 @@ class RuleBasedScoringEngineTest {
         aiScore: Int? = null,
         spamConfidence: Float? = null,
         senderId: String? = null,
-        userFeedbackState: Int = 0
+        userFeedbackState: Int = 0,
+        isRead: Boolean = false
     ): MessageEntity {
         return MessageEntity(
             id = id,
@@ -77,7 +81,7 @@ class RuleBasedScoringEngineTest {
                 aiScore = aiScore,
                 spamConfidence = spamConfidence
             ),
-            interactionState = InteractionState(isRead = false),
+            interactionState = InteractionState(isRead = isRead),
             feedbackRecord = UserFeedbackRecord(userFeedbackState = userFeedbackState)
         )
     }
@@ -203,18 +207,19 @@ class RuleBasedScoringEngineTest {
     }
 
     @Test
-    fun gradientPreservingBoost_keepsUrgentVipAboveRoutineWhitelistedKeywordAndBlocksGroupFalseMute() {
+    fun gradientPreservingBoost_isolatesContactWhitelistFromGroupsWhileAllowingGroupWhitelist() {
         val rules = listOf(
             buildRule(id = 1, action = RuleActionType.WHITELIST, target = RuleTargetType.SESSION_SOURCE, value = "课题组陈老师"),
             buildRule(id = 2, action = RuleActionType.WHITELIST, target = RuleTargetType.KEYWORD, value = "报销单"),
-            buildRule(id = 3, action = RuleActionType.BLACKLIST, target = RuleTargetType.SESSION_SOURCE, value = "微商甲")
+            buildRule(id = 3, action = RuleActionType.BLACKLIST, target = RuleTargetType.SESSION_SOURCE, value = "微商甲"),
+            buildRule(id = 4, action = RuleActionType.WHITELIST, target = RuleTargetType.SESSION_SOURCE, value = "核心项目攻坚群")
         )
 
-        // 1. 陈老师下午三点半加急代收件 (ai=72) vs 周五常规报销单 (ai=40)：同属 P1 白名单，但陈老师分数严格更高！
-        val urgentVipGroup = listOf(
+        // 1a. 陈老师一对一私聊 (ai=72) vs 命中关键词报销单 (ai=40)：同属 P1 白名单，微梯度保留陈老师分数更高
+        val urgentVipPrivate = listOf(
             buildEntity(
-                messageType = 2,
-                groupName = "2026级学院综合通知大群",
+                messageType = 1,
+                title = "课题组陈老师",
                 senderName = "课题组陈老师",
                 content = "下午三点半谁在工位？帮代收顺丰加急材料"
             )
@@ -227,16 +232,16 @@ class RuleBasedScoringEngineTest {
                 content = "本周报销单周五下午交"
             )
         )
-        val vipMatch = RuleEngineEvaluator.matchSessionRules(urgentVipGroup, rules)
+        val vipPrivateMatch = RuleEngineEvaluator.matchSessionRules(urgentVipPrivate, rules)
         val kwMatch = RuleEngineEvaluator.matchSessionRules(routineKeywordGroup, rules)
 
-        val vipDecision = RuleEngineEvaluator.arbitrateOnlineScore(
+        val vipPrivateDecision = RuleEngineEvaluator.arbitrateOnlineScore(
             aiScore = 72,
             isGoldenAuth = false,
             isPromoOrSpam = false,
             matchesFocusTopic = false,
-            ruleMatch = vipMatch,
-            localEval = LocalRuleScoringEngine.evaluate(urgentVipGroup, 1, vipMatch)
+            ruleMatch = vipPrivateMatch,
+            localEval = LocalRuleScoringEngine.evaluate(urgentVipPrivate, 1, vipPrivateMatch)
         )
         val kwDecision = RuleEngineEvaluator.arbitrateOnlineScore(
             aiScore = 40,
@@ -246,9 +251,44 @@ class RuleBasedScoringEngineTest {
             ruleMatch = kwMatch,
             localEval = LocalRuleScoringEngine.evaluate(routineKeywordGroup, 1, kwMatch)
         )
-        assertEquals(93, vipDecision.finalScore)
+        assertEquals(93, vipPrivateDecision.finalScore)
         assertEquals(90, kwDecision.finalScore)
-        assertTrue(vipDecision.finalScore > kwDecision.finalScore)
+        assertTrue(vipPrivateDecision.finalScore > kwDecision.finalScore)
+
+        // 1b. 个人白名单联系人（陈老师）在未加白的普通大群里发言 -> 绝不跨群穿透，照常按群聊 AI 评分走 (58 -> 58)！
+        val vipInNormalGroup = listOf(
+            buildEntity(
+                messageType = 2,
+                groupName = "2026级学院综合通知大群",
+                title = "2026级学院综合通知大群",
+                senderName = "课题组陈老师",
+                content = "今天天气真冷"
+            )
+        )
+        val normalGroupMatch = RuleEngineEvaluator.matchSessionRules(vipInNormalGroup, rules)
+        assertFalse(normalGroupMatch.hasExplicitWhitelistHit)
+        val normalGroupDecision = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 58,
+            isGoldenAuth = false,
+            isPromoOrSpam = false,
+            matchesFocusTopic = false,
+            ruleMatch = normalGroupMatch,
+            localEval = LocalRuleScoringEngine.evaluate(vipInNormalGroup, 1, normalGroupMatch)
+        )
+        assertEquals(58, normalGroupDecision.finalScore)
+
+        // 1c. 群聊本身被显式加入白名单（核心项目攻坚群）-> 整群正常享受 P1 白名单提权
+        val whitelistedGroup = listOf(
+            buildEntity(
+                messageType = 2,
+                groupName = "核心项目攻坚群",
+                title = "核心项目攻坚群",
+                senderName = "普通组员",
+                content = "进度同步"
+            )
+        )
+        val whitelistedGroupMatch = RuleEngineEvaluator.matchSessionRules(whitelistedGroup, rules)
+        assertTrue(whitelistedGroupMatch.hasExplicitWhitelistHit)
 
         // 2. 被拉黑个人在正常群发言绝不误杀整群，私聊则 0ms 短路
         val mutedInGroup = listOf(
@@ -260,6 +300,190 @@ class RuleBasedScoringEngineTest {
             buildEntity(messageType = 1, title = "微商甲", senderName = "微商甲", content = "看看产品")
         )
         assertTrue(RuleEngineEvaluator.matchSessionRules(mutedPrivate, rules).shouldShortCircuitHardBlacklist)
+    }
+
+    @Test
+    fun unreadPersonalMention_enforces78FloorOnlineAndRestoresAiScoreOnceRead() {
+        val unreadAtMe = buildEntity(
+            messageType = 2,
+            groupName = "Family",
+            title = "Family",
+            senderName = "LukeSamuel",
+            content = "LukeSamuel在群聊中@了你",
+            isMentioned = true,
+            isRead = false,
+            aiProcessStatus = 1,
+            aiScore = 55,
+            spamConfidence = 0.0f,
+            urgencyScore = 78
+        )
+        val subsequentChatter = buildEntity(
+            messageType = 2,
+            groupName = "Family",
+            title = "Family",
+            senderName = "缘圆",
+            content = "今天杭州入冬了",
+            isMentioned = false,
+            isRead = false,
+            aiProcessStatus = 1,
+            aiScore = 55,
+            spamConfidence = 0.0f,
+            urgencyScore = 78
+        )
+
+        // 1. 存在未读个人 @我 时（即便后续有普通群聊发言），在线分数保底 78 分进高优红卡区
+        val unreadHistory = listOf(unreadAtMe, subsequentChatter)
+        val emptyMatch = RuleEngineEvaluator.matchSessionRules(unreadHistory, emptyList())
+        val unreadLocalEval = LocalRuleScoringEngine.evaluate(unreadHistory, 2, emptyMatch)
+        assertTrue(unreadLocalEval.hasPersonalMention)
+        val onlineUnreadDecision = RuleEngineEvaluator.arbitrateOnlineScore(
+            aiScore = 55,
+            isGoldenAuth = false,
+            matchesFocusTopic = false,
+            ruleMatch = emptyMatch,
+            localEval = unreadLocalEval,
+            spamConfidence = 0.0f
+        )
+        assertEquals(78, onlineUnreadDecision.finalScore)
+        assertEquals("P5_PERSONAL_MENTION_FLOOR", onlineUnreadDecision.appliedPolicyTag)
+
+        // 2. 用户在看板标为已读 (isRead = true) 后，0-Token 重算立即恢复回原始 aiScore (55 分)
+        val readHistory = unreadHistory.map {
+            it.copy(interactionState = it.interactionState.copy(isRead = true))
+        }
+        val readRescore = RuleEngineEvaluator.recomputeExistingSessionScore(
+            chronologicalMessages = readHistory,
+            recentCountIn3m = 1,
+            enabledRules = emptyList()
+        )
+        assertNotNull(readRescore)
+        assertEquals(55, readRescore!!.updatedUrgencyScore)
+
+        // 3. 群发 @所有人 不触发个人 @我 78 分保底
+        val massAtAll = listOf(
+            buildEntity(
+                messageType = 2,
+                groupName = "技术部",
+                title = "技术部",
+                senderName = "洪欢腾",
+                content = "[@所有人] 请今天下班前提交统计表",
+                isMentioned = false,
+                isRead = false
+            )
+        )
+        val massEval = LocalRuleScoringEngine.evaluate(
+            massAtAll,
+            1,
+            RuleEngineEvaluator.matchSessionRules(massAtAll, emptyList())
+        )
+        assertFalse(massEval.hasPersonalMention)
+
+        // 4. 跨全平台聊天解析器核验（微信 / QQ / 钉钉 / 企业微信 / 飞书 / Telegram）：
+        //    群友互相 @他人 绝不误标 isMentioned，官方 @我 / @了你 / mentioned you 100% 精准识别
+        val wechatParser = WeChatParser()
+        val qqParser = QqParser()
+        val dingParser = DingTalkParser()
+        val defaultParser = DefaultParser()
+
+        val wecomAtOther = defaultParser.parseFields(
+            systemKey = "k_wecom_other",
+            packageName = "com.tencent.wework",
+            appDisplayName = "企业微信",
+            postTime = 10_000L,
+            rawTitle = "研发协作群",
+            rawBody = "张三: @李四 麻烦同步一下接口文档"
+        )
+        assertEquals(2, wecomAtOther.messageType)
+        assertEquals("研发协作群", wecomAtOther.groupName)
+        assertFalse(wecomAtOther.isMentioned)
+
+        val wecomAtMe = defaultParser.parseFields(
+            systemKey = "k_wecom_me",
+            packageName = "com.tencent.wework",
+            appDisplayName = "企业微信",
+            postTime = 11_000L,
+            rawTitle = "研发协作群",
+            rawBody = "张三在群聊中@了你"
+        )
+        assertEquals(2, wecomAtMe.messageType)
+        assertEquals("研发协作群", wecomAtMe.groupName)
+        assertEquals("张三", wecomAtMe.senderName)
+        assertTrue(wecomAtMe.isMentioned)
+
+        val feishuAtMe = defaultParser.parseFields(
+            systemKey = "k_feishu_me",
+            packageName = "com.ss.android.lark",
+            appDisplayName = "飞书",
+            postTime = 12_000L,
+            rawTitle = "产品评审群",
+            rawBody = "[有人@你] 王五: 请确认一下排期"
+        )
+        assertEquals(2, feishuAtMe.messageType)
+        assertEquals("产品评审群", feishuAtMe.groupName)
+        assertTrue(feishuAtMe.isMentioned)
+
+        val telegramAtOther = defaultParser.parseFields(
+            systemKey = "k_tg_other",
+            packageName = "org.telegram.messenger",
+            appDisplayName = "Telegram",
+            postTime = 13_000L,
+            rawTitle = "BTH Research Group",
+            rawBody = "Bob: @Charlie see you at 2pm",
+            conversationTitle = "BTH Research Group",
+            isSystemGroup = true
+        )
+        assertEquals(2, telegramAtOther.messageType)
+        assertFalse(telegramAtOther.isMentioned)
+
+        val telegramAtMe = defaultParser.parseFields(
+            systemKey = "k_tg_me",
+            packageName = "org.telegram.messenger",
+            appDisplayName = "Telegram",
+            postTime = 14_000L,
+            rawTitle = "BTH Research Group",
+            rawBody = "Alice mentioned you: Could you review slide 4?",
+            conversationTitle = "BTH Research Group",
+            isSystemGroup = true
+        )
+        assertEquals(2, telegramAtMe.messageType)
+        assertTrue(telegramAtMe.isMentioned)
+
+        val qqAtOther = qqParser.parseFields(
+            systemKey = "k_qq_other",
+            packageName = "com.tencent.mobileqq",
+            postTime = 15_000L,
+            category = "msg",
+            rawTitle = "2026级课题组(3条新消息)",
+            rawBody = "同学甲: @同学乙 晚上一起去图书馆吗",
+            tickerText = "同学甲: @同学乙 晚上一起去图书馆吗"
+        )
+        assertEquals(2, qqAtOther.messageType)
+        assertFalse(qqAtOther.isMentioned)
+
+        val dingAtOther = dingParser.parseFields(
+            systemKey = "k_dt_other",
+            packageName = "com.alibaba.android.rimet",
+            postTime = 16_000L,
+            channelId = "dingtalk_msg",
+            rawTitle = "技术部",
+            rawBody = "胡聃: @马武铭 这个权限已经下放了",
+            tickerText = "胡聃: @马武铭 这个权限已经下放了"
+        )
+        assertEquals(2, dingAtOther.messageType)
+        assertFalse(dingAtOther.isMentioned)
+
+        val wechatAtMe = wechatParser.parseFields(
+            systemKey = "k_wx_me",
+            packageName = "com.tencent.mm",
+            postTime = 17_000L,
+            channelId = "message_channel_new_id",
+            category = "msg",
+            rawTitle = "Family",
+            rawBody = "[2条][有人@我]LukeSamuel: 今晚视频吗",
+            tickerText = "LukeSamuel: 今晚视频吗"
+        )
+        assertEquals(2, wechatAtMe.messageType)
+        assertTrue(wechatAtMe.isMentioned)
     }
 
     @Test

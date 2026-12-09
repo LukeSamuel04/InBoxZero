@@ -13,7 +13,7 @@ import java.util.Locale
  * 会话级规则匹配快照（同时服务于阶段 1 前置短路、阶段 3 话题提示词筛选与阶段 4 神经符号融合裁决）
  */
 data class SessionRuleMatchSummary(
-    /** 是否命中显式高优白名单（VIP 联系人/群组、群内 VIP 发言穿透、白名单关键词、白名单应用） */
+    /** 是否命中显式高优白名单（白名单会话容器、白名单关键词、白名单应用） */
     val hasExplicitWhitelistHit: Boolean,
     /** 是否命中硬来源黑名单（黑名单联系人/群组 或 黑名单应用包名，不含需语义甄别的屏蔽词） */
     val hasHardSourceBlacklistHit: Boolean,
@@ -75,6 +75,7 @@ object RuleEngineEvaluator {
     const val WHITELIST_MIN_SCORE: Int = 86
     const val FOCUS_TOPIC_MIN_SCORE: Int = 78
     const val MISSED_CALL_MIN_SCORE: Int = 78
+    const val PERSONAL_MENTION_MIN_SCORE: Int = 78
     const val SOFT_MUTE_SPAM_THRESHOLD: Float = 0.50f
     const val DEFAULT_AI_SPAM_FOLD_THRESHOLD: Float = 0.90f
     const val MAX_PROMPT_FOCUS_TOPICS: Int = 8
@@ -157,15 +158,6 @@ object RuleEngineEvaluator {
             }
         }
 
-        // 群内发言人集合（专供白名单 VIP 联系人穿透：导师在大群发话可提权，但黑名单个人在大群发话绝不误杀整群）
-        val unreadSpeakerKeys = if (isOneWaySession && !isEmailSession) {
-            emptySet()
-        } else {
-            unreadOrLatest
-                .mapNotNull { it.senderInfo.senderName.takeIf(String::isNotBlank)?.let(::normalizeKey) }
-                .toSet()
-        }
-
         val combinedActiveTextLower = unreadOrLatest.joinToString("\n") { msg ->
             "${msg.title} ${msg.senderInfo.senderName} ${msg.content}"
         }.lowercase(Locale.ROOT)
@@ -192,12 +184,10 @@ object RuleEngineEvaluator {
                         RuleRepository.isFeedPushBucketTitle(rule.matchValue)
                     val matchesContainer = (ruleKey in sessionContainerKeys) || matchesPushBucketByScope
 
-                    if (rule.actionType == RuleActionType.WHITELIST) {
-                        if (matchesContainer || ruleKey in unreadSpeakerKeys) {
+                    if (matchesContainer) {
+                        if (rule.actionType == RuleActionType.WHITELIST) {
                             whitelistSourceOrAppHit = true
-                        }
-                    } else {
-                        if (matchesContainer) {
+                        } else {
                             blacklistSourceOrAppHit = true
                         }
                     }
@@ -322,13 +312,16 @@ object RuleEngineEvaluator {
             )
         }
 
-        // P5：常规非折叠会话（未接来电保底 + 隐私遮蔽保护 + 3 分钟突发频率温和微调 + 强制 >= 22 分可见区保底）
+        // P5：常规非折叠会话（未接来电保底 + 未读个人 @我 保底 + 隐私遮蔽保护 + 3 分钟突发频率温和微调 + 强制 >= 22 分可见区保底）
         var adjusted = clampedAi
         if (localEval.isPrivacyMasked) {
             adjusted = maxOf(adjusted, 48)
         }
         if (localEval.isMissedCall) {
             adjusted = maxOf(adjusted, MISSED_CALL_MIN_SCORE)
+        }
+        if (localEval.hasPersonalMention) {
+            adjusted = maxOf(adjusted, PERSONAL_MENTION_MIN_SCORE)
         }
 
         if (localEval.poissonScore >= 8 && !isLikelyPromo) {
@@ -345,6 +338,7 @@ object RuleEngineEvaluator {
             ruleMatch.hasBlacklistKeywordHit -> "P3_EXEMPT_LEGIT_KEYWORD"
             localEval.isPrivacyMasked -> "P5_PRIVACY_MASK_PROTECTED"
             localEval.isMissedCall && adjusted > clampedAi -> "P5_MISSED_CALL_FLOOR"
+            localEval.hasPersonalMention && adjusted > clampedAi -> "P5_PERSONAL_MENTION_FLOOR"
             adjusted > clampedAi && clampedAi < NON_FOLDED_MIN_SCORE -> "P5_VISIBLE_FLOOR_GUARD"
             adjusted != clampedAi -> "P5_POISSON_ADJUSTED"
             else -> "P5_STANDARD_AI"

@@ -150,6 +150,7 @@ class AiAnalysisCoordinator(
         scope.launch {
             userPreferenceSettings.isAiEngineEnabled.collectLatest { enabled ->
                 if (enabled) {
+                    onRulesOrSessionOverrideChanged(targetSessionId = null)
                     sweepPendingDatabaseQueue()
                     sweepRecentDegradedSessions()
                 } else {
@@ -269,7 +270,7 @@ class AiAnalysisCoordinator(
             rescoreMutex.withLock {
                 val enabledRules = ruleRepository?.getEnabledRulesSnapshot().orEmpty()
                 val activeSnapshot = if (targetSessionId != null) {
-                    repository.getRecentSessionMessages(targetSessionId, limit = 12)
+                    repository.getRecentSessionMessages(targetSessionId, limit = 30)
                         .sortedBy { it.postTime }
                 } else {
                     repository.getAllActiveMessagesSnapshot()

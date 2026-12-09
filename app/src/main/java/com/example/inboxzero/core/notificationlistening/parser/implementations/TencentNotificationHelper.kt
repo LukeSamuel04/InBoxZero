@@ -31,9 +31,10 @@ internal object TencentNotificationHelper {
         """^\[\d+\+?\s*条(?:以上)?(?:通知|消息|新消息|未读)?\]\s*"""
     )
 
-    // 匹配微信/QQ 系统级真实 "@我 / 特别关心" 前缀标签（区分于群友之间互相 @他人）
+    // 匹配微信/QQ/企微/飞书 系统级真实 "@我 / 特别关心" 前缀标签（区分于群友之间互相 @他人）
     private val LEADING_OFFICIAL_AT_ME_REGEX = Regex(
-        """^\[(?:有人@我|@我|有人@你|特别关心|特别关注)\]\s*"""
+        """^\[(?:有人@我|@我|有人@你|@你|特别关心|特别关注|mentioned(?:\s+you)?|@me)\]\s*""",
+        RegexOption.IGNORE_CASE
     )
 
     // 匹配微信/QQ 系统级群公告与全体成员广播前缀标签

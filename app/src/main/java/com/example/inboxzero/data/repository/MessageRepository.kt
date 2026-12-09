@@ -675,11 +675,13 @@ class MessageRepository(
     suspend fun markSessionAsRead(sessionId: String) {
         messageDao.markSessionAsRead(sessionId)
         demotePureBlindBoxScoreOnReadIfApplicable(sessionId)
+        onSessionRuleRefreshRequested?.invoke(sessionId)
     }
 
     suspend fun markEvaluatedSessionAsRead(sessionId: String) {
         messageDao.markEvaluatedSessionAsRead(sessionId)
         demotePureBlindBoxScoreOnReadIfApplicable(sessionId)
+        onSessionRuleRefreshRequested?.invoke(sessionId)
     }
 
     private suspend fun demotePureBlindBoxScoreOnReadIfApplicable(sessionId: String) {
@@ -739,6 +741,8 @@ class MessageRepository(
                 .firstOrNull { it.aiMetadata.aiProcessStatus == 0 }
             if (pendingAfterRestore != null) {
                 onPendingMessageInserted?.invoke(sessionId, mapToModel(pendingAfterRestore))
+            } else {
+                onSessionRuleRefreshRequested?.invoke(sessionId)
             }
         }
     }
