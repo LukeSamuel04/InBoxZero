@@ -33,6 +33,19 @@ interface RuleDao {
         normalizedKey: String
     ): InterceptRuleEntity?
 
+    @Query(
+        """
+        SELECT * FROM intercept_rules
+        WHERE targetType = :targetType
+          AND LOWER(TRIM(COALESCE(scopePackageName, ''))) = :normalizedScopePkg
+        ORDER BY id ASC
+        """
+    )
+    suspend fun findRulesByTargetAndScope(
+        targetType: Int,
+        normalizedScopePkg: String
+    ): List<InterceptRuleEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRule(rule: InterceptRuleEntity): Long
 

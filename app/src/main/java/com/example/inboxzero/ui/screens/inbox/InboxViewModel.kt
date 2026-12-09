@@ -481,32 +481,56 @@ class InboxViewModel(
         onResult: (RuleActionType?) -> Unit = {}
     ) {
         val repo = ruleRepository ?: return
-        val sourceTitle = if (session.messageType == 2 && !session.groupName.isNullOrBlank()) {
-            session.groupName
-        } else {
-            session.senderName
-        }
+        val sourceTitle = RuleRepository.resolveCanonicalSourceTitle(session)
+        val isFeedPush = FeedAndServiceParser.isFeedPushTrack(session.senderId)
         viewModelScope.launch {
             val resultingAction = repo.toggleSessionSourceRule(
                 sourceTitle = sourceTitle,
                 packageName = session.packageName,
-                targetAction = targetAction
+                targetAction = targetAction,
+                isFeedPushTrack = isFeedPush
             )
             onResult(resultingAction)
         }
     }
 
-    fun toggleAppPackageMute(
+    fun ensureSessionPushOnlyMuted(
         session: InboxSession,
         onResult: (Boolean) -> Unit = {}
     ) {
         val repo = ruleRepository ?: return
-        if (FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)) return
+        val sourceTitle = RuleRepository.resolveCanonicalSourceTitle(session)
         viewModelScope.launch {
-            val isNowMuted = repo.toggleAppPackageMuteRule(
+            val applied = repo.ensureSessionSourceRule(
+                sourceTitle = sourceTitle,
                 packageName = session.packageName,
-                appDisplayName = session.appDisplayName
+                targetAction = RuleActionType.BLACKLIST,
+                isFeedPushTrack = true
             )
+            onResult(applied)
+        }
+    }
+
+    fun setAppPackageMuted(
+        session: InboxSession,
+        muted: Boolean,
+        clearMainCardSourceMute: Boolean = false,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        val repo = ruleRepository ?: return
+        if (muted && FeedAndServiceParser.isProtectedCommunicationPackage(session.packageName)) return
+        viewModelScope.launch {
+            val isNowMuted = repo.setAppPackageMuted(
+                packageName = session.packageName,
+                appDisplayName = session.appDisplayName,
+                muted = muted
+            )
+            if (!muted && clearMainCardSourceMute) {
+                repo.clearSessionSourceBlacklistIfPresent(
+                    sourceTitle = session.senderName,
+                    packageName = session.packageName
+                )
+            }
             onResult(isNowMuted)
         }
     }

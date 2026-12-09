@@ -306,13 +306,26 @@ data class RuleStrings(
     val smsPromoCardTitleTemplate: String,
     val sourceRuleLabelContact: String,
     val sourceRuleLabelGroup: String,
+    val sourceRuleLabelEmailSender: String,
     val sourceRuleLabelChannel: String,
+    val sourceRuleLabelServiceColumn: String,
     val sourceRuleLabelPushTrack: String,
+    val sourceRuleLabelApp: String,
     val sourceRuleBtnWhitelist: String,
-    val sourceRuleBtnBlacklist: String,
-    val sourceRuleBtnMutePush: String,
-    val sourceRuleBtnMuteChannelItem: String,
+    val sourceRuleBtnMuteContact: String,
+    val sourceRuleBtnMuteGroup: String,
+    val sourceRuleBtnMuteEmailSender: String,
+    val sourceRuleBtnMuteChannel: String,
+    val sourceRuleBtnMuteServiceColumn: String,
+    val sourceRuleBtnMuteSmsBrand: String,
+    val sourceRuleBtnMuteAppPush: String,
     val sourceRuleBtnMuteApp: String,
+    val dialogMuteAppTitleTemplate: String,
+    val dialogMuteAppBodyFromPushTemplate: String,
+    val dialogMuteAppBodyGeneralTemplate: String,
+    val dialogMuteAppBtnPushOnlyRecommended: String,
+    val dialogMuteAppBtnConfirmWholeApp: String,
+    val dialogMuteAppBtnCancel: String,
     val sourceRuleToastWhitelisted: String,
     val sourceRuleToastBlacklisted: String,
     val sourceRuleToastRemoved: String,
@@ -631,13 +644,26 @@ data class AppStrings(
     val smsPromoCardTitleTemplate: String get() = rules.smsPromoCardTitleTemplate
     val sourceRuleLabelContact: String get() = rules.sourceRuleLabelContact
     val sourceRuleLabelGroup: String get() = rules.sourceRuleLabelGroup
+    val sourceRuleLabelEmailSender: String get() = rules.sourceRuleLabelEmailSender
     val sourceRuleLabelChannel: String get() = rules.sourceRuleLabelChannel
+    val sourceRuleLabelServiceColumn: String get() = rules.sourceRuleLabelServiceColumn
     val sourceRuleLabelPushTrack: String get() = rules.sourceRuleLabelPushTrack
+    val sourceRuleLabelApp: String get() = rules.sourceRuleLabelApp
     val sourceRuleBtnWhitelist: String get() = rules.sourceRuleBtnWhitelist
-    val sourceRuleBtnBlacklist: String get() = rules.sourceRuleBtnBlacklist
-    val sourceRuleBtnMutePush: String get() = rules.sourceRuleBtnMutePush
-    val sourceRuleBtnMuteChannelItem: String get() = rules.sourceRuleBtnMuteChannelItem
+    val sourceRuleBtnMuteContact: String get() = rules.sourceRuleBtnMuteContact
+    val sourceRuleBtnMuteGroup: String get() = rules.sourceRuleBtnMuteGroup
+    val sourceRuleBtnMuteEmailSender: String get() = rules.sourceRuleBtnMuteEmailSender
+    val sourceRuleBtnMuteChannel: String get() = rules.sourceRuleBtnMuteChannel
+    val sourceRuleBtnMuteServiceColumn: String get() = rules.sourceRuleBtnMuteServiceColumn
+    val sourceRuleBtnMuteSmsBrand: String get() = rules.sourceRuleBtnMuteSmsBrand
+    val sourceRuleBtnMuteAppPush: String get() = rules.sourceRuleBtnMuteAppPush
     val sourceRuleBtnMuteApp: String get() = rules.sourceRuleBtnMuteApp
+    val dialogMuteAppTitleTemplate: String get() = rules.dialogMuteAppTitleTemplate
+    val dialogMuteAppBodyFromPushTemplate: String get() = rules.dialogMuteAppBodyFromPushTemplate
+    val dialogMuteAppBodyGeneralTemplate: String get() = rules.dialogMuteAppBodyGeneralTemplate
+    val dialogMuteAppBtnPushOnlyRecommended: String get() = rules.dialogMuteAppBtnPushOnlyRecommended
+    val dialogMuteAppBtnConfirmWholeApp: String get() = rules.dialogMuteAppBtnConfirmWholeApp
+    val dialogMuteAppBtnCancel: String get() = rules.dialogMuteAppBtnCancel
     val sourceRuleToastWhitelisted: String get() = rules.sourceRuleToastWhitelisted
     val sourceRuleToastBlacklisted: String get() = rules.sourceRuleToastBlacklisted
     val sourceRuleToastRemoved: String get() = rules.sourceRuleToastRemoved
@@ -982,19 +1008,32 @@ val ZhStrings = AppStrings(
         feedPushCardTitleTemplate = "%s的推送通知",
         smsPromoCardTitleTemplate = "%s的推送短信",
         sourceRuleLabelContact = "该联系人：",
-        sourceRuleLabelGroup = "该群组：",
-        sourceRuleLabelChannel = "该来源：",
+        sourceRuleLabelGroup = "该群聊：",
+        sourceRuleLabelEmailSender = "该发件人：",
+        sourceRuleLabelChannel = "该频道：",
+        sourceRuleLabelServiceColumn = "该栏目：",
         sourceRuleLabelPushTrack = "该推送：",
+        sourceRuleLabelApp = "该App：",
         sourceRuleBtnWhitelist = "★ 白名单",
-        sourceRuleBtnBlacklist = "🔕 静默",
-        sourceRuleBtnMutePush = "🔕 静默推送",
-        sourceRuleBtnMuteChannelItem = "🔕 静默此项",
-        sourceRuleBtnMuteApp = "🚫 静默应用",
+        sourceRuleBtnMuteContact = "🔕 静默此联系人",
+        sourceRuleBtnMuteGroup = "🔕 静默此群聊",
+        sourceRuleBtnMuteEmailSender = "🔕 静默此发件人",
+        sourceRuleBtnMuteChannel = "🔕 静默此频道",
+        sourceRuleBtnMuteServiceColumn = "🔕 静默此栏目",
+        sourceRuleBtnMuteSmsBrand = "🔕 静默此品牌短信",
+        sourceRuleBtnMuteAppPush = "🔕 静默此App推送",
+        sourceRuleBtnMuteApp = "🚫 静默此App",
+        dialogMuteAppTitleTemplate = "⚠️ 确认静默「%s」整款App？",
+        dialogMuteAppBodyFromPushTemplate = "静默整款App后，来自「%s」的所有通知（包括账单动账、出行订单、重要服务提醒等）都会被直接折叠进低优收纳舱。\n\n若您只想屏蔽营销广告与资讯，建议选择「仅静默此App推送」。",
+        dialogMuteAppBodyGeneralTemplate = "静默整款App后，来自「%s」的所有通知（包括账单动账、出行订单、重要服务提醒等）都会被直接折叠进低优收纳舱，可能导致错过重要信息。",
+        dialogMuteAppBtnPushOnlyRecommended = "🔕 仅静默此App推送（推荐）",
+        dialogMuteAppBtnConfirmWholeApp = "🚫 仍要静默整款App",
+        dialogMuteAppBtnCancel = "取消",
         sourceRuleToastWhitelisted = "★ 已将「%s」加入高优白名单",
         sourceRuleToastBlacklisted = "🔕 已将「%s」设为静默黑名单",
         sourceRuleToastRemoved = "已取消「%s」的常驻规则",
-        sourceRuleToastAppMuted = "🚫 已静默「%s」整款应用的通知",
-        sourceRuleToastAppUnmuted = "已解除对「%s」整款应用的静默",
+        sourceRuleToastAppMuted = "🚫 已静默「%s」整款App的通知",
+        sourceRuleToastAppUnmuted = "已解除对「%s」整款App的静默",
         ruleManageTitle = "降噪规则与门槛",
         ruleBtnAddToggle = "+ 添加",
         ruleBtnCloseAdd = "收起",
@@ -1331,13 +1370,26 @@ val EnStrings = AppStrings(
         smsPromoCardTitleTemplate = "%s Promo SMS",
         sourceRuleLabelContact = "Contact:",
         sourceRuleLabelGroup = "Group:",
-        sourceRuleLabelChannel = "Source:",
+        sourceRuleLabelEmailSender = "Sender:",
+        sourceRuleLabelChannel = "Channel:",
+        sourceRuleLabelServiceColumn = "Category:",
         sourceRuleLabelPushTrack = "Push:",
+        sourceRuleLabelApp = "App:",
         sourceRuleBtnWhitelist = "★ VIP",
-        sourceRuleBtnBlacklist = "🔕 Mute",
-        sourceRuleBtnMutePush = "🔕 Mute Push",
-        sourceRuleBtnMuteChannelItem = "🔕 Mute Item",
-        sourceRuleBtnMuteApp = "🚫 Mute App",
+        sourceRuleBtnMuteContact = "🔕 Mute Contact",
+        sourceRuleBtnMuteGroup = "🔕 Mute Group",
+        sourceRuleBtnMuteEmailSender = "🔕 Mute Sender",
+        sourceRuleBtnMuteChannel = "🔕 Mute Channel",
+        sourceRuleBtnMuteServiceColumn = "🔕 Mute Category",
+        sourceRuleBtnMuteSmsBrand = "🔕 Mute Brand SMS",
+        sourceRuleBtnMuteAppPush = "🔕 Mute App Push",
+        sourceRuleBtnMuteApp = "🚫 Mute Entire App",
+        dialogMuteAppTitleTemplate = "⚠️ Mute entire \"%s\" app?",
+        dialogMuteAppBodyFromPushTemplate = "Muting the entire app will fold all notifications from \"%s\"—including bills, travel orders, and important alerts—into the Low-Priority Vault.\n\nIf you only want to block ads and news, choose \"Mute App Push Only\".",
+        dialogMuteAppBodyGeneralTemplate = "Muting the entire app will fold all notifications from \"%s\"—including bills, travel orders, and important alerts—into the Low-Priority Vault, which may cause you to miss critical updates.",
+        dialogMuteAppBtnPushOnlyRecommended = "🔕 Mute App Push Only (Recommended)",
+        dialogMuteAppBtnConfirmWholeApp = "🚫 Mute Entire App Anyway",
+        dialogMuteAppBtnCancel = "Cancel",
         sourceRuleToastWhitelisted = "★ Added \"%s\" to VIP Whitelist",
         sourceRuleToastBlacklisted = "🔕 Muted \"%s\" via Blacklist",
         sourceRuleToastRemoved = "Removed rule for \"%s\"",
@@ -1679,13 +1731,26 @@ val SvStrings = AppStrings(
         smsPromoCardTitleTemplate = "%s Reklam-SMS",
         sourceRuleLabelContact = "Kontakt:",
         sourceRuleLabelGroup = "Grupp:",
-        sourceRuleLabelChannel = "Källa:",
-        sourceRuleLabelPushTrack = "Flöde:",
+        sourceRuleLabelEmailSender = "Avsändare:",
+        sourceRuleLabelChannel = "Kanal:",
+        sourceRuleLabelServiceColumn = "Kategori:",
+        sourceRuleLabelPushTrack = "Push:",
+        sourceRuleLabelApp = "App:",
         sourceRuleBtnWhitelist = "★ VIP",
-        sourceRuleBtnBlacklist = "🔕 Tysta",
-        sourceRuleBtnMutePush = "🔕 Tysta flöde",
-        sourceRuleBtnMuteChannelItem = "🔕 Tysta källa",
-        sourceRuleBtnMuteApp = "🚫 Tysta app",
+        sourceRuleBtnMuteContact = "🔕 Tysta kontakt",
+        sourceRuleBtnMuteGroup = "🔕 Tysta grupp",
+        sourceRuleBtnMuteEmailSender = "🔕 Tysta avsändare",
+        sourceRuleBtnMuteChannel = "🔕 Tysta kanal",
+        sourceRuleBtnMuteServiceColumn = "🔕 Tysta kategori",
+        sourceRuleBtnMuteSmsBrand = "🔕 Tysta märkes-SMS",
+        sourceRuleBtnMuteAppPush = "🔕 Tysta app-push",
+        sourceRuleBtnMuteApp = "🚫 Tysta hela appen",
+        dialogMuteAppTitleTemplate = "⚠️ Tysta hela appen \"%s\"?",
+        dialogMuteAppBodyFromPushTemplate = "Om du tystar hela appen fälls alla aviseringar från \"%s\"—inklusive fakturor, bokningar och viktiga meddelanden—in i lågprioritetsvalvet.\n\nOm du bara vill blockera reklam och nyheter, välj \"Tysta endast app-push\".",
+        dialogMuteAppBodyGeneralTemplate = "Om du tystar hela appen fälls alla aviseringar från \"%s\"—inklusive fakturor, bokningar och viktiga meddelanden—in i lågprioritetsvalvet, vilket kan göra att du missar viktig information.",
+        dialogMuteAppBtnPushOnlyRecommended = "🔕 Tysta endast app-push (Rekommenderas)",
+        dialogMuteAppBtnConfirmWholeApp = "🚫 Tysta hela appen ändå",
+        dialogMuteAppBtnCancel = "Avbryt",
         sourceRuleToastWhitelisted = "★ Lade till \"%s\" i VIP-listan",
         sourceRuleToastBlacklisted = "🔕 Tystade \"%s\" via svartlistan",
         sourceRuleToastRemoved = "Tog bort regel för \"%s\"",
