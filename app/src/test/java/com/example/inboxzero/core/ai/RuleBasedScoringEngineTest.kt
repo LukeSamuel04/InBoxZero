@@ -1065,4 +1065,175 @@ class RuleBasedScoringEngineTest {
             )
         )
     }
+
+    @Test
+    fun topologicalCategoryLock_locksWorkImAndRealGroupsWhilePreservingWeChatPromoPenetration() {
+        // 1. 真实生活/业主微信群 (messageType = 2)：无论群内发物业通知、团购领券还是讨论验证码，Stage 1 与 Stage 4 均严锁在 CHAT
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 2,
+                groupName = "亿城嘉园业主群",
+                senderName = "物业管家",
+                content = "明天上午9点工程部保养3号楼电梯，暂停供电半小时。"
+            )
+        )
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 2,
+                groupName = "亿城嘉园业主群",
+                senderName = "果蔬团长",
+                content = "新鲜蜜橘子限时特卖 0.99元/斤，戳此领券接龙！"
+            )
+        )
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 2,
+                groupName = "家庭相亲相爱群",
+                senderName = "老妈",
+                content = "刚收到的电视登录验证码是多少发群里一下"
+            )
+        )
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.tencent.mm",
+                sessionMessageType = 2,
+                candidateCategory = AppCategory.FEED,
+                title = "亿城嘉园业主群",
+                senderName = "果蔬团长",
+                groupName = "亿城嘉园业主群"
+            )
+        )
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.tencent.mm",
+                sessionMessageType = 2,
+                candidateCategory = AppCategory.SERVICE,
+                title = "亿城嘉园业主群",
+                senderName = "物业管家",
+                groupName = "亿城嘉园业主群"
+            )
+        )
+
+        // 2. 微信内的工作/班级群 (messageType = 2)：即使群内有人发优惠券触发高 spamConfidence 判为 FEED，也会收敛回 WORK
+        assertEquals(
+            AppCategory.WORK,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.mm",
+                messageType = 2,
+                groupName = "项目日常报账群",
+                senderName = "同事小李",
+                content = "下午茶瑞幸领券拼单啦，顺便提醒大家交发票"
+            )
+        )
+        assertEquals(
+            AppCategory.WORK,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.tencent.mm",
+                sessionMessageType = 2,
+                candidateCategory = AppCategory.FEED,
+                title = "23级软工2班通知群",
+                senderName = "班长",
+                groupName = "23级软工2班通知群"
+            )
+        )
+
+        // 3. 专职办公 IM（企业微信、钉钉、飞书）：messageType = 1 与 2 均 100% 锁死 WORK；messageType = 3 单向播报允许进 FEED
+        assertTrue(AppCategory.isDedicatedWorkImPackage("com.tencent.wework"))
+        assertTrue(AppCategory.isDedicatedWorkImPackage("com.alibaba.android.rimet"))
+        assertTrue(AppCategory.isDedicatedWorkImPackage("com.ss.android.lark"))
+        assertFalse(AppCategory.isDedicatedWorkImPackage("com.tencent.androidqqmail"))
+        assertFalse(AppCategory.isDedicatedWorkImPackage("com.microsoft.office.outlook"))
+
+        assertEquals(
+            AppCategory.WORK,
+            AppCategory.inferCategory(
+                packageName = "com.tencent.wework",
+                messageType = 1,
+                senderName = "张工",
+                content = "测试服登录验证码是 482910，另外楼下咖啡领券打折"
+            )
+        )
+        assertEquals(
+            AppCategory.WORK,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.tencent.wework",
+                sessionMessageType = 1,
+                candidateCategory = AppCategory.FEED,
+                title = "张工",
+                senderName = "张工"
+            )
+        )
+        assertEquals(
+            AppCategory.FEED,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.alibaba.android.rimet",
+                sessionMessageType = 3,
+                candidateCategory = AppCategory.FEED,
+                title = "钉钉运动",
+                senderName = "钉钉运动"
+            )
+        )
+
+        // 4. 真人普通手机号点对点短信 (messageType = 1) 严锁在 {CHAT, WORK}，不因提到快递/优惠券误入 SERVICE / FEED
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.inferCategory(
+                packageName = "com.hihonor.mms",
+                messageType = 1,
+                senderName = "+8613800138000",
+                content = "我帮你把顺丰快递放丰巢驿站了，记得领券"
+            )
+        )
+        assertEquals(
+            AppCategory.CHAT,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.huawei.message",
+                sessionMessageType = 1,
+                candidateCategory = AppCategory.SERVICE,
+                title = "+8613800138000",
+                senderName = "+8613800138000"
+            )
+        )
+
+        // 5. 个人微信伪装单聊的私域营销号 (messageType = 1) 保持穿透至 FEED；专职短视频/内容社区应用绝不反向误入 CHAT
+        assertEquals(
+            AppCategory.FEED,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.tencent.mm",
+                sessionMessageType = 1,
+                candidateCategory = AppCategory.FEED,
+                title = "肯悦K店长",
+                senderName = "肯悦K店长"
+            )
+        )
+        assertEquals(
+            AppCategory.FEED,
+            AppCategory.inferCategory(
+                packageName = "com.xingin.xhs",
+                messageType = 2,
+                groupName = "小红书穿搭群",
+                senderName = "薯队长",
+                content = "欢迎进群交流穿搭"
+            )
+        )
+        assertEquals(
+            AppCategory.FEED,
+            AppCategory.clampSessionCategoryByTopology(
+                packageName = "com.xingin.xhs",
+                sessionMessageType = 2,
+                candidateCategory = AppCategory.FEED,
+                title = "小红书穿搭群",
+                senderName = "薯队长",
+                groupName = "小红书穿搭群"
+            )
+        )
+    }
 }

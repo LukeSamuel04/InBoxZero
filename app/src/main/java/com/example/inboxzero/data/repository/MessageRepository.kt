@@ -252,6 +252,16 @@ class MessageRepository(
         }
     }
 
+    suspend fun syncActiveSessionCategory(
+        sessionId: String,
+        categoryCode: Int
+    ) {
+        messageDao.syncActiveSessionCategory(
+            sessionId = sessionId,
+            categoryCode = categoryCode
+        )
+    }
+
     suspend fun demoteExpiredTimeSensitiveMessages(
         nowMillis: Long = System.currentTimeMillis()
     ): Int {
@@ -587,11 +597,20 @@ class MessageRepository(
                     latestEntity.senderInfo.groupName
                 }
 
+                val resolvedSessionCategory = AppCategory.clampSessionCategoryByTopology(
+                    packageName = latestEntity.packageName,
+                    sessionMessageType = resolvedSessionMessageType,
+                    candidateCategory = AppCategory.fromCode(latestEntity.appCategory),
+                    title = latestEntity.title,
+                    senderName = latestEntity.senderInfo.senderName,
+                    groupName = resolvedGroupName
+                )
+
                 InboxSession(
                     sessionId = sessionId,
                     packageName = latestEntity.packageName,
                     appDisplayName = resolveAppDisplayName(latestEntity.packageName),
-                    appCategory = AppCategory.fromCode(latestEntity.packageName.let { latestEntity.appCategory }),
+                    appCategory = resolvedSessionCategory,
                     latestPostTime = activeInstantEntity?.postTime ?: latestEntity.postTime,
                     latestArchivedAt = latestArchivedAt,
                     messageType = resolvedSessionMessageType,
