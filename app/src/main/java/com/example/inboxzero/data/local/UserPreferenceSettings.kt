@@ -127,6 +127,17 @@ class UserPreferenceSettings(context: Context) {
 
     fun setDeveloperModeEnabled(enabled: Boolean) = setShowAllChannelsDebug(enabled)
 
+    // --- 5b. 国产 ROM 自启动与后台卡片锁定指引自查确认标记 ---
+    private val _isKeepAliveGuideConfirmed = MutableStateFlow(
+        prefs.getBoolean(KEY_KEEP_ALIVE_GUIDE_CONFIRMED, false)
+    )
+    val isKeepAliveGuideConfirmed: StateFlow<Boolean> = _isKeepAliveGuideConfirmed.asStateFlow()
+
+    fun setKeepAliveGuideConfirmed(confirmed: Boolean) {
+        _isKeepAliveGuideConfirmed.value = confirmed
+        prefs.edit().putBoolean(KEY_KEEP_ALIVE_GUIDE_CONFIRMED, confirmed).apply()
+    }
+
     /**
      * 获取或首次生成仅驻留本机的 256-bit 随机脱敏密钥（绝不随任何日志或导出包外发）：
      * 供 `STUDY_ANONYMIZED` 模式对会话主键、发送者、群组名与规则词条执行单向一致性 `HMAC-SHA256` 匿名化。
@@ -538,6 +549,7 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_FONT_SCALE_INDEX = "pref_font_scale_index"
         private const val KEY_AI_ENGINE = "pref_ai_engine_enabled"
         private const val KEY_DEVELOPER_MODE_ENABLED = "pref_developer_mode_enabled"
+        private const val KEY_KEEP_ALIVE_GUIDE_CONFIRMED = "pref_keep_alive_guide_confirmed"
         private const val KEY_STUDY_ANONYMIZATION_SALT = "pref_study_anonymization_salt_hex"
         private const val KEY_SELECTED_ENDPOINT_CHANNEL = "pref_selected_endpoint_channel"
         private const val KEY_CACHED_LOCAL_MODELS = "pref_cached_local_models"

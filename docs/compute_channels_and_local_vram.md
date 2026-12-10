@@ -19,7 +19,7 @@
 - **默认降噪裁剪**（`AiEndpointConfig.visibleEndpointChannels`，`showAllDebug = false`）：
   - **模拟器环境**：仅展示 `[模拟器直连 (默认), 线上 API]`（隐藏在模拟器内无意义的 `USB 隧道` 与虚拟 NAT `局域网`）；
   - **物理真机环境**：仅展示 `[线上 API (默认), 局域网]`（隐藏真机无法路由的 `模拟器直连` 以及普通受试者无法独立配置的 `USB 隧道`）。
-- **开发者模式强制全显**：在「设置 → 实验数据与存储」中确认开启 **「开发者模式」** 后，解除环境裁剪展示全部 4 个通道（并同步解锁含明文的原始排障诊断包导出，详见 [developer_mode_and_data_export.md](./developer_mode_and_data_export.md)）；关闭开发者模式时若原选中通道被隐藏，`resolveVisibleChannel` 自动平滑收敛回当前环境默认首选通道。
+- **开发者模式强制全显**：在「设置 → 服务与权限」中确认开启 **「开发者模式」** 后，解除环境裁剪展示全部 4 个通道（并同步解锁含明文的原始排障诊断包导出，详见 [developer_mode_and_data_export.md](./developer_mode_and_data_export.md)）；关闭开发者模式时若原选中通道被隐藏，`resolveVisibleChannel` 自动平滑收敛回当前环境默认首选通道。
 
 ---
 

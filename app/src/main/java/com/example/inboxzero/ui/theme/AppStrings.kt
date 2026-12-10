@@ -27,11 +27,30 @@ data class SettingsBaseStrings(
     val sectionService: String,
     val summaryServiceLeft: String,
     val itemNotificationService: String,
-    val itemNotificationServiceSub: String,
+    val itemNotificationServiceSubOff: String,
+    val itemNotificationServiceSubOn: String,
     val statusRunning: String,
+    val statusRunningDev: String,
+    val statusKeepAlivePending: String,
     val statusUnauthorized: String,
-    val btnGrantPermission: String,
-    val btnSystemSettings: String
+    val btnGoSetup: String,
+    val itemBatteryUnrestricted: String,
+    val itemBatteryUnrestrictedSubOff: String,
+    val itemBatteryUnrestrictedSubOn: String,
+    val itemKeepAliveGuide: String,
+    val itemKeepAliveGuideSubOff: String,
+    val itemKeepAliveGuideSubOn: String,
+    val dialogKeepAliveTitleTemplate: String,
+    val dialogKeepAliveIntro: String,
+    val dialogKeepAliveStep1Title: String,
+    val dialogKeepAliveStep1Btn: String,
+    val dialogKeepAliveStep2Title: String,
+    val dialogKeepAliveBtnMarkDone: String,
+    val dialogKeepAliveBtnResetMark: String,
+    val dialogKeepAliveBtnClose: String,
+    val keepAliveVendorNames: List<String>,
+    val keepAliveVendorStep1Tips: List<String>,
+    val keepAliveVendorStep2Tips: List<String>
 )
 
 data class AiAndCloudStrings(
@@ -398,11 +417,30 @@ data class AppStrings(
     val sectionService: String get() = settingsBase.sectionService
     val summaryServiceLeft: String get() = settingsBase.summaryServiceLeft
     val itemNotificationService: String get() = settingsBase.itemNotificationService
-    val itemNotificationServiceSub: String get() = settingsBase.itemNotificationServiceSub
+    val itemNotificationServiceSubOff: String get() = settingsBase.itemNotificationServiceSubOff
+    val itemNotificationServiceSubOn: String get() = settingsBase.itemNotificationServiceSubOn
     val statusRunning: String get() = settingsBase.statusRunning
+    val statusRunningDev: String get() = settingsBase.statusRunningDev
+    val statusKeepAlivePending: String get() = settingsBase.statusKeepAlivePending
     val statusUnauthorized: String get() = settingsBase.statusUnauthorized
-    val btnGrantPermission: String get() = settingsBase.btnGrantPermission
-    val btnSystemSettings: String get() = settingsBase.btnSystemSettings
+    val btnGoSetup: String get() = settingsBase.btnGoSetup
+    val itemBatteryUnrestricted: String get() = settingsBase.itemBatteryUnrestricted
+    val itemBatteryUnrestrictedSubOff: String get() = settingsBase.itemBatteryUnrestrictedSubOff
+    val itemBatteryUnrestrictedSubOn: String get() = settingsBase.itemBatteryUnrestrictedSubOn
+    val itemKeepAliveGuide: String get() = settingsBase.itemKeepAliveGuide
+    val itemKeepAliveGuideSubOff: String get() = settingsBase.itemKeepAliveGuideSubOff
+    val itemKeepAliveGuideSubOn: String get() = settingsBase.itemKeepAliveGuideSubOn
+    val dialogKeepAliveTitleTemplate: String get() = settingsBase.dialogKeepAliveTitleTemplate
+    val dialogKeepAliveIntro: String get() = settingsBase.dialogKeepAliveIntro
+    val dialogKeepAliveStep1Title: String get() = settingsBase.dialogKeepAliveStep1Title
+    val dialogKeepAliveStep1Btn: String get() = settingsBase.dialogKeepAliveStep1Btn
+    val dialogKeepAliveStep2Title: String get() = settingsBase.dialogKeepAliveStep2Title
+    val dialogKeepAliveBtnMarkDone: String get() = settingsBase.dialogKeepAliveBtnMarkDone
+    val dialogKeepAliveBtnResetMark: String get() = settingsBase.dialogKeepAliveBtnResetMark
+    val dialogKeepAliveBtnClose: String get() = settingsBase.dialogKeepAliveBtnClose
+    val keepAliveVendorNames: List<String> get() = settingsBase.keepAliveVendorNames
+    val keepAliveVendorStep1Tips: List<String> get() = settingsBase.keepAliveVendorStep1Tips
+    val keepAliveVendorStep2Tips: List<String> get() = settingsBase.keepAliveVendorStep2Tips
     val sectionAiEngine: String get() = aiAndCloud.sectionAiEngine
     val summaryAiLeftOn: String get() = aiAndCloud.summaryAiLeftOn
     val summaryAiLeftOff: String get() = aiAndCloud.summaryAiLeftOff
@@ -744,13 +782,56 @@ val ZhStrings = AppStrings(
         settingsPageTitle = "设置",
         settingsPageSubtitle = "系统守护、推理端点与心智减负偏好",
         sectionService = "服务与权限",
-        summaryServiceLeft = "系统通知实时监听与安全入库",
+        summaryServiceLeft = "通知监听、后台保活与开发者权限",
         itemNotificationService = "通知监听服务",
-        itemNotificationServiceSub = "拦截系统通知并写入本地安全数据库",
+        itemNotificationServiceSubOff = "需授权读取系统通知，以在本地生成摘要与优先级",
+        itemNotificationServiceSubOn = "已开启实时通知监听，数据仅写入本机安全库",
         statusRunning = "● 运行中",
+        statusRunningDev = "● 运行中 · 开发者",
+        statusKeepAlivePending = "● 保活待设",
         statusUnauthorized = "● 未授权",
-        btnGrantPermission = "去开启 ▸",
-        btnSystemSettings = "系统设置 ▸"
+        btnGoSetup = "去设置 ▸",
+        itemBatteryUnrestricted = "后台无限制耗电",
+        itemBatteryUnrestrictedSubOff = "防止息屏省电冻结通知监听与云端 AI 评分",
+        itemBatteryUnrestrictedSubOn = "已豁免系统电池优化，息屏保持稳定运行",
+        itemKeepAliveGuide = "后台锁定与自启动",
+        itemKeepAliveGuideSubOff = "开启手机管家自启动并在多任务锁定卡片，防清理误杀",
+        itemKeepAliveGuideSubOn = "已确认自启动与多任务卡片锁定（点击可重看指引）",
+        dialogKeepAliveTitleTemplate = "后台保活指引（%s）",
+        dialogKeepAliveIntro = "安卓系统不允许应用通过代码直接锁住多任务卡片，请按以下两步完成一次性保活配置：",
+        dialogKeepAliveStep1Title = "① 允许自启动与后台活动",
+        dialogKeepAliveStep1Btn = "前往启动管理 / 应用设置 ▸",
+        dialogKeepAliveStep2Title = "② 多任务界面锁定卡片",
+        dialogKeepAliveBtnMarkDone = "我已完成配置",
+        dialogKeepAliveBtnResetMark = "重置未确认",
+        dialogKeepAliveBtnClose = "关闭",
+        keepAliveVendorNames = listOf(
+            "荣耀 MagicOS",
+            "华为 鸿蒙/EMUI",
+            "小米 澎湃/MIUI",
+            "vivo OriginOS",
+            "OPPO ColorOS",
+            "三星 One UI",
+            "通用 Android"
+        ),
+        keepAliveVendorStep1Tips = listOf(
+            "点击下方按钮进入手机管家「应用启动管理」，找到 InboxZero，关闭“自动管理”，手动勾选「允许自启动」与「允许后台活动」。",
+            "点击下方按钮进入手机管家「应用启动管理」，找到 InboxZero，关闭“自动管理”，手动开启「允许自启动」与「允许后台活动」。",
+            "点击下方按钮进入安全中心，开启 InboxZero 的「自启动」权限，并在省电策略中设为「无限制」。",
+            "点击下方按钮进入权限管理，开启 InboxZero 的「自启动」与「后台高耗电 / 关联启动」权限。",
+            "点击下方按钮进入应用耗电管理，开启 InboxZero 的「允许自启动」与「允许完全后台行为」。",
+            "点击下方按钮进入电池管理，确保未将 InboxZero 列入「休眠 / 深度休眠应用」，并在电池中设为「不受限制」。",
+            "点击下方按钮打开「应用信息 → 应用电池使用情况」，确认已设为「无限制」并允许后台数据连接。"
+        ),
+        keepAliveVendorStep2Tips = listOf(
+            "从屏幕底部上滑并停顿进入多任务界面 → 找到 InboxZero 卡片向下拉动（或点击卡片上方菜单选择“锁定”），右上角出现 🔒 图标即可。",
+            "从屏幕底部上滑并停顿进入多任务界面 → 将 InboxZero 卡片向下拉动松手，卡片右上角出现 🔒 图标即可。",
+            "进入多任务界面 → 长按 InboxZero 卡片，点击弹出的 🔒「锁定」按钮，防止一键清理时被误杀。",
+            "进入多任务界面 → 点击 InboxZero 卡片顶部名称右侧箭头（或下拉卡片），选择「锁定后台」出现 🔒 图标即可。",
+            "进入多任务界面 → 点击 InboxZero 卡片右上角「⋮」菜单，选择「锁定」出现 🔒 图标即可。",
+            "进入最近使用应用界面 → 点击 InboxZero 卡片上方应用图标，选择「保持打开」出现 🔒 图标即可。",
+            "在多任务界面中请避免手动划掉 InboxZero 卡片；若系统支持卡片菜单「锁定 / 保持打开」，建议一并开启。"
+        )
     ),
     aiAndCloud = AiAndCloudStrings(
         sectionAiEngine = "AI 推理与模型",
@@ -902,7 +983,7 @@ val ZhStrings = AppStrings(
         sectionData = "实验数据与存储",
         summaryDataLeft = "导出实验行为日志与数据库维护",
         summaryDataRight = "数据维护",
-        summaryDataRightDebug = "开发者模式",
+        summaryDataRightDebug = "含明文排障",
         itemExportStudyCsv = "导出脱敏实验数据 (.zip)",
         itemExportStudyCsvSub = "仅导出分类、评分与交互耗时统计，不含聊天原文、摘要或验证码",
         exportStudyBtnActionShort = "安全导出 ▸",
@@ -1120,13 +1201,56 @@ val EnStrings = AppStrings(
         settingsPageTitle = "Settings",
         settingsPageSubtitle = "System shield, AI endpoints & calm preferences",
         sectionService = "Service & Access",
-        summaryServiceLeft = "Live notification listener & local storage",
+        summaryServiceLeft = "Listener, background keep-alive & dev mode",
         itemNotificationService = "Notification Listener",
-        itemNotificationServiceSub = "Intercept notifications into local secure database",
+        itemNotificationServiceSubOff = "Grant notification access for local triage & summaries",
+        itemNotificationServiceSubOn = "Live listener active; data stays in local secure database",
         statusRunning = "● Active",
+        statusRunningDev = "● Active · Dev",
+        statusKeepAlivePending = "● Setup Needed",
         statusUnauthorized = "● Unauthorized",
-        btnGrantPermission = "Grant ▸",
-        btnSystemSettings = "System ▸"
+        btnGoSetup = "Set Up ▸",
+        itemBatteryUnrestricted = "Unrestricted Background Power",
+        itemBatteryUnrestrictedSubOff = "Prevent Doze mode from freezing listener & cloud AI scoring",
+        itemBatteryUnrestrictedSubOn = "Exempt from battery optimization for reliable background triage",
+        itemKeepAliveGuide = "Background Lock & Autostart",
+        itemKeepAliveGuideSubOff = "Allow OEM autostart & lock card in Recents against task kills",
+        itemKeepAliveGuideSubOn = "Autostart & Recents lock confirmed (tap to review guide)",
+        dialogKeepAliveTitleTemplate = "Keep-Alive Guide (%s)",
+        dialogKeepAliveIntro = "Android does not allow apps to lock Recent cards via code. Complete these two one-time steps:",
+        dialogKeepAliveStep1Title = "① Allow Autostart & Background Run",
+        dialogKeepAliveStep1Btn = "Open Startup / App Settings ▸",
+        dialogKeepAliveStep2Title = "② Lock Card in Recent Apps",
+        dialogKeepAliveBtnMarkDone = "Mark Completed",
+        dialogKeepAliveBtnResetMark = "Reset Status",
+        dialogKeepAliveBtnClose = "Close",
+        keepAliveVendorNames = listOf(
+            "HONOR MagicOS",
+            "HUAWEI HarmonyOS/EMUI",
+            "Xiaomi HyperOS/MIUI",
+            "vivo OriginOS",
+            "OPPO ColorOS",
+            "Samsung One UI",
+            "Generic Android"
+        ),
+        keepAliveVendorStep1Tips = listOf(
+            "Tap below to open App Launch manager, find InboxZero, turn off 'Manage automatically', and enable 'Auto-launch' & 'Run in background'.",
+            "Tap below to open App Launch manager, find InboxZero, turn off 'Manage automatically', and enable 'Auto-launch' & 'Run in background'.",
+            "Tap below to open Security Autostart, enable Autostart for InboxZero, and set Battery Saver to 'No restrictions'.",
+            "Tap below to open Permission Manager and enable 'Autostart' & 'High background power usage' for InboxZero.",
+            "Tap below to open Battery / App Management and enable 'Auto-launch' & 'Allow background activity' for InboxZero.",
+            "Tap below to open Battery settings, ensure InboxZero is not in Deep Sleeping apps, and set battery usage to 'Unrestricted'.",
+            "Tap below to open App Info → App Battery Usage, confirm 'Unrestricted' is selected and background data is allowed."
+        ),
+        keepAliveVendorStep2Tips = listOf(
+            "Swipe up and hold to enter Recents → pull down on the InboxZero card (or tap its menu → Lock) until the 🔒 icon appears.",
+            "Swipe up and hold to enter Recents → pull down on the InboxZero card and release until the 🔒 icon appears.",
+            "Open Recents → long-press the InboxZero card and tap the 🔒 Lock icon to protect it from Clear All.",
+            "Open Recents → tap the arrow next to InboxZero at the top of the card and select 'Lock' (🔒).",
+            "Open Recents → tap the '⋮' menu at the top-right of the InboxZero card and select 'Lock' (🔒).",
+            "Open Recents → tap the app icon above the InboxZero card and select 'Keep open' (🔒).",
+            "Avoid swiping InboxZero away in Recent Apps; if your launcher offers a 'Lock / Keep open' card menu option, enable it."
+        )
     ),
     aiAndCloud = AiAndCloudStrings(
         sectionAiEngine = "AI Engine & Models",
@@ -1278,7 +1402,7 @@ val EnStrings = AppStrings(
         sectionData = "Study Data & Storage",
         summaryDataLeft = "CSV Export & Database Maintenance",
         summaryDataRight = "Data Tools",
-        summaryDataRightDebug = "Dev Mode",
+        summaryDataRightDebug = "Raw Export On",
         itemExportStudyCsv = "Export Anonymized Study Data (.zip)",
         itemExportStudyCsvSub = "Exports category, scores & dwell time only — zero chat text, summaries, or codes",
         exportStudyBtnActionShort = "Safe Export ▸",
@@ -1496,13 +1620,56 @@ val SvStrings = AppStrings(
         settingsPageTitle = "Inställningar",
         settingsPageSubtitle = "Systemskydd, AI-anslutning & lugna val",
         sectionService = "Tjänst & Åtkomst",
-        summaryServiceLeft = "Realtidslyssnare & lokal säker lagring",
+        summaryServiceLeft = "Aviseringstjänst, bakgrundsskydd & utv.-läge",
         itemNotificationService = "Aviseringstjänst",
-        itemNotificationServiceSub = "Fånga och spara aviseringar i lokal säker databas",
+        itemNotificationServiceSubOff = "Tillåt aviseringsåtkomst för lokal prioritering & sammanfattning",
+        itemNotificationServiceSubOn = "Realtidslyssnare aktiv; data sparas endast lokalt",
         statusRunning = "● Aktiv",
+        statusRunningDev = "● Aktiv · Utv.",
+        statusKeepAlivePending = "● Skydd saknas",
         statusUnauthorized = "● Ej behörig",
-        btnGrantPermission = "Tillåt ▸",
-        btnSystemSettings = "System ▸"
+        btnGoSetup = "Ställ in ▸",
+        itemBatteryUnrestricted = "Obegränsad bakgrundsström",
+        itemBatteryUnrestrictedSubOff = "Förhindra att viloläge fryser aviseringstjänst & moln-AI",
+        itemBatteryUnrestrictedSubOn = "Undantagen från batterioptimering i bakgrunden",
+        itemKeepAliveGuide = "Bakgrundslås & Autostart",
+        itemKeepAliveGuideSubOff = "Tillåt autostart & lås kortet i Senaste appar mot rensning",
+        itemKeepAliveGuideSubOn = "Autostart & kortlås bekräftat (tryck för att visa guide)",
+        dialogKeepAliveTitleTemplate = "Bakgrundsguide (%s)",
+        dialogKeepAliveIntro = "Android tillåter inte appar att låsa kort via kod. Utför dessa två engångssteg:",
+        dialogKeepAliveStep1Title = "① Tillåt autostart & bakgrundsaktivitet",
+        dialogKeepAliveStep1Btn = "Öppna Autostart / Appinfo ▸",
+        dialogKeepAliveStep2Title = "② Lås kortet i Senaste appar",
+        dialogKeepAliveBtnMarkDone = "Markera klar",
+        dialogKeepAliveBtnResetMark = "Återställ",
+        dialogKeepAliveBtnClose = "Stäng",
+        keepAliveVendorNames = listOf(
+            "HONOR MagicOS",
+            "HUAWEI HarmonyOS/EMUI",
+            "Xiaomi HyperOS/MIUI",
+            "vivo OriginOS",
+            "OPPO ColorOS",
+            "Samsung One UI",
+            "Generisk Android"
+        ),
+        keepAliveVendorStep1Tips = listOf(
+            "Tryck nedan för att öppna Appstart, hitta InboxZero, stäng av 'Hantera automatiskt' och aktivera 'Autostart' & 'Kör i bakgrunden'.",
+            "Tryck nedan för att öppna Appstart, hitta InboxZero, stäng av 'Hantera automatiskt' och aktivera 'Autostart' & 'Kör i bakgrunden'.",
+            "Tryck nedan för att öppna Säkerhet → Autostart, aktivera för InboxZero och välj 'Inga begränsningar' under batteri.",
+            "Tryck nedan för att öppna Behörigheter och aktivera 'Autostart' & 'Hög bakgrundsförbrukning' för InboxZero.",
+            "Tryck nedan för att öppna Batteri / Apphantering och aktivera 'Autostart' & 'Bakgrundsaktivitet' för InboxZero.",
+            "Tryck nedan för att öppna Batteri, kontrollera att InboxZero inte ligger under Djupvila och välj 'Obegränsad'.",
+            "Tryck nedan för att öppna Appinfo → Batterianvändning, välj 'Obegränsad' och tillåt bakgrundsdata."
+        ),
+        keepAliveVendorStep2Tips = listOf(
+            "Svep upp och håll kvar till Senaste appar → dra nedåt på InboxZero-kortet tills låsikonen 🔒 visas.",
+            "Svep upp och håll kvar till Senaste appar → dra nedåt på InboxZero-kortet och släpp tills 🔒 visas.",
+            "Öppna Senaste appar → håll ned på InboxZero-kortet och tryck på låsikonen 🔒.",
+            "Öppna Senaste appar → tryck på pilen vid InboxZero högst upp på kortet och välj 'Lås' (🔒).",
+            "Öppna Senaste appar → tryck på '⋮' uppe till höger på InboxZero-kortet och välj 'Lås' (🔒).",
+            "Öppna Senaste appar → tryck på appikonen ovanför InboxZero-kortet och välj 'Håll öppen' (🔒).",
+            "Undvik att svepa bort InboxZero i Senaste appar; aktivera 'Lås / Håll öppen' om din telefon stöder det."
+        )
     ),
     aiAndCloud = AiAndCloudStrings(
         sectionAiEngine = "AI-motor & Modeller",
@@ -1654,7 +1821,7 @@ val SvStrings = AppStrings(
         sectionData = "Studiedata & Lagring",
         summaryDataLeft = "CSV-export & databasunderhåll",
         summaryDataRight = "Dataverktyg",
-        summaryDataRightDebug = "Utvecklarläge",
+        summaryDataRightDebug = "Råexport på",
         itemExportStudyCsv = "Exportera anonymiserad studiedata (.zip)",
         itemExportStudyCsvSub = "Endast kategori, poäng & tidsstatistik — ingen chatttext, sammanfattning eller koder",
         exportStudyBtnActionShort = "Säker export ▸",

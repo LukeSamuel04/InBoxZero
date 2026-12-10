@@ -1,6 +1,6 @@
 # InBoxZero 开发者模式门控与实验数据导出规范（脱敏科研包 vs 原始排障包）
 
-> **文档定位**：完整定义「设置 → 实验数据与存储」中的 **开发者模式（Developer Mode）** 双重门控规则，以及 **非开发者模式（正式受试者实验态 `STUDY_ANONYMIZED`）** 与 **开发者模式（研究者本地联调态 `DIAGNOSTIC_RAW`）** 两种导出压缩包的文件结构、密码学脱敏机制与逐列字段字典。交互耗时遥测公式请配合参阅同目录下的 [analytics_telemetry_and_time_models.md](./analytics_telemetry_and_time_models.md)。
+> **文档定位**：完整定义「设置 → 服务与权限」中的 **开发者模式（Developer Mode）** 双重门控规则，以及「设置 → 实验数据与存储」在 **非开发者模式（正式受试者实验态 `STUDY_ANONYMIZED`）** 与 **开发者模式（研究者本地联调态 `DIAGNOSTIC_RAW`）** 下的两种导出压缩包文件结构、密码学脱敏机制与逐列字段字典。交互耗时遥测公式请配合参阅同目录下的 [analytics_telemetry_and_time_models.md](./analytics_telemetry_and_time_models.md)。
 
 ---
 
@@ -15,7 +15,7 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 | **适用对象** | 参与正式野外用户实验（Field Study）的受试者 | 研究者本人 / 开发者（调试解析器与跨端算力） |
 | **物理真机可见算力通道** | 仅展示 **`线上 API`（默认首选）** + **`局域网`**<br>*(自动隐藏需电脑执行 `adb reverse` 的 `USB 隧道` 与 `模拟器直连`)* | 完整展示全部 **4 个通道**：<br>`模拟器直连` / `USB 隧道` / `局域网` / `线上 API` |
 | **模拟器可见算力通道** | 仅展示 **`模拟器直连`（默认首选）** + **`线上 API`** | 完整展示全部 **4 个通道** |
-| **开启防误触保护** | — | 拨动开启时弹出隐私风险确认弹窗，确认后模块徽章变为紫色 `开发者模式` |
+| **开启位置与防误触保护** | 开关收纳于「设置 → 服务与权限」底部（远离数据导出按钮，防止受试者导出时误触） | 拨动开启时弹出隐私风险确认弹窗，确认后「服务与权限」徽章变为紫色 `● 运行中 · 开发者`，「实验数据与存储」徽章变为 `含明文排障` |
 | **允许导出的数据包** | **仅限脱敏实验包 (`STUDY_ANONYMIZED`)**<br>底层调用 `exportDiagnosticZip()` 会直接抛出 `SecurityException` 拒绝执行 | 同时保留 **脱敏实验包 (`STUDY_ANONYMIZED`)** 与 **原始排障诊断包 (`DIAGNOSTIC_RAW`，含明文)** 两个独立入口 |
 | **导出 ZIP 文件名前缀** | `InboxZero_STUDY_v<版本>_<品牌-型号>_<起止日期>_exp<时间戳>.zip` | `InboxZero_DIAG_v<版本>_<品牌-型号>_<起止日期>_exp<时间戳>.zip` |
 | **典型包体积（以 1,000 条通知计）** | 约 **`30 ~ 45 KB`**（纯结构化统计文本） | 约 **`2.5 ~ 5.0 MB`**（含冷库原始 Bundle 与 SQLite 快照） |
@@ -62,7 +62,7 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 - `exportMode`：固定为 `"STUDY_ANONYMIZED"`。
 - `privacyGuarantee`：脱敏算法与零明文隐私声明字符串。
 - `exportedAtMillis` / `exportedAtIso`：导出时刻毫秒时间戳与带时区 ISO-8601 字符串。
-- `app`：`packageName`、`versionName`（如 `"1.4"`）、`versionCode`（如 `5`）、`buildType`、`roomDatabaseVersion`（如 `10`）、`isNotificationListenerEnabled`、`isDeveloperModeEnabled`（`false`）。
+- `app`：`packageName`、`versionName`（如 `"1.4"`）、`versionCode`（如 `5`）、`buildType`、`roomDatabaseVersion`（如 `10`）、`isNotificationListenerEnabled`、`isBatteryOptimizationIgnored`（是否已开启后台无限制耗电 / 忽略系统电池优化）、`isKeepAliveGuideConfirmed`（是否已确认分品牌后台自启动与卡片锁定指引）、`isDeveloperModeEnabled`（`false`）。
 - `device`：`manufacturer`、`brand`、`model`、`androidRelease`、`sdkInt`、`locale`（不含具体 ROM 小版本指纹）。
 - `experimentSettings`：导出时刻的实验控制变量快照：
   - `isAiEngineEnabled`（`true`=AI 实验组，`false`=Baseline 纯时间序对照组）

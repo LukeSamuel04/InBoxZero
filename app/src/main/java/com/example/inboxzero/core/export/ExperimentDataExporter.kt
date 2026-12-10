@@ -13,6 +13,7 @@ import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionD
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
+import com.example.inboxzero.core.system.BackgroundKeepAliveHelper
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
@@ -658,6 +659,11 @@ object ExperimentDataExporter {
                     put("buildType", BuildConfig.BUILD_TYPE)
                     put("roomDatabaseVersion", roomDatabaseVersion)
                     put("isNotificationListenerEnabled", listenerEnabled)
+                    put(
+                        "isBatteryOptimizationIgnored",
+                        BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(app)
+                    )
+                    put("isKeepAliveGuideConfirmed", prefs.isKeepAliveGuideConfirmed.value)
                     put("isDeveloperModeEnabled", prefs.isDeveloperModeEnabled.value)
                 }
             )
