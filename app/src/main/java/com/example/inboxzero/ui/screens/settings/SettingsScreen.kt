@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -134,7 +135,9 @@ fun SettingsScreen(
     // 4. AI 当前展示模型简述同步与全量数据导出状态锁
     var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
-    var isExportingData by remember { mutableStateOf(false) }
+    var showDevModeConfirmDialog by remember { mutableStateOf(false) }
+    var isExportingStudyData by remember { mutableStateOf(false) }
+    var isExportingRawData by remember { mutableStateOf(false) }
 
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -577,35 +580,26 @@ fun SettingsScreen(
 
                 SettingItemDivider()
 
-                SettingSwitchItem(
-                    title = strings.itemDebugAllChannels,
-                    subtitle = strings.itemDebugAllChannelsSub,
-                    isChecked = isDebugAllChannels,
-                    onCheckedChange = { viewModel.setShowAllChannelsDebug(it) }
-                )
-
-                SettingItemDivider()
-
+                // 正式实验默认入口：100% 脱敏加盐导出（零原文、零摘要、零提取码、零 SQLite 快照）
                 SettingItemBase(
-                    title = strings.itemExportCsv,
-                    subtitle = strings.itemExportCsvSub,
+                    title = strings.itemExportStudyCsv,
+                    subtitle = strings.itemExportStudyCsvSub,
                     onClick = {
-                        if (isExportingData) return@SettingItemBase
-                        isExportingData = true
+                        if (isExportingStudyData || isExportingRawData) return@SettingItemBase
+                        isExportingStudyData = true
                         coroutineScope.launch {
                             try {
-                                val archive = ExperimentDataExporter.exportDiagnosticZip(context)
+                                val archive = ExperimentDataExporter.exportStudyAnonymizedZip(context)
                                 val okMsg = String.format(
                                     java.util.Locale.getDefault(),
-                                    strings.toastExportReadyTemplate,
-                                    archive.totalMessages,
-                                    archive.totalRawLogs
+                                    strings.toastExportStudyReadyTemplate,
+                                    archive.totalMessages
                                 )
                                 Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
                                 val chooserIntent = ExperimentDataExporter.createShareChooserIntent(
                                     context = context,
                                     archive = archive,
-                                    chooserTitle = strings.exportShareChooserTitle
+                                    chooserTitle = strings.exportStudyShareChooserTitle
                                 )
                                 context.startActivity(chooserIntent)
                             } catch (e: Exception) {
@@ -616,7 +610,7 @@ fun SettingsScreen(
                                 )
                                 Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
                             } finally {
-                                isExportingData = false
+                                isExportingStudyData = false
                             }
                         }
                     },
@@ -625,30 +619,117 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(
-                                    MorandiAmber.copy(alpha = if (isExportingData) 0.08f else 0.14f)
+                                    MorandiGreen.copy(alpha = if (isExportingStudyData) 0.08f else 0.14f)
                                 )
                                 .border(
                                     0.8.dp,
-                                    MorandiAmber.copy(alpha = if (isExportingData) 0.22f else 0.42f),
+                                    MorandiGreen.copy(alpha = if (isExportingStudyData) 0.24f else 0.48f),
                                     RoundedCornerShape(7.dp)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = if (isExportingData) {
+                                text = if (isExportingStudyData) {
                                     strings.exportBtnBuildingShort
                                 } else {
-                                    strings.exportBtnActionShort
+                                    strings.exportStudyBtnActionShort
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface.copy(
-                                    alpha = if (isExportingData) 0.55f else 0.88f
-                                )
+                                color = if (isExportingStudyData) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                } else {
+                                    MorandiGreen
+                                }
                             )
                         }
                     }
                 )
+
+                SettingItemDivider()
+
+                SettingSwitchItem(
+                    title = strings.itemDebugAllChannels,
+                    subtitle = strings.itemDebugAllChannelsSub,
+                    isChecked = isDebugAllChannels,
+                    onCheckedChange = { nextEnabled ->
+                        if (nextEnabled) {
+                            showDevModeConfirmDialog = true
+                        } else {
+                            viewModel.setShowAllChannelsDebug(false)
+                        }
+                    }
+                )
+
+                AnimatedVisibility(visible = isDebugAllChannels) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SettingItemDivider()
+
+                        SettingItemBase(
+                            title = strings.itemExportCsv,
+                            subtitle = strings.itemExportCsvSub,
+                            onClick = {
+                                if (isExportingRawData || isExportingStudyData) return@SettingItemBase
+                                isExportingRawData = true
+                                coroutineScope.launch {
+                                    try {
+                                        val archive = ExperimentDataExporter.exportDiagnosticZip(context)
+                                        val okMsg = String.format(
+                                            java.util.Locale.getDefault(),
+                                            strings.toastExportReadyTemplate,
+                                            archive.totalMessages,
+                                            archive.totalRawLogs
+                                        )
+                                        Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
+                                        val chooserIntent = ExperimentDataExporter.createShareChooserIntent(
+                                            context = context,
+                                            archive = archive,
+                                            chooserTitle = strings.exportShareChooserTitle
+                                        )
+                                        context.startActivity(chooserIntent)
+                                    } catch (e: Exception) {
+                                        val errMsg = String.format(
+                                            java.util.Locale.getDefault(),
+                                            strings.toastExportFailedTemplate,
+                                            e.message ?: "Unknown error"
+                                        )
+                                        Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isExportingRawData = false
+                                    }
+                                }
+                            },
+                            trailingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(
+                                            MorandiAmber.copy(alpha = if (isExportingRawData) 0.08f else 0.14f)
+                                        )
+                                        .border(
+                                            0.8.dp,
+                                            MorandiAmber.copy(alpha = if (isExportingRawData) 0.22f else 0.42f),
+                                            RoundedCornerShape(7.dp)
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = if (isExportingRawData) {
+                                            strings.exportBtnBuildingShort
+                                        } else {
+                                            strings.exportBtnActionShort
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(
+                                            alpha = if (isExportingRawData) 0.55f else 0.88f
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
 
                 SettingItemDivider()
 
@@ -662,6 +743,52 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(96.dp))
+    }
+
+    if (showDevModeConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDevModeConfirmDialog = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = strings.dialogDevModeTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = strings.dialogDevModeMessage,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDevModeConfirmDialog = false
+                        viewModel.setShowAllChannelsDebug(true)
+                    }
+                ) {
+                    Text(
+                        text = strings.dialogDevModeConfirm,
+                        color = MorandiPurple,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDevModeConfirmDialog = false }) {
+                    Text(
+                        text = strings.dialogDevModeCancel,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        )
     }
 
     if (showClearConfirmDialog) {

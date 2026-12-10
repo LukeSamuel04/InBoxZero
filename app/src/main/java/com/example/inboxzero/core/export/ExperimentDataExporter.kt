@@ -9,10 +9,16 @@ import androidx.core.content.FileProvider
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.InboxZeroApplication
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
+import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
 import com.example.inboxzero.data.model.AppCategory
+import com.example.inboxzero.data.model.RuleTargetType
+import com.example.inboxzero.data.repository.RuleRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -31,6 +37,8 @@ import java.util.Locale
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * 实验数据导出隐私级别（支持分阶段科研部署）：
@@ -51,7 +59,8 @@ data class ExportedDiagnosticArchive(
     val seedSimulatedMessages: Int,
     val totalRawLogs: Int,
     val totalInterceptRules: Int,
-    val dbSnapshotIncluded: Boolean
+    val dbSnapshotIncluded: Boolean,
+    val privacyMode: ExportPrivacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW
 )
 
 /**
@@ -77,12 +86,195 @@ object ExperimentDataExporter {
     private const val ENTRY_RULES_CSV = "05_intercept_rules.csv"
     private const val ENTRY_DB_SNAPSHOT = "06_inboxzero_db_snapshot.sqlite"
 
-    suspend fun exportDiagnosticZip(
+    private const val ENTRY_STUDY_MANIFEST = "01_study_manifest.json"
+    private const val ENTRY_STUDY_MESSAGES_CSV = "02_messages_anonymized.csv"
+    private const val ENTRY_STUDY_RULES_CSV = "03_rules_anonymized.csv"
+    private const val HMAC_ALGORITHM = "HmacSHA256"
+    private const val HEX_CHARS = "0123456789abcdef"
+
+    /**
+     * 正式用户实验默认安全导出 (`STUDY_ANONYMIZED`)：
+     * - 使用仅驻留本机的 256-bit 随机盐对会话/发送者/群组/规则标识做不可逆 `HMAC-SHA256` 令牌化；
+     * - 物理剥离所有通知标题、正文、AI 摘要、验证码数字、冷库原始抓包与 SQLite 数据库文件；
+     * - 完整保留字数长度代理特征 (`titleCharCount` / `contentCharCount` / `summaryCharCount`)、评分全链路与毫秒级停留遥测。
+     */
+    suspend fun exportStudyAnonymizedZip(
         context: Context,
         outputDirectoryOverride: File? = null
     ): ExportedDiagnosticArchive = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? InboxZeroApplication
             ?: throw IllegalStateException("InboxZeroApplication context unavailable")
+
+        val exportDir = outputDirectoryOverride ?: File(app.cacheDir, EXPORT_SUBDIR)
+        if (!exportDir.exists()) {
+            exportDir.mkdirs()
+        }
+        cleanupPreviousExports(exportDir)
+
+        val salt = app.userPreferenceSettings.getOrCreateStudyAnonymizationSalt()
+        val nowMillis = System.currentTimeMillis()
+        val fullTimeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+        val isoOffsetFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US)
+        val fileDateFmt = SimpleDateFormat("yyyyMMdd", Locale.US)
+        val fileStampFmt = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+
+        val tempZipFile = File(exportDir, "study_export_building_$nowMillis.zip.part")
+
+        var totalMessages = 0
+        var activeMessages = 0
+        var archivedMessages = 0
+        var realDeviceMessages = 0
+        var seedSimulatedMessages = 0
+        var explicitFeedbackMessages = 0
+        var earliestPostTime: Long? = null
+        var latestPostTime: Long? = null
+        val distinctSessions = HashSet<String>()
+        val countByPackage = LinkedHashMap<String, Int>()
+        var totalRules = 0
+
+        val messageDao = app.database.messageDao()
+        val ruleDao = app.database.ruleDao()
+        val repository = app.repository
+        val actualRoomVersion = runCatching {
+            app.database.openHelper.readableDatabase.version
+        }.getOrDefault(10)
+
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(tempZipFile))).use { zipOut ->
+            zipOut.setLevel(Deflater.BEST_SPEED)
+            val writer = BufferedWriter(OutputStreamWriter(zipOut, StandardCharsets.UTF_8))
+
+            // 1. 02_messages_anonymized.csv (零原文、零姓名、零提取码)
+            zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_MESSAGES_CSV))
+            writer.write("\uFEFF")
+            writer.write(ANONYMIZED_MESSAGES_CSV_HEADER)
+            writer.write("\r\n")
+
+            var lastMsgId = 0L
+            while (true) {
+                val page = messageDao.getMessagesPageByIdAsc(afterId = lastMsgId, limit = MESSAGE_PAGE_SIZE)
+                if (page.isEmpty()) break
+
+                for (entity in page) {
+                    lastMsgId = entity.id
+                    totalMessages++
+                    if (entity.interactionState.isArchived) archivedMessages++ else activeMessages++
+
+                    val isSimulated = isSimulatedSystemKey(entity.systemKey)
+                    if (isSimulated) seedSimulatedMessages++ else realDeviceMessages++
+
+                    if (entity.feedbackRecord.userFeedbackState != 0) {
+                        explicitFeedbackMessages++
+                    }
+                    distinctSessions.add(entity.sessionId)
+                    countByPackage[entity.packageName] = (countByPackage[entity.packageName] ?: 0) + 1
+
+                    earliestPostTime = earliestPostTime?.let { minOf(it, entity.postTime) } ?: entity.postTime
+                    latestPostTime = latestPostTime?.let { maxOf(it, entity.postTime) } ?: entity.postTime
+
+                    val appDisplayName = repository.resolveAppDisplayName(entity.packageName)
+                    val cols = buildAnonymizedMessageCsvColumns(
+                        e = entity,
+                        appDisplayName = appDisplayName,
+                        isRealNotification = !isSimulated,
+                        salt = salt,
+                        fmt = fullTimeFmt
+                    )
+                    writeCsvColumns(writer, cols)
+                }
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // 2. 03_rules_anonymized.csv (联系人/群组/关键词/话题规则词条均经加盐 HMAC 脱敏)
+            val allRules = ruleDao.getAllRulesSnapshot()
+            totalRules = allRules.size
+            zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_RULES_CSV))
+            writer.write("\uFEFF")
+            writer.write(ANONYMIZED_RULES_CSV_HEADER)
+            writer.write("\r\n")
+            for (rule in allRules) {
+                val cols = buildAnonymizedRuleCsvColumns(
+                    r = rule,
+                    salt = salt,
+                    fmt = fullTimeFmt
+                )
+                writeCsvColumns(writer, cols)
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // 3. 01_study_manifest.json
+            val manifestJson = buildDeviceManifestJson(
+                app = app,
+                privacyMode = ExportPrivacyMode.STUDY_ANONYMIZED,
+                roomDatabaseVersion = actualRoomVersion,
+                nowMillis = nowMillis,
+                isoOffsetFmt = isoOffsetFmt,
+                fullTimeFmt = fullTimeFmt,
+                totalMessages = totalMessages,
+                activeMessages = activeMessages,
+                archivedMessages = archivedMessages,
+                realDeviceMessages = realDeviceMessages,
+                seedSimulatedMessages = seedSimulatedMessages,
+                distinctSessionCount = distinctSessions.size,
+                explicitFeedbackMessages = explicitFeedbackMessages,
+                totalRawLogs = 0,
+                totalRules = totalRules,
+                earliestPostTime = earliestPostTime,
+                latestPostTime = latestPostTime,
+                countByPackage = countByPackage
+            )
+            zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_MANIFEST))
+            writer.write(manifestJson.toString(2))
+            writer.write("\n")
+            writer.flush()
+            zipOut.closeEntry()
+        }
+
+        val brandModelSlug = sanitizeFileSegment("${Build.MANUFACTURER}-${Build.MODEL}")
+        val spanSlug = if (earliestPostTime != null && latestPostTime != null) {
+            val startDay = fileDateFmt.format(Date(earliestPostTime))
+            val endDay = fileDateFmt.format(Date(latestPostTime))
+            if (startDay == endDay) startDay else "${startDay}-${endDay}"
+        } else {
+            "empty"
+        }
+        val exportStamp = fileStampFmt.format(Date(nowMillis))
+        val finalFileName = "InboxZero_STUDY_v${BuildConfig.VERSION_NAME}_${brandModelSlug}_${spanSlug}_exp${exportStamp}.zip"
+        val finalZipFile = File(exportDir, finalFileName)
+        if (finalZipFile.exists()) {
+            finalZipFile.delete()
+        }
+        val renamed = tempZipFile.renameTo(finalZipFile)
+        val resolvedZip = if (renamed) finalZipFile else tempZipFile
+
+        ExportedDiagnosticArchive(
+            zipFile = resolvedZip,
+            totalMessages = totalMessages,
+            activeMessages = activeMessages,
+            archivedMessages = archivedMessages,
+            realDeviceMessages = realDeviceMessages,
+            seedSimulatedMessages = seedSimulatedMessages,
+            totalRawLogs = 0,
+            totalInterceptRules = totalRules,
+            dbSnapshotIncluded = false,
+            privacyMode = ExportPrivacyMode.STUDY_ANONYMIZED
+        )
+    }
+
+    suspend fun exportDiagnosticZip(
+        context: Context,
+        outputDirectoryOverride: File? = null,
+        allowBypassDeveloperGateForDebugReceiver: Boolean = false
+    ): ExportedDiagnosticArchive = withContext(Dispatchers.IO) {
+        val app = context.applicationContext as? InboxZeroApplication
+            ?: throw IllegalStateException("InboxZeroApplication context unavailable")
+
+        if (!allowBypassDeveloperGateForDebugReceiver &&
+            !app.userPreferenceSettings.isDeveloperModeEnabled.value
+        ) {
+            throw SecurityException("开发者模式未开启，禁止导出包含个人通知原文的诊断数据包")
+        }
 
         val exportDir = outputDirectoryOverride ?: File(app.cacheDir, EXPORT_SUBDIR)
         if (!exportDir.exists()) {
@@ -267,8 +459,13 @@ object ExperimentDataExporter {
             // -----------------------------------------------------------------
             // 5. 01_device_manifest.json (设备系统环境、权限状态与分应用统计摘要)
             // -----------------------------------------------------------------
+            val actualRoomVersion = runCatching {
+                app.database.openHelper.readableDatabase.version
+            }.getOrDefault(10)
             val manifestJson = buildDeviceManifestJson(
                 app = app,
+                privacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW,
+                roomDatabaseVersion = actualRoomVersion,
                 nowMillis = nowMillis,
                 isoOffsetFmt = isoOffsetFmt,
                 fullTimeFmt = fullTimeFmt,
@@ -363,7 +560,8 @@ object ExperimentDataExporter {
             seedSimulatedMessages = seedSimulatedMessages,
             totalRawLogs = totalRawLogs,
             totalInterceptRules = totalRules,
-            dbSnapshotIncluded = dbSnapshotIncluded
+            dbSnapshotIncluded = dbSnapshotIncluded,
+            privacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW
         )
     }
 
@@ -390,6 +588,8 @@ object ExperimentDataExporter {
 
     private fun buildDeviceManifestJson(
         app: InboxZeroApplication,
+        privacyMode: ExportPrivacyMode,
+        roomDatabaseVersion: Int,
         nowMillis: Long,
         isoOffsetFmt: SimpleDateFormat,
         fullTimeFmt: SimpleDateFormat,
@@ -407,6 +607,7 @@ object ExperimentDataExporter {
         countByPackage: Map<String, Int>
     ): JSONObject {
         val prefs = app.userPreferenceSettings
+        val isAnonymized = (privacyMode == ExportPrivacyMode.STUDY_ANONYMIZED)
         val activeChannel = prefs.selectedEndpointChannel.value
         val activeModelSummary = when (activeChannel) {
             AiEndpointChannel.CLOUD_API -> {
@@ -439,7 +640,13 @@ object ExperimentDataExporter {
             }
 
         return JSONObject().apply {
-            put("exportMode", ExportPrivacyMode.DIAGNOSTIC_RAW.name)
+            put("exportMode", privacyMode.name)
+            if (isAnonymized) {
+                put(
+                    "privacyGuarantee",
+                    "Salted HMAC-SHA256 one-way tokens (256-bit local-only key). Zero raw titles, bodies, summaries, names, codes, raw extras, or SQLite snapshot included."
+                )
+            }
             put("exportedAtMillis", nowMillis)
             put("exportedAtIso", isoOffsetFmt.format(Date(nowMillis)))
             put(
@@ -449,8 +656,9 @@ object ExperimentDataExporter {
                     put("versionName", BuildConfig.VERSION_NAME)
                     put("versionCode", BuildConfig.VERSION_CODE)
                     put("buildType", BuildConfig.BUILD_TYPE)
-                    put("roomDatabaseVersion", 9)
+                    put("roomDatabaseVersion", roomDatabaseVersion)
                     put("isNotificationListenerEnabled", listenerEnabled)
+                    put("isDeveloperModeEnabled", prefs.isDeveloperModeEnabled.value)
                 }
             )
             put(
@@ -459,11 +667,13 @@ object ExperimentDataExporter {
                     put("manufacturer", Build.MANUFACTURER)
                     put("brand", Build.BRAND)
                     put("model", Build.MODEL)
-                    put("device", Build.DEVICE)
-                    put("product", Build.PRODUCT)
+                    if (!isAnonymized) {
+                        put("device", Build.DEVICE)
+                        put("product", Build.PRODUCT)
+                        put("romDisplay", Build.DISPLAY)
+                    }
                     put("androidRelease", Build.VERSION.RELEASE)
                     put("sdkInt", Build.VERSION.SDK_INT)
-                    put("romDisplay", Build.DISPLAY)
                     put("locale", Locale.getDefault().toLanguageTag())
                 }
             )
@@ -682,6 +892,245 @@ object ExperimentDataExporter {
         2 -> "CORRECTED"
         else -> "NONE"
     }
+
+    internal fun computeHmacToken(
+        salt: ByteArray,
+        domain: String,
+        rawValue: String,
+        tokenPrefix: String
+    ): String {
+        val clean = rawValue.trim()
+        if (clean.isEmpty()) return ""
+        val mac = Mac.getInstance(HMAC_ALGORITHM)
+        mac.init(SecretKeySpec(salt, HMAC_ALGORITHM))
+        val digest = mac.doFinal("$domain|$clean".toByteArray(StandardCharsets.UTF_8))
+        val hex12 = buildString(12) {
+            for (i in 0 until 6) {
+                val v = digest[i].toInt() and 0xFF
+                append(HEX_CHARS[v ushr 4])
+                append(HEX_CHARS[v and 0x0F])
+            }
+        }
+        return "${tokenPrefix}_$hex12"
+    }
+
+    internal fun classifyMessageTrackType(e: MessageEntity): String {
+        if (PrivacyRedactionDetector.isRedactedEntity(e)) return "PRIVACY_REDACTED"
+        val marker = e.senderInfo.senderId.orEmpty()
+        return when {
+            FeedAndServiceParser.isFeedPushTrack(marker) -> "FEED_PUSH"
+            SmsParser.isSmsPromoPushTrack(marker) -> "SMS_PROMO_PUSH"
+            EmailParser.isEmailPackage(e.packageName) ||
+                marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+                marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX) -> "MAIL_THREAD"
+            else -> "CONV"
+        }
+    }
+
+    internal fun buildAnonymizedMessageCsvColumns(
+        e: MessageEntity,
+        appDisplayName: String,
+        isRealNotification: Boolean,
+        salt: ByteArray,
+        fmt: SimpleDateFormat
+    ): Array<String> {
+        val isRedacted = PrivacyRedactionDetector.isRedactedEntity(e)
+        val hasExtractedCode = !e.aiMetadata.extractedCode.isNullOrBlank()
+        val titleChars = if (isRedacted) 0 else e.title.trim().length
+        val contentChars = if (isRedacted) 0 else e.content.trim().length
+        val summaryChars = e.aiMetadata.aiSummary?.trim()?.length ?: 0
+
+        val sessionToken = computeHmacToken(
+            salt = salt,
+            domain = "SESSION",
+            rawValue = e.sessionId,
+            tokenPrefix = "SES"
+        )
+        val groupToken = e.senderInfo.groupName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { g ->
+                computeHmacToken(
+                    salt = salt,
+                    domain = "GROUP",
+                    rawValue = "${e.packageName.lowercase(Locale.ROOT)}::${g.lowercase(Locale.ROOT)}",
+                    tokenPrefix = "GRP"
+                )
+            }
+            .orEmpty()
+        val senderToken = e.senderInfo.senderName
+            .trim()
+            .takeIf { it.isNotEmpty() }
+            ?.let { s ->
+                computeHmacToken(
+                    salt = salt,
+                    domain = "SENDER",
+                    rawValue = "${e.packageName.lowercase(Locale.ROOT)}::${s.lowercase(Locale.ROOT)}",
+                    tokenPrefix = "SND"
+                )
+            }
+            .orEmpty()
+
+        return arrayOf(
+            e.id.toString(),
+            if (isRealNotification) "1" else "0",
+            formatMillisOrEmpty(e.postTime, fmt),
+            e.postTime.toString(),
+            e.packageName,
+            appDisplayName,
+            e.appCategory.toString(),
+            formatCategoryLabel(e.appCategory),
+            e.senderInfo.messageType.toString(),
+            formatMessageTypeLabel(e.senderInfo.messageType),
+            classifyMessageTrackType(e),
+            sessionToken,
+            groupToken,
+            senderToken,
+            boolToDigit(e.senderInfo.isMentioned),
+            e.attachmentType.toString(),
+            boolToDigit(hasExtractedCode),
+            boolToDigit(isRedacted),
+            titleChars.toString(),
+            contentChars.toString(),
+            summaryChars.toString(),
+            e.aiMetadata.aiProcessStatus.toString(),
+            e.aiMetadata.urgencyScore?.toString().orEmpty(),
+            e.aiMetadata.aiScore?.toString().orEmpty(),
+            e.aiMetadata.spamConfidence?.let { String.format(Locale.US, "%.3f", it) }.orEmpty(),
+            e.aiMetadata.ruleScore?.toString().orEmpty(),
+            e.aiMetadata.poissonScore?.toString().orEmpty(),
+            boolToDigit(e.aiMetadata.aiInitialIsAuth),
+            boolToDigit(e.aiMetadata.isTimeSensitive),
+            e.aiMetadata.expireAt?.toString().orEmpty(),
+            boolToDigit(e.aiMetadata.isExpiredDemoted),
+            boolToDigit(e.interactionState.isBaselineSnapshot),
+            e.interactionState.thresholdSnapshot.toString(),
+            boolToDigit(e.interactionState.isRead),
+            formatMillisOrEmpty(e.interactionState.readAt, fmt),
+            e.interactionState.readAt?.toString().orEmpty(),
+            e.interactionState.viewDurationMs.toString(),
+            boolToDigit(e.interactionState.isArchived),
+            formatMillisOrEmpty(e.interactionState.archivedAt, fmt),
+            e.interactionState.archivedAt?.toString().orEmpty(),
+            boolToDigit(e.interactionState.isStarred),
+            boolToDigit(e.interactionState.isUserPromoted),
+            e.feedbackRecord.userFeedbackState.toString(),
+            formatFeedbackLabel(e.feedbackRecord.userFeedbackState),
+            e.feedbackRecord.userTargetTier?.toString().orEmpty(),
+            formatMillisOrEmpty(e.feedbackRecord.feedbackAt, fmt),
+            e.feedbackRecord.feedbackAt?.toString().orEmpty()
+        )
+    }
+
+    internal fun buildAnonymizedRuleCsvColumns(
+        r: InterceptRuleEntity,
+        salt: ByteArray,
+        fmt: SimpleDateFormat
+    ): Array<String> {
+        val actionLabel = when (r.actionType) {
+            1 -> "WHITELIST"
+            2 -> "BLACKLIST"
+            else -> "UNKNOWN_${r.actionType}"
+        }
+        val targetLabel = when (r.targetType) {
+            1 -> "SESSION_SOURCE"
+            2 -> "KEYWORD"
+            3 -> "APP_PACKAGE"
+            4 -> "FOCUS_TOPIC"
+            else -> "UNKNOWN_${r.targetType}"
+        }
+        val isPushBucket = RuleRepository.isFeedPushBucketTitle(r.matchValue)
+        val matchToken = if (r.targetType == RuleTargetType.APP_PACKAGE.code) {
+            r.matchValue.trim()
+        } else {
+            computeHmacToken(
+                salt = salt,
+                domain = "RULE_${r.targetType}",
+                rawValue = "${r.scopePackageName?.lowercase(Locale.ROOT).orEmpty()}::${r.matchValue.trim().lowercase(Locale.ROOT)}",
+                tokenPrefix = "RUL"
+            )
+        }
+
+        return arrayOf(
+            r.id.toString(),
+            formatMillisOrEmpty(r.createdAt, fmt),
+            r.createdAt.toString(),
+            boolToDigit(r.isEnabled),
+            r.actionType.toString(),
+            actionLabel,
+            r.targetType.toString(),
+            targetLabel,
+            matchToken,
+            boolToDigit(isPushBucket),
+            r.scopePackageName.orEmpty()
+        )
+    }
+
+    internal val ANONYMIZED_MESSAGES_CSV_HEADER_LIST = listOf(
+        "id",
+        "isRealNotification",
+        "postTimeLocal",
+        "postTime",
+        "packageName",
+        "appDisplayName",
+        "appCategory",
+        "appCategoryLabel",
+        "messageType",
+        "messageTypeLabel",
+        "trackType",
+        "sessionToken",
+        "groupToken",
+        "senderToken",
+        "isMentioned",
+        "attachmentType",
+        "hasExtractedCode",
+        "isPrivacyRedacted",
+        "titleCharCount",
+        "contentCharCount",
+        "summaryCharCount",
+        "aiProcessStatus",
+        "urgencyScore",
+        "aiScore",
+        "spamConfidence",
+        "ruleScore",
+        "poissonScore",
+        "aiInitialIsAuth",
+        "isTimeSensitive",
+        "expireAt",
+        "isExpiredDemoted",
+        "isBaselineSnapshot",
+        "thresholdSnapshot",
+        "isRead",
+        "readAtLocal",
+        "readAt",
+        "viewDurationMs",
+        "isArchived",
+        "archivedAtLocal",
+        "archivedAt",
+        "isStarred",
+        "isUserPromoted",
+        "userFeedbackState",
+        "userFeedbackLabel",
+        "userTargetTier",
+        "feedbackAtLocal",
+        "feedbackAt"
+    )
+    private val ANONYMIZED_MESSAGES_CSV_HEADER = ANONYMIZED_MESSAGES_CSV_HEADER_LIST.joinToString(",")
+
+    internal val ANONYMIZED_RULES_CSV_HEADER_LIST = listOf(
+        "id",
+        "createdAtLocal",
+        "createdAt",
+        "isEnabled",
+        "actionType",
+        "actionLabel",
+        "targetType",
+        "targetLabel",
+        "matchToken",
+        "isPushBucketRule",
+        "scopePackageName"
+    )
+    private val ANONYMIZED_RULES_CSV_HEADER = ANONYMIZED_RULES_CSV_HEADER_LIST.joinToString(",")
 
     private val MESSAGES_CSV_HEADER = listOf(
         "id",

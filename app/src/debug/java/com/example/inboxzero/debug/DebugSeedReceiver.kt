@@ -193,7 +193,10 @@ class DebugSeedReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 DebugReplayCoordinator.scope.launch {
                     try {
-                        val internalArchive = ExperimentDataExporter.exportDiagnosticZip(app)
+                        val internalArchive = ExperimentDataExporter.exportDiagnosticZip(
+                            context = app,
+                            allowBypassDeveloperGateForDebugReceiver = true
+                        )
                         app.externalCacheDir?.let { extRoot ->
                             val extExportsDir = File(extRoot, "exports").apply { mkdirs() }
                             extExportsDir.listFiles()?.forEach { old ->

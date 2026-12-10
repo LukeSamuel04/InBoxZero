@@ -120,23 +120,30 @@ class LocalModelDiscoveryTest {
 
     @Test
     fun visibleEndpointChannels_cropsIrrelevantChannelsByEnvironmentUnlessDebugEnabled() {
-        // 1. 模拟器默认：仅展示「模拟器直连」与「线上 API」
+        // 1. 模拟器默认（开发者模式关闭）：仅展示「模拟器直连」与「线上 API」，默认首选 EMULATOR_DIRECT
+        assertEquals(
+            AiEndpointChannel.EMULATOR_DIRECT,
+            AiEndpointConfig.defaultEndpointChannel(isEmulator = true)
+        )
         assertEquals(
             listOf(AiEndpointChannel.EMULATOR_DIRECT, AiEndpointChannel.CLOUD_API),
             AiEndpointConfig.visibleEndpointChannels(isEmulator = true, showAllDebug = false)
         )
 
-        // 2. 物理真机默认：仅展示「USB 隧道」、「局域网」与「线上 API」
+        // 2. 物理真机默认（开发者模式关闭）：隐藏纯开发调试用的 USB 隧道，仅展示「线上 API」与「局域网」，默认首选 CLOUD_API
+        assertEquals(
+            AiEndpointChannel.CLOUD_API,
+            AiEndpointConfig.defaultEndpointChannel(isEmulator = false)
+        )
         assertEquals(
             listOf(
-                AiEndpointChannel.USB_TUNNEL,
-                AiEndpointChannel.LAN_WIFI,
-                AiEndpointChannel.CLOUD_API
+                AiEndpointChannel.CLOUD_API,
+                AiEndpointChannel.LAN_WIFI
             ),
             AiEndpointConfig.visibleEndpointChannels(isEmulator = false, showAllDebug = false)
         )
 
-        // 3. 开启底部全通道调试开关：无论模拟器还是真机均完整展示全部 4 个通道
+        // 3. 开启开发者模式：无论模拟器还是真机均完整展示全部 4 个通道
         val allFour = listOf(
             AiEndpointChannel.EMULATOR_DIRECT,
             AiEndpointChannel.USB_TUNNEL,
@@ -152,7 +159,7 @@ class LocalModelDiscoveryTest {
             AiEndpointConfig.visibleEndpointChannels(isEmulator = false, showAllDebug = true)
         )
 
-        // 4. 关闭调试开关后若原选中通道被隐藏，自动收敛回当前环境首个默认可见通道
+        // 4. 关闭开发者模式后若原选中调试通道被隐藏，自动收敛回当前环境默认推荐通道
         assertEquals(
             AiEndpointChannel.EMULATOR_DIRECT,
             AiEndpointConfig.resolveVisibleChannel(
@@ -162,9 +169,17 @@ class LocalModelDiscoveryTest {
             )
         )
         assertEquals(
-            AiEndpointChannel.USB_TUNNEL,
+            AiEndpointChannel.CLOUD_API,
             AiEndpointConfig.resolveVisibleChannel(
-                selected = AiEndpointChannel.EMULATOR_DIRECT,
+                selected = AiEndpointChannel.USB_TUNNEL,
+                isEmulator = false,
+                showAllDebug = false
+            )
+        )
+        assertEquals(
+            AiEndpointChannel.LAN_WIFI,
+            AiEndpointConfig.resolveVisibleChannel(
+                selected = AiEndpointChannel.LAN_WIFI,
                 isEmulator = false,
                 showAllDebug = false
             )
