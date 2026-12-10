@@ -137,7 +137,13 @@ data class AiAndCloudStrings(
     val aiBtnTestConnection: String,
     val aiOfflineStrategyLabel: String,
     val aiOfflineStrategySub: String,
-    val aiOfflineStrategyOptions: List<String>
+    val aiOfflineStrategyOptions: List<String>,
+    val aiRecoveryWindowLabel: String,
+    val aiRecoveryWindowSub: String,
+    val aiRecoveryWindowOptions: List<String>,
+    val aiRecoveryBatchLimitLabel: String,
+    val aiRecoveryBatchLimitSub: String,
+    val aiRecoveryBatchLimitOptions: List<String>
 )
 
 data class PrefsAndDataStrings(
@@ -491,6 +497,12 @@ data class AppStrings(
     val aiOfflineStrategyLabel: String get() = aiAndCloud.aiOfflineStrategyLabel
     val aiOfflineStrategySub: String get() = aiAndCloud.aiOfflineStrategySub
     val aiOfflineStrategyOptions: List<String> get() = aiAndCloud.aiOfflineStrategyOptions
+    val aiRecoveryWindowLabel: String get() = aiAndCloud.aiRecoveryWindowLabel
+    val aiRecoveryWindowSub: String get() = aiAndCloud.aiRecoveryWindowSub
+    val aiRecoveryWindowOptions: List<String> get() = aiAndCloud.aiRecoveryWindowOptions
+    val aiRecoveryBatchLimitLabel: String get() = aiAndCloud.aiRecoveryBatchLimitLabel
+    val aiRecoveryBatchLimitSub: String get() = aiAndCloud.aiRecoveryBatchLimitSub
+    val aiRecoveryBatchLimitOptions: List<String> get() = aiAndCloud.aiRecoveryBatchLimitOptions
     val sectionFiltering: String get() = prefsAndData.sectionFiltering
     val summaryFilteringLeft: String get() = prefsAndData.summaryFilteringLeft
     val summaryFilteringOff: String get() = prefsAndData.summaryFilteringOff
@@ -832,7 +844,13 @@ val ZhStrings = AppStrings(
         aiBtnTestConnection = "⚡ 测试连接",
         aiOfflineStrategyLabel = "断网离线兜底策略",
         aiOfflineStrategySub = "当本地算力或云端网络不可达时的降级方式",
-        aiOfflineStrategyOptions = listOf("启发式保底 (~分)", "保持待处理队列")
+        aiOfflineStrategyOptions = listOf("启发式保底 (~分)", "保持待处理队列"),
+        aiRecoveryWindowLabel = "联网补评时间范围",
+        aiRecoveryWindowSub = "恢复连接后，自动重评未归档保底卡的时限",
+        aiRecoveryWindowOptions = listOf("6 小时内", "12 小时内", "24 小时内"),
+        aiRecoveryBatchLimitLabel = "单次补评数量上限",
+        aiRecoveryBatchLimitSub = "按最新优先，每次恢复连接最多重评的会话数",
+        aiRecoveryBatchLimitOptions = listOf("15 个会话", "25 个会话", "50 个会话")
     ),
     prefsAndData = PrefsAndDataStrings(
         sectionFiltering = "降噪过滤策略",
@@ -1193,7 +1211,13 @@ val EnStrings = AppStrings(
         aiBtnTestConnection = "⚡ Test Link",
         aiOfflineStrategyLabel = "Offline Fallback Strategy",
         aiOfflineStrategySub = "Behavior when AI endpoint is unreachable",
-        aiOfflineStrategyOptions = listOf("Heuristic (~pts)", "Keep Pending")
+        aiOfflineStrategyOptions = listOf("Heuristic (~pts)", "Keep Pending"),
+        aiRecoveryWindowLabel = "Recovery Time Window",
+        aiRecoveryWindowSub = "Max age of unarchived fallback cards to re-score",
+        aiRecoveryWindowOptions = listOf("Within 6h", "Within 12h", "Within 24h"),
+        aiRecoveryBatchLimitLabel = "Recovery Batch Limit",
+        aiRecoveryBatchLimitSub = "Max sessions re-evaluated per reconnect (newest first)",
+        aiRecoveryBatchLimitOptions = listOf("15 sessions", "25 sessions", "50 sessions")
     ),
     prefsAndData = PrefsAndDataStrings(
         sectionFiltering = "Noise Filtering Rules",
@@ -1554,7 +1578,13 @@ val SvStrings = AppStrings(
         aiBtnTestConnection = "⚡ Testa länk",
         aiOfflineStrategyLabel = "Offline-reservstrategi",
         aiOfflineStrategySub = "Beteende när AI-servern inte kan nås",
-        aiOfflineStrategyOptions = listOf("Heuristik (~p)", "Behåll väntande")
+        aiOfflineStrategyOptions = listOf("Heuristik (~p)", "Behåll väntande"),
+        aiRecoveryWindowLabel = "Återhämtningsfönster",
+        aiRecoveryWindowSub = "Tidsgräns för ombedömning av reservkort",
+        aiRecoveryWindowOptions = listOf("Inom 6 tim", "Inom 12 tim", "Inom 24 tim"),
+        aiRecoveryBatchLimitLabel = "Max antal per omgång",
+        aiRecoveryBatchLimitSub = "Max konversationer per återanslutning (nyast först)",
+        aiRecoveryBatchLimitOptions = listOf("15 konv.", "25 konv.", "50 konv.")
     ),
     prefsAndData = PrefsAndDataStrings(
         sectionFiltering = "Brusfiltrering",

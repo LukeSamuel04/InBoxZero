@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         NotificationInterceptService.ensureBoundIfPermitted(this)
+        (application as InboxZeroApplication).aiAnalysisCoordinator.onAppForegrounded()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

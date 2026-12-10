@@ -37,7 +37,8 @@ fun SecondaryDropdown(
     options: List<String>,
     selectedOption: String,
     onOptionSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -48,7 +49,7 @@ fun SecondaryDropdown(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp)) // 给点击的水波纹一点轻微的圆角收束
-                .clickable { expanded = true }
+                .clickable(enabled = enabled) { expanded = true }
                 .padding(horizontal = 8.dp, vertical = 4.dp) // 给一点点击热区，但不夸张
         ) {
             Text(

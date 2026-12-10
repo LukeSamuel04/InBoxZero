@@ -3,6 +3,7 @@ package com.example.inboxzero.core.ai.scheduler
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Log
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
@@ -128,7 +129,12 @@ class AiAnalysisCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val timerMutex = Mutex()
     private val rescoreMutex = Mutex()
+    private val inFlightMutex = Mutex()
     private val pendingTimers = HashMap<String, SessionDebounceTicket>()
+    private val inFlightSessions = HashSet<String>()
+    private val pendingFollowUpSessions = HashSet<String>()
+    private val validatedNetworksLock = Any()
+    private val validatedNetworks = HashSet<Network>()
 
     private val localGpuSemaphore = Semaphore(permits = 1)
     private val cloudDynamicGate = DynamicConcurrencyGate()
@@ -138,6 +144,9 @@ class AiAnalysisCoordinator(
 
     @Volatile
     private var isNetworkCallbackRegistered = false
+
+    @Volatile
+    private var lastForegroundSweepElapsedMs: Long = 0L
 
     private data class SessionDebounceTicket(
         val firstQueuedElapsedMs: Long,
@@ -181,7 +190,7 @@ class AiAnalysisCoordinator(
                 }
         }
 
-        // 当用户切换「自动折叠严格度 (0.98 / 0.94 / 0.90)」时，0-Token 即时重算存量活跃会话的折叠状态
+        // 当用户切换「自动折叠严格度 (0.94 / 0.90 / 0.85 / 0.75)」时，0-Token 即时重算存量活跃会话的折叠状态
         scope.launch {
             var isInitialEmission = true
             userPreferenceSettings.thresholdIndex.collectLatest {
@@ -191,6 +200,51 @@ class AiAnalysisCoordinator(
                 }
                 onRulesOrSessionOverrideChanged(targetSessionId = null)
             }
+        }
+
+        // 当用户在设置页调整离线策略、联网补评时间范围或单次补评上限时，若当前已在线则立即触发补评
+        scope.launch {
+            var isInitialRecoveryEmission = true
+            combine(
+                userPreferenceSettings.offlineFallbackMode,
+                userPreferenceSettings.degradedRecoveryWindow,
+                userPreferenceSettings.degradedRecoveryBatchLimit
+            ) { mode, window, limit ->
+                "${mode.name}|${window.name}|${limit.name}"
+            }
+                .distinctUntilChanged()
+                .collectLatest {
+                    if (isInitialRecoveryEmission) {
+                        isInitialRecoveryEmission = false
+                        return@collectLatest
+                    }
+                    if (userPreferenceSettings.isAiEngineEnabled.value &&
+                        !configProvider.currentEndpointConfig().isUnconfiguredSentinel
+                    ) {
+                        delay(300L)
+                        sweepPendingDatabaseQueue()
+                        sweepRecentDegradedSessions()
+                    }
+                }
+        }
+    }
+
+    /**
+     * App 回到前台时执行的节流唤醒检查（60 秒冷却）：
+     * 兜底国产系统后台冻结网络回调或国际漫游延迟鉴权后遗留的待处理/降级会话。
+     */
+    fun onAppForegrounded() {
+        if (!userPreferenceSettings.isAiEngineEnabled.value) return
+        if (configProvider.currentEndpointConfig().isUnconfiguredSentinel) return
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val prev = lastForegroundSweepElapsedMs
+        if (prev != 0L && nowElapsed - prev < FOREGROUND_RECOVERY_COOLDOWN_MS) return
+        lastForegroundSweepElapsedMs = nowElapsed
+
+        scope.launch {
+            sweepPendingDatabaseQueue()
+            sweepRecentDegradedSessions()
         }
     }
 
@@ -278,8 +332,10 @@ class AiAnalysisCoordinator(
                 if (activeSnapshot.isEmpty()) return@withLock
 
                 val nowMillis = System.currentTimeMillis()
+                val recoveryWindowMs = currentRecoveryWindowMillis()
+                val recoveryBatchCap = currentRecoveryBatchLimit()
                 val grouped = activeSnapshot.groupBy { it.sessionId }
-                val freshEvalCandidates = ArrayList<String>()
+                val freshEvalCandidates = ArrayList<Pair<String, Long>>()
 
                 for ((sessionId, chronologicalMsgs) in grouped) {
                     val latest = chronologicalMsgs.last()
@@ -353,17 +409,24 @@ class AiAnalysisCoordinator(
                     }
 
                     if (outcome.needsFreshAiEvaluation &&
-                        nowMillis - latest.postTime <= DEGRADED_RECOVERY_WINDOW_MILLIS
+                        nowMillis - latest.postTime <= recoveryWindowMs
                     ) {
-                        freshEvalCandidates.add(sessionId)
+                        freshEvalCandidates.add(sessionId to latest.postTime)
                     }
                 }
 
                 if (freshEvalCandidates.isNotEmpty() &&
                     !configProvider.currentEndpointConfig().isUnconfiguredSentinel
                 ) {
-                    freshEvalCandidates.forEach { sid ->
+                    val prioritizedIds = freshEvalCandidates
+                        .sortedByDescending { it.second }
+                        .take(recoveryBatchCap)
+                        .map { it.first }
+                    prioritizedIds.forEachIndexed { index, sid ->
                         scope.launch {
+                            if (index > 0) {
+                                delay(index * 450L)
+                            }
                             dispatchToPipeline(sessionId = sid, allowReevaluatingDegraded = true)
                         }
                     }
@@ -413,20 +476,35 @@ class AiAnalysisCoordinator(
         }
     }
 
+    private fun currentRecoveryWindowMillis(): Long =
+        userPreferenceSettings.degradedRecoveryWindow.value.durationMillis
+
+    private fun currentRecoveryBatchLimit(): Int =
+        userPreferenceSettings.degradedRecoveryBatchLimit.value.limit
+
     /**
-     * 网络恢复或新配好云端/局域网端点后，挑出最近 30 分钟内未归档的 `status = 3` 降级会话原地静默补评
+     * 网络恢复、真联网鉴权通过或切换有效算力端点后：
+     * 按用户设定的补评时间范围（6h / 12h / 24h）与单次数量上限（15 / 25 / 50 个会话），
+     * 按最新消息优先挑出主看板未归档的 `status = 3` 降级会话原地静默补评。
      */
     suspend fun sweepRecentDegradedSessions(
-        windowMillis: Long = DEGRADED_RECOVERY_WINDOW_MILLIS
+        windowMillis: Long = currentRecoveryWindowMillis(),
+        batchLimit: Int = currentRecoveryBatchLimit()
     ) {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
         if (configProvider.currentEndpointConfig().isUnconfiguredSentinel) return
 
         val sinceMillis = System.currentTimeMillis() - windowMillis
-        val degradedSessionIds = repository.getRecentDegradedActiveSessionIds(sinceMillis)
+        val degradedSessionIds = repository.getRecentDegradedActiveSessionIds(
+            sinceMillis = sinceMillis,
+            limit = batchLimit
+        )
         if (degradedSessionIds.isEmpty()) return
 
-        Log.i(TAG, "🌐 网络/算力通道就绪，开始静默补评最近 ${degradedSessionIds.size} 个离线降级会话")
+        Log.i(
+            TAG,
+            "🌐 网络/算力通道就绪，开始静默补评最近 ${degradedSessionIds.size} 个离线降级会话 (window=${windowMillis / 3_600_000L}h, limit=$batchLimit)"
+        )
         degradedSessionIds.forEachIndexed { index, sessionId ->
             scope.launch {
                 if (index > 0) {
@@ -434,6 +512,17 @@ class AiAnalysisCoordinator(
                 }
                 dispatchToPipeline(sessionId = sessionId, allowReevaluatingDegraded = true)
             }
+        }
+    }
+
+    private fun scheduleNetworkRecoverySweep(delayMs: Long) {
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = scope.launch {
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
+            sweepPendingDatabaseQueue()
+            sweepRecentDegradedSessions()
         }
     }
 
@@ -445,12 +534,34 @@ class AiAnalysisCoordinator(
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    networkRecoveryJob?.cancel()
-                    networkRecoveryJob = scope.launch {
-                        // 等待 2.2s 让系统路由与 DNS 完成切换稳定后再发起补评
-                        delay(2_200L)
-                        sweepPendingDatabaseQueue()
-                        sweepRecentDegradedSessions()
+                    // 覆盖无外网的纯局域网 Ollama 路由器重连以及常规连网恢复（预留 2.2s 让系统路由与 DNS 稳定）
+                    scheduleNetworkRecoverySweep(delayMs = 2_200L)
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities
+                ) {
+                    val isValidated = networkCapabilities.hasCapability(
+                        NetworkCapabilities.NET_CAPABILITY_VALIDATED
+                    )
+                    val newlyValidated = synchronized(validatedNetworksLock) {
+                        if (isValidated) {
+                            validatedNetworks.add(network)
+                        } else {
+                            validatedNetworks.remove(network)
+                            false
+                        }
+                    }
+                    // 当国际漫游数据 APN 延迟完成鉴权，或校园网/机场 Wi-Fi Portal 认证刚刚通过 (false -> true) 时再次触发补评
+                    if (newlyValidated) {
+                        scheduleNetworkRecoverySweep(delayMs = 1_000L)
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    synchronized(validatedNetworksLock) {
+                        validatedNetworks.remove(network)
                     }
                 }
             })
@@ -511,36 +622,64 @@ class AiAnalysisCoordinator(
     ) {
         if (!userPreferenceSettings.isAiEngineEnabled.value) return
 
-        val endpointSnapshot = configProvider.currentEndpointConfig()
-        if (endpointSnapshot.isLocalOrLanEndpoint) {
-            localGpuSemaphore.withPermit {
-                if (!userPreferenceSettings.isAiEngineEnabled.value) return@withPermit
-                pipeline.evaluateAndPersistSession(
-                    sessionId = sessionId,
-                    allowReevaluatingDegraded = allowReevaluatingDegraded
-                )
+        val acquired = inFlightMutex.withLock {
+            if (inFlightSessions.contains(sessionId)) {
+                if (!allowReevaluatingDegraded) {
+                    pendingFollowUpSessions.add(sessionId)
+                }
+                false
+            } else {
+                inFlightSessions.add(sessionId)
+                true
             }
-        } else {
-            cloudDynamicGate.withDynamicPermit(
-                limitProvider = {
-                    configProvider.requestAdapter.currentMaxConcurrency(
-                        configProvider.currentEndpointConfig()
+        }
+        if (!acquired) {
+            Log.d(TAG, "⏭️ 会话 [$sessionId] 已有推理请求在途，合并/跳过重复派发")
+            return
+        }
+
+        var needsFollowUp = false
+        try {
+            val endpointSnapshot = configProvider.currentEndpointConfig()
+            if (endpointSnapshot.isLocalOrLanEndpoint) {
+                localGpuSemaphore.withPermit {
+                    if (!userPreferenceSettings.isAiEngineEnabled.value) return@withPermit
+                    pipeline.evaluateAndPersistSession(
+                        sessionId = sessionId,
+                        allowReevaluatingDegraded = allowReevaluatingDegraded
                     )
                 }
-            ) {
-                if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
-                val slotDelayMs = configProvider.requestAdapter.reserveDispatchDelayMillis(
-                    configProvider.currentEndpointConfig()
-                )
-                if (slotDelayMs > 0L) {
-                    delay(slotDelayMs)
+            } else {
+                cloudDynamicGate.withDynamicPermit(
+                    limitProvider = {
+                        configProvider.requestAdapter.currentMaxConcurrency(
+                            configProvider.currentEndpointConfig()
+                        )
+                    }
+                ) {
+                    if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
+                    val slotDelayMs = configProvider.requestAdapter.reserveDispatchDelayMillis(
+                        configProvider.currentEndpointConfig()
+                    )
+                    if (slotDelayMs > 0L) {
+                        delay(slotDelayMs)
+                    }
+                    if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
+                    pipeline.evaluateAndPersistSession(
+                        sessionId = sessionId,
+                        allowReevaluatingDegraded = allowReevaluatingDegraded
+                    )
                 }
-                if (!userPreferenceSettings.isAiEngineEnabled.value) return@withDynamicPermit
-                pipeline.evaluateAndPersistSession(
-                    sessionId = sessionId,
-                    allowReevaluatingDegraded = allowReevaluatingDegraded
-                )
             }
+        } finally {
+            inFlightMutex.withLock {
+                inFlightSessions.remove(sessionId)
+                needsFollowUp = pendingFollowUpSessions.remove(sessionId)
+            }
+        }
+
+        if (needsFollowUp && userPreferenceSettings.isAiEngineEnabled.value) {
+            dispatchToPipeline(sessionId = sessionId, allowReevaluatingDegraded = false)
         }
     }
 
@@ -554,6 +693,6 @@ class AiAnalysisCoordinator(
     companion object {
         private const val TAG = "InboxZero_AiCoord"
         private const val WHITELIST_FAST_TRACK_MAX_DELAY_MS = 1_500L
-        private const val DEGRADED_RECOVERY_WINDOW_MILLIS = 30L * 60L * 1_000L
+        private const val FOREGROUND_RECOVERY_COOLDOWN_MS = 60_000L
     }
 }

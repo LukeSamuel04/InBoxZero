@@ -548,20 +548,25 @@ interface MessageDao {
     suspend fun getAllActiveMessagesSnapshot(): List<MessageEntity>
 
     /**
-     * 查询最近指定时间窗口内处于离线降级状态 (`aiProcessStatus = 3`) 且未被人工滑块改判的活跃会话 ID，
-     * 供网络恢复 (`NetworkCallback`) 后静默补做 AI 评估。
+     * 查询最近指定时间窗口内处于离线降级状态 (`aiProcessStatus = 3`) 且未被人工滑块改判的活跃会话 ID：
+     * 按会话最新消息倒序排列，并按用户设定的单次补评上限 [limit] 定量封顶。
      */
     @Query(
         """
-        SELECT DISTINCT sessionId FROM messages
+        SELECT sessionId FROM messages
         WHERE isArchived = 0
           AND aiProcessStatus = 3
           AND userFeedbackState != 2
           AND postTime >= :sinceMillis
-        ORDER BY postTime DESC
+        GROUP BY sessionId
+        ORDER BY MAX(postTime) DESC
+        LIMIT :limit
         """
     )
-    suspend fun getRecentDegradedActiveSessionIds(sinceMillis: Long): List<String>
+    suspend fun getRecentDegradedActiveSessionIds(
+        sinceMillis: Long,
+        limit: Int = 25
+    ): List<String>
 
     /**
      * 阶段 1 硬来源黑名单（拉黑联系人/群组/整包应用）0ms 前置短路直通落盘 (`status = 2`)
@@ -763,7 +768,7 @@ interface MessageDao {
             ruleScore = :ruleScore
         WHERE sessionId = :sessionId
           AND isArchived = 0
-          AND aiProcessStatus = 0
+          AND aiProcessStatus IN (0, 3)
         """
     )
     suspend fun evaluatePendingPrivacyRedactedMessages(

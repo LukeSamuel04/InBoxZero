@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import com.example.inboxzero.BuildConfig
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
+import com.example.inboxzero.core.ai.config.DegradedRecoveryBatchLimit
+import com.example.inboxzero.core.ai.config.DegradedRecoveryWindow
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.data.model.CloudAccountTier
 import com.example.inboxzero.data.model.CloudApiProfile
@@ -364,6 +366,37 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putString(KEY_OFFLINE_FALLBACK_MODE, mode.name).apply()
     }
 
+    // --- 8B. 联网恢复自动补评时间范围 (6h / 12h / 24h [默认]) 与单次会话上限 (15 / 25 [默认] / 50) ---
+    private val _degradedRecoveryWindow = MutableStateFlow(loadDegradedRecoveryWindow())
+    val degradedRecoveryWindow: StateFlow<DegradedRecoveryWindow> = _degradedRecoveryWindow.asStateFlow()
+
+    private fun loadDegradedRecoveryWindow(): DegradedRecoveryWindow {
+        val saved = prefs.getString(KEY_DEGRADED_RECOVERY_WINDOW, DegradedRecoveryWindow.DEFAULT.name)
+            ?: DegradedRecoveryWindow.DEFAULT.name
+        return runCatching { DegradedRecoveryWindow.valueOf(saved) }
+            .getOrDefault(DegradedRecoveryWindow.DEFAULT)
+    }
+
+    fun setDegradedRecoveryWindow(window: DegradedRecoveryWindow) {
+        _degradedRecoveryWindow.value = window
+        prefs.edit().putString(KEY_DEGRADED_RECOVERY_WINDOW, window.name).apply()
+    }
+
+    private val _degradedRecoveryBatchLimit = MutableStateFlow(loadDegradedRecoveryBatchLimit())
+    val degradedRecoveryBatchLimit: StateFlow<DegradedRecoveryBatchLimit> = _degradedRecoveryBatchLimit.asStateFlow()
+
+    private fun loadDegradedRecoveryBatchLimit(): DegradedRecoveryBatchLimit {
+        val saved = prefs.getString(KEY_DEGRADED_RECOVERY_BATCH_LIMIT, DegradedRecoveryBatchLimit.DEFAULT.name)
+            ?: DegradedRecoveryBatchLimit.DEFAULT.name
+        return runCatching { DegradedRecoveryBatchLimit.valueOf(saved) }
+            .getOrDefault(DegradedRecoveryBatchLimit.DEFAULT)
+    }
+
+    fun setDegradedRecoveryBatchLimit(batchLimit: DegradedRecoveryBatchLimit) {
+        _degradedRecoveryBatchLimit.value = batchLimit
+        prefs.edit().putString(KEY_DEGRADED_RECOVERY_BATCH_LIMIT, batchLimit.name).apply()
+    }
+
     // --- 7. 自动折叠低优杂音开关 ---
     private val _isAutoFoldNoise = MutableStateFlow(prefs.getBoolean(KEY_AUTO_FOLD, true))
     val isAutoFoldNoise: StateFlow<Boolean> = _isAutoFoldNoise.asStateFlow()
@@ -469,6 +502,8 @@ class UserPreferenceSettings(context: Context) {
         private const val KEY_SAVED_CLOUD_PROFILES = "pref_saved_cloud_profiles_json"
         private const val KEY_ACTIVE_CLOUD_PROFILE_ID = "pref_active_cloud_profile_id"
         private const val KEY_OFFLINE_FALLBACK_MODE = "pref_offline_fallback_mode"
+        private const val KEY_DEGRADED_RECOVERY_WINDOW = "pref_degraded_recovery_window"
+        private const val KEY_DEGRADED_RECOVERY_BATCH_LIMIT = "pref_degraded_recovery_batch_limit"
         private const val KEY_AUTO_FOLD = "pref_auto_fold_noise"
         private const val KEY_LEGACY_THRESHOLD_INDEX = "pref_threshold_index"
         private const val KEY_FOLD_INTENSITY_INDEX_V2 = "pref_fold_intensity_index_v2"

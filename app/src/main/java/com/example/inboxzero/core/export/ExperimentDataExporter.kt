@@ -474,6 +474,8 @@ object ExperimentDataExporter {
                     put("selectedEndpointChannel", activeChannel.name)
                     put("activeModel", activeModelSummary)
                     put("offlineFallbackMode", prefs.offlineFallbackMode.value.name)
+                    put("degradedRecoveryWindowHours", prefs.degradedRecoveryWindow.value.hours)
+                    put("degradedRecoveryBatchLimit", prefs.degradedRecoveryBatchLimit.value.limit)
                     put("isAutoFoldNoise", prefs.isAutoFoldNoise.value)
                     put("foldIntensityIndex", prefs.thresholdIndex.value)
                     put("foldIntensityLevel", UserPreferenceSettings.foldIntensityKeyForIndex(prefs.thresholdIndex.value))

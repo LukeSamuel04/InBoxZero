@@ -1,5 +1,6 @@
 package com.example.inboxzero.core.ai.rules
 
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -401,8 +402,23 @@ object RuleEngineEvaluator {
             )
         }
 
-        // 2. 当前命中显式白名单 -> 立即按微梯度公式提权至 86..96
+        val isLatestPrivacyRedacted = PrivacyRedactionDetector.isRedactedEntity(latest)
+
+        // 2. 当前命中显式白名单 -> 立即按微梯度公式提权至 86..96（隐私隐藏空壳通知保持 status = 2，不触发无效 AI 补评）
         if (ruleMatch.hasExplicitWhitelistHit) {
+            if (isLatestPrivacyRedacted && savedAiScore == null) {
+                val redactedBase = resolveDeterministicRedactedScore(
+                    chronologicalMessages = chronologicalMessages,
+                    latest = latest,
+                    nowMillis = nowMillis
+                )
+                return LiveSessionRescoreOutcome(
+                    updatedUrgencyScore = computeWhitelistBoostScore(redactedBase),
+                    updatedRuleScore = redactedBase,
+                    updatedStatus = 2,
+                    needsFreshAiEvaluation = false
+                )
+            }
             val base = savedAiScore ?: localEval.ruleScore
             val wasShortCircuitedWithoutAi = (savedAiScore == null && meta.aiProcessStatus == 2)
             return LiveSessionRescoreOutcome(
@@ -410,6 +426,31 @@ object RuleEngineEvaluator {
                 updatedRuleScore = localEval.ruleScore,
                 updatedStatus = if (savedAiScore != null) 1 else 3,
                 needsFreshAiEvaluation = wasShortCircuitedWithoutAi
+            )
+        }
+
+        // 隐私隐藏空壳通知无明文可发给大模型，绝不翻转为 status = 3 降级态进入联网补评队列
+        if (isLatestPrivacyRedacted && savedAiScore == null) {
+            val deterministicScore = resolveDeterministicRedactedScore(
+                chronologicalMessages = chronologicalMessages,
+                latest = latest,
+                nowMillis = nowMillis
+            )
+            val wasPreviouslyHardMuted = (meta.urgencyScore == HARD_BLACKLIST_SCORE)
+            val wasMisclassifiedDegraded = (meta.aiProcessStatus == 3)
+            if (!wasPreviouslyHardMuted && !wasMisclassifiedDegraded) {
+                return null
+            }
+            val restoredScore = if (wasPreviouslyHardMuted) {
+                deterministicScore
+            } else {
+                meta.urgencyScore ?: deterministicScore
+            }
+            return LiveSessionRescoreOutcome(
+                updatedUrgencyScore = restoredScore,
+                updatedRuleScore = restoredScore,
+                updatedStatus = 2,
+                needsFreshAiEvaluation = false
             )
         }
 
@@ -486,6 +527,38 @@ object RuleEngineEvaluator {
                 updatedStatus = 3,
                 needsFreshAiEvaluation = wasShortCircuited
             )
+        }
+    }
+
+    private fun resolveDeterministicRedactedScore(
+        chronologicalMessages: List<MessageEntity>,
+        latest: MessageEntity,
+        nowMillis: Long
+    ): Int {
+        val senderMarker = latest.senderInfo.senderId.orEmpty()
+        val isFeedOrPromoTrack = FeedAndServiceParser.isFeedPushTrack(senderMarker) ||
+            senderMarker == "sms_promo_push"
+        if (isFeedOrPromoTrack) {
+            return PrivacyRedactionDetector.REDACTED_FEED_FOLDED_SCORE
+        }
+        val previousCleartextScore = chronologicalMessages
+            .dropLast(1)
+            .lastOrNull { !PrivacyRedactionDetector.isRedactedEntity(it) && it.aiMetadata.urgencyScore != null }
+            ?.aiMetadata
+            ?.urgencyScore
+        if (previousCleartextScore != null) {
+            return previousCleartextScore
+        }
+        if (senderMarker == PrivacyRedactionDetector.PRIVACY_APP_LOCK_AGGREGATE_MARKER) {
+            return PrivacyRedactionDetector.APP_LOCK_AGGREGATE_SCORE
+        }
+        val elapsedMs = (nowMillis - latest.postTime).coerceAtLeast(0L)
+        val isWithin3m = !latest.interactionState.isRead &&
+            elapsedMs < PrivacyRedactionDetector.BLIND_BOX_HIGH_TIER_TTL_MILLIS
+        return if (isWithin3m) {
+            PrivacyRedactionDetector.BLIND_BOX_INITIAL_HIGH_SCORE
+        } else {
+            PrivacyRedactionDetector.BLIND_BOX_DECAYED_LOW_SCORE
         }
     }
 

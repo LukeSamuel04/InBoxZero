@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
+import com.example.inboxzero.core.ai.config.DegradedRecoveryBatchLimit
+import com.example.inboxzero.core.ai.config.DegradedRecoveryWindow
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.data.model.CloudApiProfile
 import com.example.inboxzero.ui.components.shared.carousels.CenterSnapWheelPicker
@@ -102,6 +104,10 @@ fun AiModelEndpointPanel(
     onOpenCloudConsole: () -> Unit,
     offlineFallbackMode: OfflineFallbackMode,
     onOfflineFallbackModeChange: (OfflineFallbackMode) -> Unit,
+    degradedRecoveryWindow: DegradedRecoveryWindow = DegradedRecoveryWindow.DEFAULT,
+    onDegradedRecoveryWindowChange: (DegradedRecoveryWindow) -> Unit = {},
+    degradedRecoveryBatchLimit: DegradedRecoveryBatchLimit = DegradedRecoveryBatchLimit.DEFAULT,
+    onDegradedRecoveryBatchLimitChange: (DegradedRecoveryBatchLimit) -> Unit = {},
     onActivePreviewModelChange: (String) -> Unit,
     isHapticEnabled: Boolean = true,
     modifier: Modifier = Modifier
@@ -539,6 +545,61 @@ fun AiModelEndpointPanel(
                                     OfflineFallbackMode.LOCAL_HEURISTIC
                                 }
                                 onOfflineFallbackModeChange(nextMode)
+                            }
+                        )
+                    }
+                )
+
+                val isHeuristicRecoveryEnabled = (offlineFallbackMode == OfflineFallbackMode.LOCAL_HEURISTIC)
+                val windowOptions = strings.aiRecoveryWindowOptions
+                val currentWindowText = windowOptions.getOrElse(degradedRecoveryWindow.ordinal) {
+                    windowOptions.last()
+                }
+
+                SettingItemDivider()
+
+                // 2D. 联网补评时间范围（方案 B：常驻显示，切换为“保持待处理队列”时半透明置灰禁用）
+                SettingItemBase(
+                    title = strings.aiRecoveryWindowLabel,
+                    subtitle = strings.aiRecoveryWindowSub,
+                    enabled = isHeuristicRecoveryEnabled,
+                    trailingContent = {
+                        SecondaryDropdown(
+                            options = windowOptions,
+                            selectedOption = currentWindowText,
+                            enabled = isHeuristicRecoveryEnabled,
+                            onOptionSelected = { chosen ->
+                                val idx = windowOptions.indexOf(chosen)
+                                if (idx != -1) {
+                                    onDegradedRecoveryWindowChange(DegradedRecoveryWindow.fromIndex(idx))
+                                }
+                            }
+                        )
+                    }
+                )
+
+                val limitOptions = strings.aiRecoveryBatchLimitOptions
+                val currentLimitText = limitOptions.getOrElse(degradedRecoveryBatchLimit.ordinal) {
+                    limitOptions.getOrElse(1) { limitOptions.first() }
+                }
+
+                SettingItemDivider()
+
+                // 2E. 单次补评数量上限（方案 B：常驻显示，切换为“保持待处理队列”时半透明置灰禁用）
+                SettingItemBase(
+                    title = strings.aiRecoveryBatchLimitLabel,
+                    subtitle = strings.aiRecoveryBatchLimitSub,
+                    enabled = isHeuristicRecoveryEnabled,
+                    trailingContent = {
+                        SecondaryDropdown(
+                            options = limitOptions,
+                            selectedOption = currentLimitText,
+                            enabled = isHeuristicRecoveryEnabled,
+                            onOptionSelected = { chosen ->
+                                val idx = limitOptions.indexOf(chosen)
+                                if (idx != -1) {
+                                    onDegradedRecoveryBatchLimitChange(DegradedRecoveryBatchLimit.fromIndex(idx))
+                                }
                             }
                         )
                     }

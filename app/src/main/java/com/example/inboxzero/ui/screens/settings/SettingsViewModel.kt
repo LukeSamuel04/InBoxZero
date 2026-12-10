@@ -8,6 +8,8 @@ import com.example.inboxzero.core.ai.client.AiClientHttpException
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
+import com.example.inboxzero.core.ai.config.DegradedRecoveryBatchLimit
+import com.example.inboxzero.core.ai.config.DegradedRecoveryWindow
 import com.example.inboxzero.core.ai.config.OfflineFallbackMode
 import com.example.inboxzero.core.ai.discovery.LanHostCandidate
 import com.example.inboxzero.core.ai.discovery.LanOllamaScanner
@@ -109,8 +111,10 @@ data class SettingsAiUiState(
     val isVerifyingCloudProfile: Boolean = false,
     val fetchedCloudModelsByScope: Map<String, List<String>> = emptyMap(),
     val cloudEditorFeedback: CloudEditorFeedback? = null,
-    // 离线降级策略
-    val offlineFallbackMode: OfflineFallbackMode = OfflineFallbackMode.LOCAL_HEURISTIC
+    // 离线降级策略与联网自动补评参数
+    val offlineFallbackMode: OfflineFallbackMode = OfflineFallbackMode.LOCAL_HEURISTIC,
+    val degradedRecoveryWindow: DegradedRecoveryWindow = DegradedRecoveryWindow.DEFAULT,
+    val degradedRecoveryBatchLimit: DegradedRecoveryBatchLimit = DegradedRecoveryBatchLimit.DEFAULT
 ) {
     val activeCloudProfile: CloudApiProfile?
         get() = cloudProfiles.firstOrNull { it.id == activeCloudProfileId }
@@ -196,6 +200,12 @@ class SettingsViewModel(
         val editorRuntime: CloudEditorRuntimeState
     )
 
+    private data class OfflineRecoveryCombinedSnapshot(
+        val fallbackMode: OfflineFallbackMode,
+        val recoveryWindow: DegradedRecoveryWindow,
+        val recoveryBatchLimit: DegradedRecoveryBatchLimit
+    )
+
     private val cloudStateFlow = combine(
         userPreferenceSettings.savedCloudProfiles,
         userPreferenceSettings.activeCloudProfileId,
@@ -208,13 +218,25 @@ class SettingsViewModel(
         )
     }
 
+    private val offlineRecoveryFlow = combine(
+        userPreferenceSettings.offlineFallbackMode,
+        userPreferenceSettings.degradedRecoveryWindow,
+        userPreferenceSettings.degradedRecoveryBatchLimit
+    ) { fallbackMode, recoveryWindow, recoveryBatchLimit ->
+        OfflineRecoveryCombinedSnapshot(
+            fallbackMode = fallbackMode,
+            recoveryWindow = recoveryWindow,
+            recoveryBatchLimit = recoveryBatchLimit
+        )
+    }
+
     val aiUiState: StateFlow<SettingsAiUiState> = combine(
         channelSelectionFlow,
         localModelFlow,
         lanModelFlow,
         cloudStateFlow,
-        userPreferenceSettings.offlineFallbackMode
-    ) { (showAllDebug, visible, channel), (localScan, localModels, selectedLocal), lanSnap, cloudSnap, fallbackMode ->
+        offlineRecoveryFlow
+    ) { (showAllDebug, visible, channel), (localScan, localModels, selectedLocal), lanSnap, cloudSnap, recoverySnap ->
         SettingsAiUiState(
             localScanState = localScan,
             isEmulatorEnvironment = isEmulator,
@@ -236,7 +258,9 @@ class SettingsViewModel(
             isVerifyingCloudProfile = cloudSnap.editorRuntime.isVerifyingProfile,
             fetchedCloudModelsByScope = cloudSnap.editorRuntime.fetchedModelsByScope,
             cloudEditorFeedback = cloudSnap.editorRuntime.feedback,
-            offlineFallbackMode = fallbackMode
+            offlineFallbackMode = recoverySnap.fallbackMode,
+            degradedRecoveryWindow = recoverySnap.recoveryWindow,
+            degradedRecoveryBatchLimit = recoverySnap.recoveryBatchLimit
         )
     }.stateIn(
         scope = viewModelScope,
@@ -261,7 +285,9 @@ class SettingsViewModel(
                 selectedLanModel = userPreferenceSettings.selectedLanModel.value,
                 cloudProfiles = userPreferenceSettings.savedCloudProfiles.value,
                 activeCloudProfileId = userPreferenceSettings.activeCloudProfileId.value,
-                offlineFallbackMode = userPreferenceSettings.offlineFallbackMode.value
+                offlineFallbackMode = userPreferenceSettings.offlineFallbackMode.value,
+                degradedRecoveryWindow = userPreferenceSettings.degradedRecoveryWindow.value,
+                degradedRecoveryBatchLimit = userPreferenceSettings.degradedRecoveryBatchLimit.value
             )
         }
     )
@@ -290,7 +316,7 @@ class SettingsViewModel(
                                     checkActiveCloudHealth(profileIdOverride = active.id)
                                 } else {
                                     withContext(Dispatchers.IO) {
-                                        aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                                        triggerPendingAndDegradedSweep()
                                     }
                                 }
                             }
@@ -331,7 +357,7 @@ class SettingsViewModel(
                     userPreferenceSettings.updateCachedLocalModels(models)
                     _localScanState.value = LocalTunnelScanState.CONNECTED
                     if (models.isNotEmpty()) {
-                        aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                        triggerPendingAndDegradedSweep()
                     }
                 },
                 onFailure = {
@@ -434,7 +460,7 @@ class SettingsViewModel(
         )
         if (chosen.models.isNotEmpty()) {
             withContext(Dispatchers.IO) {
-                aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                triggerPendingAndDegradedSweep()
             }
         }
     }
@@ -445,7 +471,7 @@ class SettingsViewModel(
 
         userPreferenceSettings.setSelectedAiModel(trimmed)
         viewModelScope.launch(Dispatchers.IO) {
-            aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+            triggerPendingAndDegradedSweep()
         }
     }
 
@@ -455,12 +481,25 @@ class SettingsViewModel(
 
         userPreferenceSettings.setSelectedLanModel(trimmed)
         viewModelScope.launch(Dispatchers.IO) {
-            aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+            triggerPendingAndDegradedSweep()
         }
     }
 
     fun setOfflineFallbackMode(mode: OfflineFallbackMode) {
         userPreferenceSettings.setOfflineFallbackMode(mode)
+    }
+
+    fun setDegradedRecoveryWindow(window: DegradedRecoveryWindow) {
+        userPreferenceSettings.setDegradedRecoveryWindow(window)
+    }
+
+    fun setDegradedRecoveryBatchLimit(batchLimit: DegradedRecoveryBatchLimit) {
+        userPreferenceSettings.setDegradedRecoveryBatchLimit(batchLimit)
+    }
+
+    private suspend fun triggerPendingAndDegradedSweep() {
+        aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+        aiAnalysisCoordinator.sweepRecentDegradedSessions()
     }
 
     // =========================================================================
@@ -477,7 +516,7 @@ class SettingsViewModel(
                 checkActiveCloudHealth(profileIdOverride = target.id)
             } else {
                 viewModelScope.launch(Dispatchers.IO) {
-                    aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                    triggerPendingAndDegradedSweep()
                 }
             }
         }
@@ -542,7 +581,7 @@ class SettingsViewModel(
                 userPreferenceSettings.selectedEndpointChannel.value == AiEndpointChannel.CLOUD_API
             ) {
                 withContext(Dispatchers.IO) {
-                    aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                    triggerPendingAndDegradedSweep()
                 }
             }
         }
@@ -709,7 +748,7 @@ class SettingsViewModel(
 
                 if (userPreferenceSettings.selectedEndpointChannel.value == AiEndpointChannel.CLOUD_API) {
                     launch(Dispatchers.IO) {
-                        aiAnalysisCoordinator.sweepPendingDatabaseQueue()
+                        triggerPendingAndDegradedSweep()
                     }
                 }
                 onSavedSuccess()
