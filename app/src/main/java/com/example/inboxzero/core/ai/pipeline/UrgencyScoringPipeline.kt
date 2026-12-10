@@ -13,7 +13,6 @@ import com.example.inboxzero.core.ai.rules.LocalRuleEvaluation
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
 import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
-import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
@@ -147,11 +146,30 @@ class UrgencyScoringPipeline(
                 }
             }
 
+            val redactedSessionMsgType = when {
+                chronologicalContext.any { it.senderInfo.messageType == 2 } -> 2
+                chronologicalContext.all { it.senderInfo.messageType == 3 } -> 3
+                else -> 1
+            }
+            val redactedBaseCategory = chronologicalContext
+                .dropLast(1)
+                .lastOrNull { !PrivacyRedactionDetector.isRedactedEntity(it) }
+                ?.let { AppCategory.fromCode(it.appCategory) }
+                ?: AppCategory.fromCode(latestEntity.appCategory)
+            val redactedResolvedCategory = AppCategory.clampSessionCategoryByTopology(
+                packageName = latestEntity.packageName,
+                sessionMessageType = redactedSessionMsgType,
+                candidateCategory = redactedBaseCategory,
+                title = latestEntity.title,
+                senderName = latestEntity.senderInfo.senderName,
+                groupName = chronologicalContext.lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }?.senderInfo?.groupName
+            )
+
             repository.evaluatePendingPrivacyRedactedSession(
                 sessionId = sessionId,
                 finalScore = deterministicScore,
                 ruleScore = deterministicScore,
-                resolvedCategoryCode = latestEntity.appCategory
+                resolvedCategoryCode = redactedResolvedCategory.code
             )
             runCatching {
                 Log.i(
@@ -291,18 +309,36 @@ class UrgencyScoringPipeline(
                     else -> null
                 }
 
+                val sessionMessageType = when {
+                    isGroupSession -> 2
+                    chronologicalContext.all { it.senderInfo.messageType == 3 } -> 3
+                    else -> 1
+                }
+                val effectiveGroupName = chronologicalContext
+                    .lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }
+                    ?.senderInfo
+                    ?.groupName
                 val isEmailPkg = EmailParser.isEmailPackage(latestEntity.packageName)
-                val isDingTalkPkg = DingTalkParser.isDingTalkPackage(latestEntity.packageName)
-                val resolvedCategory = when {
+                val isWorkImPkg = AppCategory.isDedicatedWorkImPackage(latestEntity.packageName)
+                val rawResolvedCategory = when {
                     isGoldenAuth -> AppCategory.SERVICE
                     llmOutput.spamConfidence >= currentSpamCutoff -> AppCategory.FEED
-                    isDingTalkPkg && llmOutput.suggestedCategory == AppCategory.FEED &&
+                    isWorkImPkg && sessionMessageType == 3 &&
+                        llmOutput.suggestedCategory == AppCategory.FEED &&
                         llmOutput.spamConfidence >= RuleEngineEvaluator.SOFT_MUTE_SPAM_THRESHOLD -> AppCategory.FEED
-                    isDingTalkPkg -> AppCategory.WORK
+                    isWorkImPkg -> AppCategory.WORK
                     llmOutput.suggestedCategory == AppCategory.CHAT && isEmailPkg -> AppCategory.WORK
                     llmOutput.suggestedCategory != null -> llmOutput.suggestedCategory
                     else -> AppCategory.fromCode(latestEntity.appCategory)
                 }
+                val resolvedCategory = AppCategory.clampSessionCategoryByTopology(
+                    packageName = latestEntity.packageName,
+                    sessionMessageType = sessionMessageType,
+                    candidateCategory = rawResolvedCategory,
+                    title = latestEntity.title,
+                    senderName = latestEntity.senderInfo.senderName,
+                    groupName = effectiveGroupName
+                )
 
                 runCatching {
                     Log.i(

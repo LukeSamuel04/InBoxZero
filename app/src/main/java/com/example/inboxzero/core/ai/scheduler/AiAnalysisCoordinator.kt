@@ -283,6 +283,29 @@ class AiAnalysisCoordinator(
 
                 for ((sessionId, chronologicalMsgs) in grouped) {
                     val latest = chronologicalMsgs.last()
+                    val sessionMsgType = when {
+                        chronologicalMsgs.any { it.senderInfo.messageType == 2 } -> 2
+                        chronologicalMsgs.all { it.senderInfo.messageType == 3 } -> 3
+                        else -> 1
+                    }
+                    val effectiveGroupName = chronologicalMsgs
+                        .lastOrNull { !it.senderInfo.groupName.isNullOrBlank() }
+                        ?.senderInfo
+                        ?.groupName
+                    val clampedCategory = AppCategory.clampSessionCategoryByTopology(
+                        packageName = latest.packageName,
+                        sessionMessageType = sessionMsgType,
+                        candidateCategory = AppCategory.fromCode(latest.appCategory),
+                        title = latest.title,
+                        senderName = latest.senderInfo.senderName,
+                        groupName = effectiveGroupName
+                    )
+                    if (chronologicalMsgs.any { it.appCategory != clampedCategory.code }) {
+                        repository.syncActiveSessionCategory(
+                            sessionId = sessionId,
+                            categoryCode = clampedCategory.code
+                        )
+                    }
 
                     // 若当前正处于待处理防抖队列 (status == 0) 且刚被加入硬来源黑名单，立即取消计时并 0ms 短路
                     if (latest.aiMetadata.aiProcessStatus == 0) {

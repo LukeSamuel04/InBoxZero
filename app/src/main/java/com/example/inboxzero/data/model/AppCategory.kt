@@ -104,6 +104,69 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
         }
 
         /**
+         * 是否属于专职办公即时通讯应用（企业微信、钉钉、飞书、Slack、Teams、Zoom）：
+         * 其内部双向单聊 (`messageType == 1`) 与群聊 (`messageType == 2`) 100% 锁定为「办公」(`WORK`)，
+         * 仅 `messageType == 3` 的单向应用号/运动播报允许分流至 `FEED` 或 `SERVICE`；
+         * 显式排除邮箱客户端，以便商业营销邮件与银行账单邮件仍可归入 `FEED` / `SERVICE`。
+         */
+        fun isDedicatedWorkImPackage(packageName: String): Boolean {
+            val pkg = packageName.lowercase(Locale.ROOT)
+            if (pkg.contains("mail") || pkg.contains("outlook")) return false
+            return pkg.contains("wework") ||
+                pkg.contains("rimet") ||
+                pkg.contains("dingtalk") ||
+                pkg.contains("feishu") ||
+                pkg.contains("lark") ||
+                pkg.contains("slack") ||
+                pkg.contains("teams") ||
+                pkg.contains("zoom")
+        }
+
+        /**
+         * 会话拓扑分类边界硬锁（Stage 1 入库初判、Stage 4 在线仲裁与存量数据库自愈共享）：
+         * 1. 专职办公 IM 内的双向单聊/群聊 (`messageType == 1 || 2`) -> 100% 锁定 [WORK]；
+         * 2. 所有非内容社区应用的真实群聊容器 (`messageType == 2`)，以及非 106 号段的真人点对点短信 (`isSmsPackage && messageType == 1`) ->
+         *    分类定义域严格锁定在 `{CHAT, WORK}`，绝不因群内偶发团购领券、物业通知或验证码讨论而漂移至 [FEED] / [SERVICE]；
+         * 3. 个人微信/QQ 的 `messageType == 1` 保持不锁死，允许伪装成单聊的私域导购号/未命名服务号继续穿透至 [FEED] / [SERVICE]。
+         */
+        fun clampSessionCategoryByTopology(
+            packageName: String,
+            sessionMessageType: Int,
+            candidateCategory: AppCategory,
+            title: String = "",
+            senderName: String = "",
+            groupName: String? = null
+        ): AppCategory {
+            val pkg = packageName.lowercase(Locale.ROOT)
+            if ((sessionMessageType == 1 || sessionMessageType == 2) && isDedicatedWorkImPackage(pkg)) {
+                return WORK
+            }
+
+            val isRealImGroupChat = sessionMessageType == 2 && !isDedicatedFeedPackage(pkg)
+            val isHumanPhoneSms = sessionMessageType == 1 &&
+                isSmsPackage(pkg) &&
+                !senderName.trim().startsWith("106")
+
+            if (isRealImGroupChat || isHumanPhoneSms) {
+                if (candidateCategory == WORK || candidateCategory == CHAT) {
+                    return candidateCategory
+                }
+                val sourceLower = "${groupName.orEmpty()} $senderName $title".lowercase(Locale.ROOT)
+                return if (
+                    isDedicatedWorkPackage(pkg) ||
+                    WORK_SESSION_KEYWORDS.any { sourceLower.contains(it) } ||
+                    CLASS_OR_GRADE_GROUP_REGEX.containsMatchIn(sourceLower)
+                ) {
+                    WORK
+                } else {
+                    CHAT
+                }
+            }
+
+            return candidateCategory
+        }
+
+        /**
          * 阶段 1（入库 0ms）多特征语义分类器：
          * 穿透微信/QQ/短信/支付宝等超级应用外壳，结合 `messageType`、发送方/群名与正文特征实现精准初判。
          */
@@ -116,24 +179,38 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
             content: String = ""
         ): AppCategory {
             val pkg = packageName.lowercase(Locale.ROOT)
+            // 拓扑铁律 1：企业微信、钉钉、飞书等专职办公 IM 的双向单聊/群聊 100% 锁定「办公」
+            if ((messageType == 1 || messageType == 2) && isDedicatedWorkImPackage(pkg)) {
+                return WORK
+            }
+
+            val isRealImGroupChat = messageType == 2 && !isDedicatedFeedPackage(pkg)
+            val isHumanPhoneSms = messageType == 1 &&
+                isSmsPackage(pkg) &&
+                !senderName.trim().startsWith("106")
+            // 拓扑铁律 2：真实群聊容器与真人手机号短信严格收敛于 {CHAT, WORK}，不进入 SERVICE / FEED
+            val isLockedToChatOrWork = isRealImGroupChat || isHumanPhoneSms
+
             val sourceLower = "${groupName.orEmpty()} $senderName $title".lowercase(Locale.ROOT)
             val fullLower = "$sourceLower $content".lowercase(Locale.ROOT)
 
-            // 0. 短效安全验证码与专职验证器应用 -> 100% 归属「服务」
-            if (pkg.contains("authenticator") || AUTH_EXEMPT_KEYWORDS.any { fullLower.contains(it) }) {
-                if (PROMO_AND_FEED_MARKERS.none { fullLower.contains(it) }) {
-                    return SERVICE
+            if (!isLockedToChatOrWork) {
+                // 0. 短效安全验证码与专职验证器应用 -> 100% 归属「服务」
+                if (pkg.contains("authenticator") || AUTH_EXEMPT_KEYWORDS.any { fullLower.contains(it) }) {
+                    if (PROMO_AND_FEED_MARKERS.none { fullLower.contains(it) }) {
+                        return SERVICE
+                    }
                 }
-            }
 
-            // 1. 显式商业促销、优惠券导流、吃瓜热搜、社媒被动互动 -> 统一归属「动态」(FEED)
-            if (PROMO_AND_FEED_MARKERS.any { fullLower.contains(it) }) {
-                return FEED
-            }
+                // 1. 显式商业促销、优惠券导流、吃瓜热搜、社媒被动互动 -> 统一归属「动态」(FEED)
+                if (PROMO_AND_FEED_MARKERS.any { fullLower.contains(it) }) {
+                    return FEED
+                }
 
-            // 2. 专职内容社区、短视频、影音、资讯、游戏应用 ->「动态」(FEED)
-            if (isDedicatedFeedPackage(pkg)) {
-                return FEED
+                // 2. 专职内容社区、短视频、影音、资讯、游戏应用 ->「动态」(FEED)
+                if (isDedicatedFeedPackage(pkg)) {
+                    return FEED
+                }
             }
 
             // 3. 双向单聊/群聊 (messageType != 3) 若本身就是工作/门店/项目/学院/班级/家校容器，优先归入「办公」(WORK)，
@@ -147,7 +224,7 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
             }
 
             // 4. 医疗医院、银行动账、物业停水停电、政务医保、12306出行、快递驿站（含微信公众号/邮件/短信） ->「服务」(SERVICE)
-            if (SERVICE_ENTITY_KEYWORDS.any { fullLower.contains(it) }) {
+            if (!isLockedToChatOrWork && SERVICE_ENTITY_KEYWORDS.any { fullLower.contains(it) }) {
                 return SERVICE
             }
 
@@ -162,17 +239,21 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
                 return WORK
             }
 
-            // 5. 即时通讯与短信兜底分流
+            if (isLockedToChatOrWork) {
+                return CHAT
+            }
+
+            // 6. 即时通讯与短信兜底分流
             if (isDedicatedChatPackage(pkg)) {
-                // 微信/QQ 内未命中民生服务与办公的 messageType=3 公众号推文归入「动态」，真人单聊/日常群归入「聊天」
+                // 微信/QQ 内未命中民生服务与办公的 messageType=3 公众号推文归入「动态」，真人单聊归入「聊天」
                 return if (messageType == 3) FEED else CHAT
             }
 
             if (isSmsPackage(pkg)) {
-                return if (messageType == 1 && !senderName.startsWith("106")) CHAT else SERVICE
+                return if (messageType == 1 && !senderName.trim().startsWith("106")) CHAT else SERVICE
             }
 
-            // 6. 电商购物与外卖打车平台：若无取件/派送履约特征而属常规商品降价/推荐推送，归入「动态」；其余工具应用归「服务」
+            // 7. 电商购物与外卖打车平台：若无取件/派送履约特征而属常规商品降价/推荐推送，归入「动态」；其余工具应用归「服务」
             if (pkg.contains("taobao") || pkg.contains("jingdong") || pkg.contains(".jd.") ||
                 pkg.contains("pinduoduo") || pkg.contains("meituan") || pkg.contains("ele") ||
                 pkg.contains("hippo")
@@ -218,7 +299,11 @@ enum class AppCategory(val code: Int, val tabIndex: Int) {
         }
 
         private fun isSmsPackage(pkg: String): Boolean {
-            return pkg.contains("apps.messaging") || pkg.endsWith(".mms") || pkg.contains("android.mms")
+            return pkg.contains("apps.messaging") ||
+                pkg.endsWith(".mms") ||
+                pkg.contains("android.mms") ||
+                pkg.contains("huawei.message") ||
+                pkg.contains("samsung.android.messaging")
         }
     }
 }
