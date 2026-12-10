@@ -365,8 +365,14 @@ class MessageRepository(
         return messageDao.getAllActiveMessagesSnapshot()
     }
 
-    suspend fun getRecentDegradedActiveSessionIds(sinceMillis: Long): List<String> {
-        return messageDao.getRecentDegradedActiveSessionIds(sinceMillis)
+    suspend fun getRecentDegradedActiveSessionIds(
+        sinceMillis: Long,
+        limit: Int = 25
+    ): List<String> {
+        return messageDao.getRecentDegradedActiveSessionIds(
+            sinceMillis = sinceMillis,
+            limit = limit
+        )
     }
 
     suspend fun shortCircuitPendingSessionByRule(

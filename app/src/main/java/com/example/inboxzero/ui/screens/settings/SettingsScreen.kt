@@ -343,6 +343,10 @@ fun SettingsScreen(
                 onOpenCloudConsole = onOpenCloudConsole,
                 offlineFallbackMode = aiUiState.offlineFallbackMode,
                 onOfflineFallbackModeChange = { viewModel.setOfflineFallbackMode(it) },
+                degradedRecoveryWindow = aiUiState.degradedRecoveryWindow,
+                onDegradedRecoveryWindowChange = { viewModel.setDegradedRecoveryWindow(it) },
+                degradedRecoveryBatchLimit = aiUiState.degradedRecoveryBatchLimit,
+                onDegradedRecoveryBatchLimitChange = { viewModel.setDegradedRecoveryBatchLimit(it) },
                 onActivePreviewModelChange = { activePreviewModel = it },
                 isHapticEnabled = isHapticEnabled
             )
@@ -396,6 +400,7 @@ fun SettingsScreen(
                         SecondaryDropdown(
                             options = strings.thresholdOptions,
                             selectedOption = currentThresholdText,
+                            enabled = isAiEngineEnabled && isAutoFoldNoise,
                             onOptionSelected = { selectedText ->
                                 val newIndex = strings.thresholdOptions.indexOf(selectedText)
                                 if (newIndex != -1) {

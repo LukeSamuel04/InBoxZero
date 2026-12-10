@@ -2,9 +2,12 @@ package com.example.inboxzero.core.ai
 
 import com.example.inboxzero.core.ai.adapter.ApiModelResponseSanitizer
 import com.example.inboxzero.core.ai.client.OpenAiCompatibleClient
+import com.example.inboxzero.core.ai.config.DegradedRecoveryBatchLimit
+import com.example.inboxzero.core.ai.config.DegradedRecoveryWindow
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
+import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DefaultParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.DingTalkParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
@@ -1235,5 +1238,93 @@ class RuleBasedScoringEngineTest {
                 groupName = "小红书穿搭群"
             )
         )
+    }
+
+    @Test
+    fun degradedRecoveryConfigAndPrivacyIsolation_alignThreeTiersAndPreventRedactedLoop() {
+        // 1. 校验补评时间窗口 (6h / 12h / 24h [默认]) 与单次会话上限 (15 / 25 [默认] / 50) 及三语文案长度对齐
+        assertEquals(listOf(6, 12, 24), DegradedRecoveryWindow.entries.map { it.hours })
+        assertEquals(DegradedRecoveryWindow.HOURS_24, DegradedRecoveryWindow.DEFAULT)
+        assertEquals(24L * 60L * 60L * 1_000L, DegradedRecoveryWindow.HOURS_24.durationMillis)
+        assertEquals(DegradedRecoveryWindow.HOURS_6, DegradedRecoveryWindow.fromIndex(0))
+        assertEquals(DegradedRecoveryWindow.HOURS_12, DegradedRecoveryWindow.fromIndex(1))
+        assertEquals(DegradedRecoveryWindow.HOURS_24, DegradedRecoveryWindow.fromIndex(2))
+
+        assertEquals(listOf(15, 25, 50), DegradedRecoveryBatchLimit.entries.map { it.limit })
+        assertEquals(DegradedRecoveryBatchLimit.SESSIONS_25, DegradedRecoveryBatchLimit.DEFAULT)
+        assertEquals(DegradedRecoveryBatchLimit.SESSIONS_15, DegradedRecoveryBatchLimit.fromIndex(0))
+        assertEquals(DegradedRecoveryBatchLimit.SESSIONS_25, DegradedRecoveryBatchLimit.fromIndex(1))
+        assertEquals(DegradedRecoveryBatchLimit.SESSIONS_50, DegradedRecoveryBatchLimit.fromIndex(2))
+
+        assertEquals(3, ZhStrings.aiRecoveryWindowOptions.size)
+        assertEquals(3, EnStrings.aiRecoveryWindowOptions.size)
+        assertEquals(3, SvStrings.aiRecoveryWindowOptions.size)
+        assertEquals(3, ZhStrings.aiRecoveryBatchLimitOptions.size)
+        assertEquals(3, EnStrings.aiRecoveryBatchLimitOptions.size)
+        assertEquals(3, SvStrings.aiRecoveryBatchLimitOptions.size)
+
+        // 2. 隐私隐藏空壳通知 (status = 2, aiScore = null) 重算时绝不翻转为 status = 3 或请求无效 AI 补评
+        val now = 10_000_000L
+        val redactedBlindBox = buildEntity(
+            id = 101L,
+            sessionId = "com.hihonor.mms|privacy_blind|短信 · 隐私保护通知",
+            packageName = "com.hihonor.mms",
+            appCategory = AppCategory.SERVICE.code,
+            postTime = now - 60_000L,
+            title = "短信",
+            content = "敏感数据已隐藏",
+            messageType = 3,
+            senderName = "短信 · 隐私保护通知",
+            senderId = PrivacyRedactionDetector.PRIVACY_BLIND_BOX_MARKER,
+            aiProcessStatus = 2,
+            urgencyScore = 78,
+            aiScore = null
+        )
+        val untouchedRedacted = RuleEngineEvaluator.recomputeExistingSessionScore(
+            chronologicalMessages = listOf(redactedBlindBox),
+            recentCountIn3m = 1,
+            enabledRules = emptyList(),
+            nowMillis = now
+        )
+        assertNull(untouchedRedacted)
+
+        // 若历史脏数据曾将隐私空壳卡标为 status = 3，重算会原地自愈回 status = 2 且 needsFreshAiEvaluation = false
+        val misclassifiedRedacted = redactedBlindBox.copy(
+            aiMetadata = redactedBlindBox.aiMetadata.copy(aiProcessStatus = 3)
+        )
+        val healedRedacted = RuleEngineEvaluator.recomputeExistingSessionScore(
+            chronologicalMessages = listOf(misclassifiedRedacted),
+            recentCountIn3m = 1,
+            enabledRules = emptyList(),
+            nowMillis = now
+        )
+        assertNotNull(healedRedacted)
+        assertEquals(2, healedRedacted!!.updatedStatus)
+        assertFalse(healedRedacted.needsFreshAiEvaluation)
+
+        // 3. 真实明文卡（如曾被硬黑名单短路后取消静默的招行漫游短信 status = 2, aiScore = null）正常转为 status = 3 并请求联网补评
+        val unmutedCleartext = buildEntity(
+            id = 102L,
+            sessionId = "com.hihonor.mms|conv|招商银行",
+            packageName = "com.hihonor.mms",
+            appCategory = AppCategory.SERVICE.code,
+            postTime = now - 3 * 3_600_000L,
+            title = "招商银行",
+            content = "您尾号0465的招行信用卡12月09日05:09消费262.00瑞典克朗。",
+            messageType = 3,
+            senderName = "招商银行",
+            aiProcessStatus = 2,
+            urgencyScore = 10,
+            aiScore = null
+        )
+        val unmutedOutcome = RuleEngineEvaluator.recomputeExistingSessionScore(
+            chronologicalMessages = listOf(unmutedCleartext),
+            recentCountIn3m = 1,
+            enabledRules = emptyList(),
+            nowMillis = now
+        )
+        assertNotNull(unmutedOutcome)
+        assertEquals(3, unmutedOutcome!!.updatedStatus)
+        assertTrue(unmutedOutcome.needsFreshAiEvaluation)
     }
 }

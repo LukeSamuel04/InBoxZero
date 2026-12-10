@@ -24,6 +24,41 @@ enum class OfflineFallbackMode {
 }
 
 /**
+ * 联网恢复后对未归档离线降级会话 (`aiProcessStatus = 3`) 自动补做 AI 摘要与评分的时间范围档位
+ */
+enum class DegradedRecoveryWindow(
+    val hours: Int,
+    val durationMillis: Long
+) {
+    HOURS_6(hours = 6, durationMillis = 6L * 60L * 60L * 1_000L),
+    HOURS_12(hours = 12, durationMillis = 12L * 60L * 60L * 1_000L),
+    HOURS_24(hours = 24, durationMillis = 24L * 60L * 60L * 1_000L);
+
+    companion object {
+        val DEFAULT: DegradedRecoveryWindow = HOURS_24
+
+        fun fromIndex(index: Int): DegradedRecoveryWindow = entries.getOrElse(index) { DEFAULT }
+    }
+}
+
+/**
+ * 单次恢复连接时按最新消息优先最多补评的未归档降级会话数量上限
+ */
+enum class DegradedRecoveryBatchLimit(
+    val limit: Int
+) {
+    SESSIONS_15(limit = 15),
+    SESSIONS_25(limit = 25),
+    SESSIONS_50(limit = 50);
+
+    companion object {
+        val DEFAULT: DegradedRecoveryBatchLimit = SESSIONS_25
+
+        fun fromIndex(index: Int): DegradedRecoveryBatchLimit = entries.getOrElse(index) { DEFAULT }
+    }
+}
+
+/**
  * AI 推理计算端点通道枚举：
  * - 默认按设备运行环境自动裁剪（模拟器仅展示 [EMULATOR_DIRECT] + [CLOUD_API]；物理真机仅展示 [USB_TUNNEL] + [LAN_WIFI] + [CLOUD_API]）；
  * - 开启底部「显示全部连接通道（调试模式）」后完整暴露全部 4 个通道。
