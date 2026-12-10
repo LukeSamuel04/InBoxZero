@@ -8,18 +8,18 @@
 
 定义于 [AiEngineConfig.kt](../app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt) 的 `AiEndpointChannel` 枚举共包含四个独立算力通道：
 
-| 通道枚举 | 界面名称 | 目标端点地址 | 默认可见设备环境 | 典型适用场景 |
+| 通道枚举 | 界面名称 | 目标端点地址 | 默认可见设备环境（非开发者模式） | 典型适用场景 |
 | :--- | :--- | :--- | :---: | :--- |
-| **`EMULATOR_DIRECT`** | 模拟器直连 | `http://10.0.2.2:11434/v1` | Android 模拟器 | 开发机模拟器穿透虚拟网卡直连宿主机 Ollama，不受 `adb reverse` 重装掉线影响 |
-| **`USB_TUNNEL`** | USB 隧道 | `http://127.0.0.1:11434/v1` | 物理真机 | 真机通过 USB 线配合 [connect_usb_tunnel.ps1](../script/connect_usb_tunnel.ps1)（`adb reverse tcp:11434 tcp:11434`）零延迟调用电脑显卡 |
+| **`EMULATOR_DIRECT`** | 模拟器直连 | `http://10.0.2.2:11434/v1` | Android 模拟器（默认首选） | 开发机模拟器穿透虚拟网卡直连宿主机 Ollama，不受 `adb reverse` 重装掉线影响 |
+| **`USB_TUNNEL`** | USB 隧道 | `http://127.0.0.1:11434/v1` | 仅开启开发者模式可见 | 研究者真机通过 USB 线配合 [connect_usb_tunnel.ps1](../script/connect_usb_tunnel.ps1)（`adb reverse tcp:11434 tcp:11434`）零延迟调用电脑显卡 |
 | **`LAN_WIFI`** | 局域网 | `http://<PC_LAN_IP>:11434/v1` | 物理真机 | 拔掉数据线后，真机与电脑处于同一 Wi-Fi / 校园网子网无线调用宿主机 Ollama |
-| **`CLOUD_API`** | 线上 API | 各云端服务商 HTTPS 端点 | 模拟器 + 物理真机 | 脱离本地电脑独立运行，调用 DeepSeek / Gemini / Qwen / SiliconFlow / OpenAI 等云端算力 |
+| **`CLOUD_API`** | 线上 API | 各云端服务商 HTTPS 端点 | 物理真机（默认首选）+ 模拟器 | 脱离本地电脑独立运行，调用 DeepSeek / Gemini / Qwen / SiliconFlow / OpenAI 等云端算力 |
 
-### 环境裁剪与全通道调试开关
-- **默认降噪裁剪**（`AiEndpointConfig.visibleEndpointChannels`）：
-  - **模拟器环境**：仅展示 `[模拟器直连, 线上 API]`（隐藏在模拟器内无意义的 `USB 隧道` 与虚拟 NAT `局域网`）；
-  - **物理真机环境**：仅展示 `[USB 隧道, 局域网, 线上 API]`（隐藏真机无法路由的 `10.0.2.2` 模拟器通道）。
-- **开发者强制全显**：在「设置 -> 实验数据与存储」中开启 **「显示全部连接通道（调试模式）」** 后，解除环境裁剪展示全部 4 个通道；关闭该开关时若原选中通道被隐藏，`resolveVisibleChannel` 自动平滑收敛回当前环境首个可见通道。
+### 环境裁剪与开发者模式开关
+- **默认降噪裁剪**（`AiEndpointConfig.visibleEndpointChannels`，`showAllDebug = false`）：
+  - **模拟器环境**：仅展示 `[模拟器直连 (默认), 线上 API]`（隐藏在模拟器内无意义的 `USB 隧道` 与虚拟 NAT `局域网`）；
+  - **物理真机环境**：仅展示 `[线上 API (默认), 局域网]`（隐藏真机无法路由的 `模拟器直连` 以及普通受试者无法独立配置的 `USB 隧道`）。
+- **开发者模式强制全显**：在「设置 → 服务与权限」中确认开启 **「开发者模式」** 后，解除环境裁剪展示全部 4 个通道（并同步解锁含明文的原始排障诊断包导出，详见 [developer_mode_and_data_export.md](./developer_mode_and_data_export.md)）；关闭开发者模式时若原选中通道被隐藏，`resolveVisibleChannel` 自动平滑收敛回当前环境默认首选通道。
 
 ---
 

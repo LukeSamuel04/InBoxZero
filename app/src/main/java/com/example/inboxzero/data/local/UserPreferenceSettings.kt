@@ -15,6 +15,7 @@ import com.example.inboxzero.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.SecureRandom
 
 /**
  * InboxZero 全局用户偏好与实验参数磁盘持久化管家
@@ -77,11 +78,12 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putBoolean(KEY_AI_ENGINE, enabled).apply()
     }
 
-    // --- 5. 连接通道裁剪调试开关与当前激活通道 ---
+    // --- 5. 开发者模式总开关（默认关闭：精简算力通道并强制禁止导出含隐私明文的诊断包）与当前激活通道 ---
     private val _isShowAllChannelsDebug = MutableStateFlow(
-        prefs.getBoolean(KEY_SHOW_ALL_CHANNELS_DEBUG, false)
+        prefs.getBoolean(KEY_DEVELOPER_MODE_ENABLED, false)
     )
     val isShowAllChannelsDebug: StateFlow<Boolean> = _isShowAllChannelsDebug.asStateFlow()
+    val isDeveloperModeEnabled: StateFlow<Boolean> get() = isShowAllChannelsDebug
 
     private val _selectedEndpointChannel = MutableStateFlow(loadSelectedEndpointChannel())
     val selectedEndpointChannel: StateFlow<AiEndpointChannel> = _selectedEndpointChannel.asStateFlow()
@@ -109,7 +111,7 @@ class UserPreferenceSettings(context: Context) {
 
     fun setShowAllChannelsDebug(enabled: Boolean) {
         _isShowAllChannelsDebug.value = enabled
-        prefs.edit().putBoolean(KEY_SHOW_ALL_CHANNELS_DEBUG, enabled).apply()
+        prefs.edit().putBoolean(KEY_DEVELOPER_MODE_ENABLED, enabled).apply()
 
         if (!enabled) {
             val coerced = AiEndpointConfig.resolveVisibleChannel(
@@ -121,6 +123,39 @@ class UserPreferenceSettings(context: Context) {
                 prefs.edit().putString(KEY_SELECTED_ENDPOINT_CHANNEL, coerced.name).apply()
             }
         }
+    }
+
+    fun setDeveloperModeEnabled(enabled: Boolean) = setShowAllChannelsDebug(enabled)
+
+    // --- 5b. 国产 ROM 自启动与后台卡片锁定指引自查确认标记 ---
+    private val _isKeepAliveGuideConfirmed = MutableStateFlow(
+        prefs.getBoolean(KEY_KEEP_ALIVE_GUIDE_CONFIRMED, false)
+    )
+    val isKeepAliveGuideConfirmed: StateFlow<Boolean> = _isKeepAliveGuideConfirmed.asStateFlow()
+
+    fun setKeepAliveGuideConfirmed(confirmed: Boolean) {
+        _isKeepAliveGuideConfirmed.value = confirmed
+        prefs.edit().putBoolean(KEY_KEEP_ALIVE_GUIDE_CONFIRMED, confirmed).apply()
+    }
+
+    /**
+     * 获取或首次生成仅驻留本机的 256-bit 随机脱敏密钥（绝不随任何日志或导出包外发）：
+     * 供 `STUDY_ANONYMIZED` 模式对会话主键、发送者、群组名与规则词条执行单向一致性 `HMAC-SHA256` 匿名化。
+     */
+    @Synchronized
+    fun getOrCreateStudyAnonymizationSalt(): ByteArray {
+        val existingHex = prefs.getString(KEY_STUDY_ANONYMIZATION_SALT, null)
+            ?.trim()
+            ?.takeIf { it.length == 64 && it.all { ch -> ch in '0'..'9' || ch in 'a'..'f' } }
+        if (existingHex != null) {
+            return hexToBytes(existingHex)
+        }
+
+        val freshSalt = ByteArray(32)
+        SecureRandom().nextBytes(freshSalt)
+        val encodedHex = bytesToHex(freshSalt)
+        prefs.edit().putString(KEY_STUDY_ANONYMIZATION_SALT, encodedHex).commit()
+        return freshSalt
     }
 
     // --- 6. 本机动态可用模型缓存列表与当前激活模型 ---
@@ -488,11 +523,34 @@ class UserPreferenceSettings(context: Context) {
             else -> DEFAULT_THRESHOLD_INDEX
         }
 
+        private fun bytesToHex(bytes: ByteArray): String {
+            val sb = StringBuilder(bytes.size * 2)
+            for (b in bytes) {
+                val v = b.toInt() and 0xFF
+                sb.append(HEX_DIGITS[v ushr 4])
+                sb.append(HEX_DIGITS[v and 0x0F])
+            }
+            return sb.toString()
+        }
+
+        private fun hexToBytes(hex: String): ByteArray {
+            val out = ByteArray(hex.length / 2)
+            for (i in out.indices) {
+                val hi = Character.digit(hex[i * 2], 16)
+                val lo = Character.digit(hex[i * 2 + 1], 16)
+                out[i] = ((hi shl 4) or lo).toByte()
+            }
+            return out
+        }
+
+        private const val HEX_DIGITS = "0123456789abcdef"
         private const val KEY_LANGUAGE = "pref_language"
         private const val KEY_DARK_MODE = "pref_dark_mode"
         private const val KEY_FONT_SCALE_INDEX = "pref_font_scale_index"
         private const val KEY_AI_ENGINE = "pref_ai_engine_enabled"
-        private const val KEY_SHOW_ALL_CHANNELS_DEBUG = "pref_show_all_channels_debug"
+        private const val KEY_DEVELOPER_MODE_ENABLED = "pref_developer_mode_enabled"
+        private const val KEY_KEEP_ALIVE_GUIDE_CONFIRMED = "pref_keep_alive_guide_confirmed"
+        private const val KEY_STUDY_ANONYMIZATION_SALT = "pref_study_anonymization_salt_hex"
         private const val KEY_SELECTED_ENDPOINT_CHANNEL = "pref_selected_endpoint_channel"
         private const val KEY_CACHED_LOCAL_MODELS = "pref_cached_local_models"
         private const val KEY_SELECTED_AI_MODEL = "pref_selected_ai_model"

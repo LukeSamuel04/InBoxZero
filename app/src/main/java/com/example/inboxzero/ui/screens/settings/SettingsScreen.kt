@@ -6,8 +6,10 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,7 +32,9 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +63,7 @@ import com.example.inboxzero.InboxZeroApplication
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.export.ExperimentDataExporter
+import com.example.inboxzero.core.system.BackgroundKeepAliveHelper
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.ui.components.settings.AiModelEndpointPanel
 import com.example.inboxzero.ui.components.settings.SettingActionItem
@@ -108,20 +116,32 @@ fun SettingsScreen(
     val isAutoFoldNoise by userPreferenceSettings.isAutoFoldNoise.collectAsState()
     val selectedThresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
     val isHapticEnabled by userPreferenceSettings.isHapticEnabled.collectAsState()
+    val isKeepAliveConfirmed by userPreferenceSettings.isKeepAliveGuideConfirmed.collectAsState()
+    val isDebugAllChannels = aiUiState.isShowAllChannelsDebug
 
-    // 2. 系统通知监听权限实时检测
+    // 2. 系统通知监听权限与后台无限制耗电状态实时检测
     var isNotificationListenerEnabled by remember {
         mutableStateOf(checkNotificationListenerPermission(context))
+    }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(context))
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isNotificationListenerEnabled = checkNotificationListenerPermission(context)
+                isBatteryUnrestricted = BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val batteryOptimizationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        isBatteryUnrestricted = BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(context)
     }
 
     // 3. 五大分区折叠展开状态（全部默认收起，保持页面清爽整洁）
@@ -134,7 +154,10 @@ fun SettingsScreen(
     // 4. AI 当前展示模型简述同步与全量数据导出状态锁
     var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
-    var isExportingData by remember { mutableStateOf(false) }
+    var showDevModeConfirmDialog by remember { mutableStateOf(false) }
+    var showKeepAliveGuideDialog by remember { mutableStateOf(false) }
+    var isExportingStudyData by remember { mutableStateOf(false) }
+    var isExportingRawData by remember { mutableStateOf(false) }
 
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -213,68 +236,120 @@ fun SettingsScreen(
         }
 
         // =====================================================================
-        // 模块一：服务与权限（方案 A：上层客观状态 ● 未授权/运行中，下层操作按钮 去开启 ▸）
+        // 模块一：服务与权限（通知监听 + 后台无限制耗电 + 自启动/卡片锁定指引 + 开发者模式）
         // =====================================================================
-        val serviceAccent = if (isNotificationListenerEnabled) MorandiGreen else MorandiRed
+        val isAllKeepAliveReady = isBatteryUnrestricted && isKeepAliveConfirmed
+        val serviceIconAccent = when {
+            !isNotificationListenerEnabled -> MorandiRed
+            !isAllKeepAliveReady -> MorandiAmber
+            else -> MorandiGreen
+        }
+        val serviceBadgeText = when {
+            !isNotificationListenerEnabled -> strings.statusUnauthorized
+            !isAllKeepAliveReady -> strings.statusKeepAlivePending
+            isDebugAllChannels -> strings.statusRunningDev
+            else -> strings.statusRunning
+        }
+        val serviceBadgeColor = when {
+            !isNotificationListenerEnabled -> MorandiRed
+            !isAllKeepAliveReady -> MorandiAmber
+            isDebugAllChannels -> MorandiPurple
+            else -> MorandiGreen
+        }
 
         SettingCollapsibleCard(
             icon = Icons.Outlined.NotificationsActive,
-            iconTint = serviceAccent,
+            iconTint = serviceIconAccent,
             title = strings.sectionService,
             subtitle = strings.summaryServiceLeft,
-            statusBadgeText = if (isNotificationListenerEnabled) {
-                strings.statusRunning
-            } else {
-                strings.statusUnauthorized
-            },
-            statusBadgeColor = serviceAccent,
+            statusBadgeText = serviceBadgeText,
+            statusBadgeColor = serviceBadgeColor,
             isExpanded = isServiceExpanded,
             onExpandChange = { isServiceExpanded = it }
         ) {
-            SettingItemBase(
-                title = strings.itemNotificationService,
-                subtitle = strings.itemNotificationServiceSub,
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                },
-                trailingContent = {
-                    val btnBorder = if (isNotificationListenerEnabled) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 1. 通知监听服务（核心必选：未开显示红底「去设置 ▸」，已开显示统一极简绿勾 ✓）
+                SettingItemBase(
+                    title = strings.itemNotificationService,
+                    subtitle = if (isNotificationListenerEnabled) {
+                        strings.itemNotificationServiceSubOn
                     } else {
-                        MorandiRed.copy(alpha = 0.55f)
-                    }
-                    val btnBg = if (isNotificationListenerEnabled) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
-                    } else {
-                        MorandiRed.copy(alpha = 0.14f)
-                    }
-                    val btnText = if (isNotificationListenerEnabled) {
-                        strings.btnSystemSettings
-                    } else {
-                        strings.btnGrantPermission
-                    }
-                    val btnTextColor = if (isNotificationListenerEnabled) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MorandiRed
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(btnBg)
-                            .border(0.8.dp, btnBorder, RoundedCornerShape(7.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = btnText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = btnTextColor
+                        strings.itemNotificationServiceSubOff
+                    },
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    },
+                    trailingContent = {
+                        PermissionChecklistTrailing(
+                            isReady = isNotificationListenerEnabled,
+                            pendingAccent = MorandiRed,
+                            actionLabel = strings.btnGoSetup
                         )
                     }
-                }
-            )
+                )
+
+                SettingItemDivider()
+
+                // 2. 后台无限制耗电（未开显示橙底「去设置 ▸」弹原生确认框，已开显示极简绿勾 ✓）
+                SettingItemBase(
+                    title = strings.itemBatteryUnrestricted,
+                    subtitle = if (isBatteryUnrestricted) {
+                        strings.itemBatteryUnrestrictedSubOn
+                    } else {
+                        strings.itemBatteryUnrestrictedSubOff
+                    },
+                    onClick = {
+                        BackgroundKeepAliveHelper.launchBatteryOptimizationFlow(
+                            context = context,
+                            currentlyUnrestricted = isBatteryUnrestricted,
+                            startForResult = { intent -> batteryOptimizationLauncher.launch(intent) }
+                        )
+                    },
+                    trailingContent = {
+                        PermissionChecklistTrailing(
+                            isReady = isBatteryUnrestricted,
+                            pendingAccent = MorandiAmber,
+                            actionLabel = strings.btnGoSetup
+                        )
+                    }
+                )
+
+                SettingItemDivider()
+
+                // 3. 分品牌自启动与多任务卡片加锁指引（未确认显示橙底「去设置 ▸」，已确认显示极简绿勾 ✓）
+                SettingItemBase(
+                    title = strings.itemKeepAliveGuide,
+                    subtitle = if (isKeepAliveConfirmed) {
+                        strings.itemKeepAliveGuideSubOn
+                    } else {
+                        strings.itemKeepAliveGuideSubOff
+                    },
+                    onClick = { showKeepAliveGuideDialog = true },
+                    trailingContent = {
+                        PermissionChecklistTrailing(
+                            isReady = isKeepAliveConfirmed,
+                            pendingAccent = MorandiAmber,
+                            actionLabel = strings.btnGoSetup
+                        )
+                    }
+                )
+
+                SettingItemDivider()
+
+                // 4. 开发者模式（统一收敛至服务与权限模块底部，避免实验数据导出区误触）
+                SettingSwitchItem(
+                    title = strings.itemDebugAllChannels,
+                    subtitle = strings.itemDebugAllChannelsSub,
+                    isChecked = isDebugAllChannels,
+                    onCheckedChange = { nextEnabled ->
+                        if (nextEnabled) {
+                            showDevModeConfirmDialog = true
+                        } else {
+                            viewModel.setShowAllChannelsDebug(false)
+                        }
+                    }
+                )
+            }
         }
 
         // =====================================================================
@@ -524,10 +599,8 @@ fun SettingsScreen(
         }
 
         // =====================================================================
-        // 模块五：实验数据与存储（含全通道跨端调试覆盖开关）
+        // 模块五：实验数据与存储（默认仅保留纯净脱敏导出；开发者模式开启后展开明文排障包入口）
         // =====================================================================
-        val isDebugAllChannels = aiUiState.isShowAllChannelsDebug
-
         SettingCollapsibleCard(
             icon = Icons.Outlined.Storage,
             iconTint = MorandiAmber,
@@ -577,35 +650,26 @@ fun SettingsScreen(
 
                 SettingItemDivider()
 
-                SettingSwitchItem(
-                    title = strings.itemDebugAllChannels,
-                    subtitle = strings.itemDebugAllChannelsSub,
-                    isChecked = isDebugAllChannels,
-                    onCheckedChange = { viewModel.setShowAllChannelsDebug(it) }
-                )
-
-                SettingItemDivider()
-
+                // 正式实验默认入口：100% 脱敏加盐导出（零原文、零摘要、零提取码、零 SQLite 快照）
                 SettingItemBase(
-                    title = strings.itemExportCsv,
-                    subtitle = strings.itemExportCsvSub,
+                    title = strings.itemExportStudyCsv,
+                    subtitle = strings.itemExportStudyCsvSub,
                     onClick = {
-                        if (isExportingData) return@SettingItemBase
-                        isExportingData = true
+                        if (isExportingStudyData || isExportingRawData) return@SettingItemBase
+                        isExportingStudyData = true
                         coroutineScope.launch {
                             try {
-                                val archive = ExperimentDataExporter.exportDiagnosticZip(context)
+                                val archive = ExperimentDataExporter.exportStudyAnonymizedZip(context)
                                 val okMsg = String.format(
                                     java.util.Locale.getDefault(),
-                                    strings.toastExportReadyTemplate,
-                                    archive.totalMessages,
-                                    archive.totalRawLogs
+                                    strings.toastExportStudyReadyTemplate,
+                                    archive.totalMessages
                                 )
                                 Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
                                 val chooserIntent = ExperimentDataExporter.createShareChooserIntent(
                                     context = context,
                                     archive = archive,
-                                    chooserTitle = strings.exportShareChooserTitle
+                                    chooserTitle = strings.exportStudyShareChooserTitle
                                 )
                                 context.startActivity(chooserIntent)
                             } catch (e: Exception) {
@@ -616,7 +680,7 @@ fun SettingsScreen(
                                 )
                                 Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
                             } finally {
-                                isExportingData = false
+                                isExportingStudyData = false
                             }
                         }
                     },
@@ -625,30 +689,102 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(
-                                    MorandiAmber.copy(alpha = if (isExportingData) 0.08f else 0.14f)
+                                    MorandiGreen.copy(alpha = if (isExportingStudyData) 0.08f else 0.14f)
                                 )
                                 .border(
                                     0.8.dp,
-                                    MorandiAmber.copy(alpha = if (isExportingData) 0.22f else 0.42f),
+                                    MorandiGreen.copy(alpha = if (isExportingStudyData) 0.24f else 0.48f),
                                     RoundedCornerShape(7.dp)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = if (isExportingData) {
+                                text = if (isExportingStudyData) {
                                     strings.exportBtnBuildingShort
                                 } else {
-                                    strings.exportBtnActionShort
+                                    strings.exportStudyBtnActionShort
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface.copy(
-                                    alpha = if (isExportingData) 0.55f else 0.88f
-                                )
+                                color = if (isExportingStudyData) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                } else {
+                                    MorandiGreen
+                                }
                             )
                         }
                     }
                 )
+
+                AnimatedVisibility(visible = isDebugAllChannels) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SettingItemDivider()
+
+                        SettingItemBase(
+                            title = strings.itemExportCsv,
+                            subtitle = strings.itemExportCsvSub,
+                            onClick = {
+                                if (isExportingRawData || isExportingStudyData) return@SettingItemBase
+                                isExportingRawData = true
+                                coroutineScope.launch {
+                                    try {
+                                        val archive = ExperimentDataExporter.exportDiagnosticZip(context)
+                                        val okMsg = String.format(
+                                            java.util.Locale.getDefault(),
+                                            strings.toastExportReadyTemplate,
+                                            archive.totalMessages,
+                                            archive.totalRawLogs
+                                        )
+                                        Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
+                                        val chooserIntent = ExperimentDataExporter.createShareChooserIntent(
+                                            context = context,
+                                            archive = archive,
+                                            chooserTitle = strings.exportShareChooserTitle
+                                        )
+                                        context.startActivity(chooserIntent)
+                                    } catch (e: Exception) {
+                                        val errMsg = String.format(
+                                            java.util.Locale.getDefault(),
+                                            strings.toastExportFailedTemplate,
+                                            e.message ?: "Unknown error"
+                                        )
+                                        Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isExportingRawData = false
+                                    }
+                                }
+                            },
+                            trailingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(
+                                            MorandiAmber.copy(alpha = if (isExportingRawData) 0.08f else 0.14f)
+                                        )
+                                        .border(
+                                            0.8.dp,
+                                            MorandiAmber.copy(alpha = if (isExportingRawData) 0.22f else 0.42f),
+                                            RoundedCornerShape(7.dp)
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = if (isExportingRawData) {
+                                            strings.exportBtnBuildingShort
+                                        } else {
+                                            strings.exportBtnActionShort
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(
+                                            alpha = if (isExportingRawData) 0.55f else 0.88f
+                                        )
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
 
                 SettingItemDivider()
 
@@ -662,6 +798,207 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(96.dp))
+    }
+
+    if (showKeepAliveGuideDialog) {
+        val detectedVendor = remember { BackgroundKeepAliveHelper.resolveVendor() }
+        val vendorIdx = detectedVendor.ordinal
+        val vendorName = strings.keepAliveVendorNames.getOrElse(vendorIdx) {
+            strings.keepAliveVendorNames.last()
+        }
+        val step1Tip = strings.keepAliveVendorStep1Tips.getOrElse(vendorIdx) {
+            strings.keepAliveVendorStep1Tips.last()
+        }
+        val step2Tip = strings.keepAliveVendorStep2Tips.getOrElse(vendorIdx) {
+            strings.keepAliveVendorStep2Tips.last()
+        }
+
+        AlertDialog(
+            onDismissRequest = { showKeepAliveGuideDialog = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = String.format(
+                        java.util.Locale.getDefault(),
+                        strings.dialogKeepAliveTitleTemplate,
+                        vendorName
+                    ),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.dialogKeepAliveIntro,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // 步骤 1：厂商启动管理一键直达
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f))
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = strings.dialogKeepAliveStep1Title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = step1Tip,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MorandiBlue.copy(alpha = 0.14f))
+                                .border(0.8.dp, MorandiBlue.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    BackgroundKeepAliveHelper.openOemStartupOrAppDetails(
+                                        context = context,
+                                        vendor = detectedVendor
+                                    )
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = strings.dialogKeepAliveStep1Btn,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MorandiBlue
+                            )
+                        }
+                    }
+
+                    // 步骤 2：多任务卡片下拉/长按上锁手势指引
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f))
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = strings.dialogKeepAliveStep2Title,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = step2Tip,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (!isKeepAliveConfirmed) {
+                    TextButton(
+                        onClick = {
+                            userPreferenceSettings.setKeepAliveGuideConfirmed(true)
+                            showKeepAliveGuideDialog = false
+                        }
+                    ) {
+                        Text(
+                            text = strings.dialogKeepAliveBtnMarkDone,
+                            color = MorandiGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    TextButton(onClick = { showKeepAliveGuideDialog = false }) {
+                        Text(
+                            text = strings.dialogKeepAliveBtnClose,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                if (!isKeepAliveConfirmed) {
+                    TextButton(onClick = { showKeepAliveGuideDialog = false }) {
+                        Text(
+                            text = strings.dialogKeepAliveBtnClose,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            userPreferenceSettings.setKeepAliveGuideConfirmed(false)
+                            showKeepAliveGuideDialog = false
+                        }
+                    ) {
+                        Text(
+                            text = strings.dialogKeepAliveBtnResetMark,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    if (showDevModeConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDevModeConfirmDialog = false },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = strings.dialogDevModeTitle,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = strings.dialogDevModeMessage,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDevModeConfirmDialog = false
+                        viewModel.setShowAllChannelsDebug(true)
+                    }
+                ) {
+                    Text(
+                        text = strings.dialogDevModeConfirm,
+                        color = MorandiPurple,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDevModeConfirmDialog = false }) {
+                    Text(
+                        text = strings.dialogDevModeCancel,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        )
     }
 
     if (showClearConfirmDialog) {
@@ -711,6 +1048,47 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PermissionChecklistTrailing(
+    isReady: Boolean,
+    pendingAccent: Color,
+    actionLabel: String
+) {
+    if (isReady) {
+        Box(
+            modifier = Modifier
+                .padding(end = 4.dp)
+                .size(25.dp)
+                .clip(CircleShape)
+                .background(MorandiGreen.copy(alpha = 0.16f))
+                .border(1.dp, MorandiGreen.copy(alpha = 0.48f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = MorandiGreen,
+                modifier = Modifier.size(15.5.dp)
+            )
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(pendingAccent.copy(alpha = 0.14f))
+                .border(0.8.dp, pendingAccent.copy(alpha = 0.50f), RoundedCornerShape(7.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                fontWeight = FontWeight.Bold,
+                color = pendingAccent
+            )
+        }
     }
 }
 

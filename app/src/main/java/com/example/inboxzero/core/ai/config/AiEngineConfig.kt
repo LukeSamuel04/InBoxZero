@@ -60,8 +60,8 @@ enum class DegradedRecoveryBatchLimit(
 
 /**
  * AI 推理计算端点通道枚举：
- * - 默认按设备运行环境自动裁剪（模拟器仅展示 [EMULATOR_DIRECT] + [CLOUD_API]；物理真机仅展示 [USB_TUNNEL] + [LAN_WIFI] + [CLOUD_API]）；
- * - 开启底部「显示全部连接通道（调试模式）」后完整暴露全部 4 个通道。
+ * - 开发者模式关闭（正式受试者态）：物理真机仅展示 [CLOUD_API]（默认）+ [LAN_WIFI]；模拟器仅展示 [EMULATOR_DIRECT]（默认）+ [CLOUD_API]；
+ * - 开启底部「开发者模式」后完整解锁全部 4 个通道（含 [USB_TUNNEL] 与跨环境调试通道）。
  */
 enum class AiEndpointChannel {
     EMULATOR_DIRECT,
@@ -160,14 +160,14 @@ data class AiEndpointConfig(
         }
 
         fun defaultEndpointChannel(isEmulator: Boolean = isRunningOnEmulator()): AiEndpointChannel {
-            return if (isEmulator) AiEndpointChannel.EMULATOR_DIRECT else AiEndpointChannel.USB_TUNNEL
+            return if (isEmulator) AiEndpointChannel.EMULATOR_DIRECT else AiEndpointChannel.CLOUD_API
         }
 
         /**
          * 计算当前界面应展示的连接通道列表：
-         * - 调试全通道开启：展示全部 4 个通道；
-         * - 模拟器默认：仅展示 `模拟器直连` 与 `线上 API`；
-         * - 物理真机默认：仅展示 `USB 隧道`、`局域网` 与 `线上 API`。
+         * - 开发者模式开启 (`showAllDebug = true`)：完整展示全部 4 个通道；
+         * - 模拟器默认（开发者模式关闭）：仅展示 `模拟器直连` 与 `线上 API`；
+         * - 物理真机默认（开发者模式关闭）：仅展示普通用户可用的 `线上 API` 与 `局域网`（隐藏需电脑 ADB 映射的 `USB 隧道` 与 `模拟器直连`）。
          */
         fun visibleEndpointChannels(
             isEmulator: Boolean = isRunningOnEmulator(),
@@ -188,15 +188,14 @@ data class AiEndpointConfig(
                 )
             } else {
                 listOf(
-                    AiEndpointChannel.USB_TUNNEL,
-                    AiEndpointChannel.LAN_WIFI,
-                    AiEndpointChannel.CLOUD_API
+                    AiEndpointChannel.CLOUD_API,
+                    AiEndpointChannel.LAN_WIFI
                 )
             }
         }
 
         /**
-         * 若关闭调试模式后原先选中的通道被隐藏，自动平滑收敛回当前环境的首个可见通道
+         * 若关闭开发者模式后原先选中的调试通道被隐藏，自动平滑收敛回当前环境的默认推荐通道
          */
         fun resolveVisibleChannel(
             selected: AiEndpointChannel,
@@ -204,7 +203,9 @@ data class AiEndpointConfig(
             showAllDebug: Boolean = false
         ): AiEndpointChannel {
             val visible = visibleEndpointChannels(isEmulator = isEmulator, showAllDebug = showAllDebug)
-            return if (selected in visible) selected else visible.first()
+            if (selected in visible) return selected
+            val preferred = defaultEndpointChannel(isEmulator = isEmulator)
+            return if (preferred in visible) preferred else visible.first()
         }
 
         fun localBaseUrlForChannel(
