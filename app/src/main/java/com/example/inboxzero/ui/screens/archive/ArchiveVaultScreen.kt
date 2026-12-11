@@ -962,6 +962,25 @@ private fun ArchivedSessionCard(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MorandiTeal.copy(alpha = 0.16f))
+                                .clickable(onClick = onRestoreClick)
+                                .padding(vertical = 8.5.dp)
+                        ) {
+                            Text(
+                                text = strings.archiveBtnRestore,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.4.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MorandiTeal
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(7.dp))
+
                         Text(
                             text = expandedDualTimeFootnote,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
@@ -970,6 +989,11 @@ private fun ArchivedSessionCard(
 
                         if (isAiEnabled && !session.isPurePrivacyBlindBox) {
                             Spacer(modifier = Modifier.height(8.dp))
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
                             InboxFeedbackBar(
                                 currentEffectiveTier = currentEffectiveTier,
                                 feedbackState = session.feedbackState,
@@ -993,26 +1017,6 @@ private fun ArchivedSessionCard(
                                 onPreviewTierChange = { previewTier ->
                                     livePreviewTier = previewTier
                                 }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MorandiTeal.copy(alpha = 0.14f))
-                                .border(0.9.dp, MorandiTeal.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
-                                .clickable(onClick = onRestoreClick)
-                                .padding(vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = strings.archiveBtnRestore,
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.4.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = MorandiTeal
                             )
                         }
                     }

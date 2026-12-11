@@ -21,6 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -52,12 +60,11 @@ import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiSlate
 
 /**
- * 卡片展开态底部的 AI 评分反馈与五档磁吸纠偏组件 (Inbox Feedback Bar)
+ * 卡片展开态第 3 层（最底部）：无外框幽灵微反馈底栏 + 圆形单色矢量勾/叉贴图（Inline RLHF Ghost Footer）
  *
- * 交互模式 A（展开锁位防手滑）：
- * 1. 默认紧凑态：仅展示 [✓ 准] 与 [不准？] 两个轻量胶囊；
- * 2. 点击 [不准？] 展开五档磁吸变色滑块（杂音 -> 低 -> 中 -> 高 -> 即时）；
- * 3. 拖动期间卡片实时预览目标颜色，但物理位置锁定在原处绝不乱飞；支持随时重拨或点击 [↺ 恢复原判]，合上卡片或归档时再正式移位。
+ * 设计参考 Claude / ChatGPT / Linear AI 内联反馈范式：
+ * 1. 默认态完全去除外框与底板，不干扰上方业务操作；左侧轻柔文字提示，右侧仅一对 29dp 微透圆形矢量图标 `[✓]` 与 `[✕]`；
+ * 2. 点击 `[✓]` 亮起莫兰迪绿圆勾；点击 `[✕]` 原地平滑展开微透磨砂五档磁吸滑块。
  */
 @Composable
 fun InboxFeedbackBar(
@@ -74,6 +81,7 @@ fun InboxFeedbackBar(
 ) {
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val tierPalette = remember {
         listOf(
@@ -121,10 +129,12 @@ fun InboxFeedbackBar(
     ) { sliderExpanded ->
         if (!sliderExpanded) {
             // =================================================================
-            // 阶段一：极简双键紧凑栏 ([✓ 准]  [不准？])
+            // 阶段一：无外框幽灵底栏 (AI 评分准确吗？               (✓)  (✕))
             // =================================================================
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -136,8 +146,8 @@ fun InboxFeedbackBar(
                         UserFeedbackState.NONE -> {
                             Text(
                                 text = strings.feedbackPromptLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.66f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -146,7 +156,7 @@ fun InboxFeedbackBar(
                         UserFeedbackState.ACCURATE -> {
                             Text(
                                 text = strings.feedbackStatusAccurate,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MorandiGreen,
                                 maxLines = 1,
@@ -167,8 +177,8 @@ fun InboxFeedbackBar(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "${strings.feedbackStatusCorrectedPrefix}$tierLabel ${strings.feedbackHoldWhileOpenHint}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
+                                text = "${strings.feedbackStatusCorrectedPrefix}$tierLabel",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
                                 maxLines = 1,
@@ -181,14 +191,15 @@ fun InboxFeedbackBar(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (feedbackState == UserFeedbackState.CORRECTED) {
-                        FeedbackCompactPill(
-                            text = strings.feedbackBtnReset,
+                        FeedbackGhostIconButton(
+                            icon = Icons.Rounded.Refresh,
                             isSelected = false,
                             accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            isDarkSurface = isDarkSurface,
                             onClick = {
                                 performStepHaptic()
                                 onResetFeedback()
@@ -196,10 +207,11 @@ fun InboxFeedbackBar(
                         )
                     } else {
                         val isAccurateSelected = (feedbackState == UserFeedbackState.ACCURATE)
-                        FeedbackCompactPill(
-                            text = strings.feedbackBtnAccurate,
+                        FeedbackGhostIconButton(
+                            icon = Icons.Rounded.Check,
                             isSelected = isAccurateSelected,
                             accentColor = MorandiGreen,
+                            isDarkSurface = isDarkSurface,
                             onClick = {
                                 performStepHaptic()
                                 if (isAccurateSelected) {
@@ -215,12 +227,13 @@ fun InboxFeedbackBar(
                     val editAccent = if (isCorrected) {
                         tierPalette.getOrElse((userTargetTier ?: currentEffectiveTier).level) { MorandiAmber }
                     } else {
-                        MorandiAmber
+                        MorandiRed
                     }
-                    FeedbackCompactPill(
-                        text = strings.feedbackBtnInaccurate,
+                    FeedbackGhostIconButton(
+                        icon = if (isCorrected) Icons.Rounded.Tune else Icons.Rounded.Close,
                         isSelected = isCorrected,
                         accentColor = editAccent,
+                        isDarkSurface = isDarkSurface,
                         onClick = {
                             performStepHaptic()
                             activeSliderIndex = (userTargetTier ?: currentEffectiveTier).level
@@ -231,20 +244,22 @@ fun InboxFeedbackBar(
             }
         } else {
             // =================================================================
-            // 阶段二：五档磁吸变色滑轨面板（杂音 ── 低 ── 中 ── 高 ── 即时）
+            // 阶段二：微透磨砂五档磁吸校准面板（杂音 ── 低 ── 中 ── 高 ── 即时）
             // =================================================================
             val activeColor = tierPalette.getOrElse(activeSliderIndex) { MorandiAmber }
             val activeLabel = strings.feedbackTierLabels.getOrElse(activeSliderIndex) { "" }
+            val onSurface = MaterialTheme.colorScheme.onSurface
+            val panelShape = RoundedCornerShape(11.dp)
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                    .clip(panelShape)
+                    .background(onSurface.copy(alpha = if (isDarkSurface) 0.09f else 0.055f))
                     .border(
                         width = 0.8.dp,
-                        color = activeColor.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(10.dp)
+                        color = activeColor.copy(alpha = 0.36f),
+                        shape = panelShape
                     )
                     .padding(horizontal = 11.dp, vertical = 9.dp)
             ) {
@@ -259,7 +274,7 @@ fun InboxFeedbackBar(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.5.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (activeSliderIndex == 4) MorandiGoldDeep else activeColor
@@ -268,56 +283,52 @@ fun InboxFeedbackBar(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "${strings.feedbackSliderHintPrefix}$activeLabel",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.8.sp),
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = onSurface.copy(alpha = 0.90f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = strings.feedbackHoldWhileOpenHint,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.2.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.66f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (feedbackState != UserFeedbackState.NONE) {
-                            Text(
-                                text = strings.feedbackBtnReset,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable {
-                                        performStepHaptic()
-                                        onPreviewTierChange(null)
-                                        onResetFeedback()
-                                        isSliderOpen = false
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            FeedbackGhostIconButton(
+                                icon = Icons.Rounded.Refresh,
+                                isSelected = false,
+                                accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                isDarkSurface = isDarkSurface,
+                                sizeDp = 26,
+                                onClick = {
+                                    performStepHaptic()
+                                    onPreviewTierChange(null)
+                                    onResetFeedback()
+                                    isSliderOpen = false
+                                }
                             )
                         }
 
-                        Text(
-                            text = "✕",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    onPreviewTierChange(null)
-                                    isSliderOpen = false
-                                }
-                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        FeedbackGhostIconButton(
+                            icon = Icons.Rounded.Close,
+                            isSelected = false,
+                            accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            isDarkSurface = isDarkSurface,
+                            sizeDp = 26,
+                            onClick = {
+                                onPreviewTierChange(null)
+                                isSliderOpen = false
+                            }
                         )
                     }
                 }
@@ -349,36 +360,46 @@ fun InboxFeedbackBar(
 }
 
 @Composable
-private fun FeedbackCompactPill(
-    text: String,
+private fun FeedbackGhostIconButton(
+    icon: ImageVector,
     isSelected: Boolean,
     accentColor: Color,
-    onClick: () -> Unit
+    isDarkSurface: Boolean,
+    onClick: () -> Unit,
+    sizeDp: Int = 29
 ) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
     val bgColor = if (isSelected) {
-        accentColor.copy(alpha = 0.20f)
+        accentColor.copy(alpha = if (isDarkSurface) 0.24f else 0.18f)
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        onSurface.copy(alpha = if (isDarkSurface) 0.09f else 0.058f)
     }
-    val borderColor = if (isSelected) {
-        accentColor.copy(alpha = 0.72f)
+    val iconColor = if (isSelected) {
+        accentColor
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
+        onSurface.copy(alpha = 0.66f)
     }
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .size(sizeDp.dp)
+            .clip(CircleShape)
             .background(bgColor)
-            .border(0.85.dp, borderColor, RoundedCornerShape(6.dp))
+            .let { m ->
+                if (isSelected) {
+                    m.border(0.85.dp, accentColor.copy(alpha = 0.50f), CircleShape)
+                } else {
+                    m
+                }
+            }
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size((sizeDp * 0.54f).dp)
         )
     }
 }
