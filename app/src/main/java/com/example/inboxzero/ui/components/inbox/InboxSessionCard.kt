@@ -30,14 +30,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -790,6 +795,7 @@ fun InboxSessionCard(
                                     text = strings.inboxBtnOpenTargetWindow,
                                     isPrimary = code.isNullOrBlank() && !session.isRead,
                                     accentColor = MorandiGoldDeep,
+                                    showLaunchIcon = true,
                                     onClick = onOpenTargetWindow
                                 )
                                 if (onOpenSourceApp != null) {
@@ -805,6 +811,7 @@ fun InboxSessionCard(
                                     text = strings.inboxBtnOpenSourceApp,
                                     isPrimary = code.isNullOrBlank() && !session.isRead,
                                     accentColor = MorandiGoldDeep,
+                                    showLaunchIcon = true,
                                     onClick = onOpenSourceApp
                                 )
                             }
@@ -905,48 +912,30 @@ fun InboxSessionCard(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
+                        val showRuleRow = !isBaselineMode && onToggleSourceRule != null
+                        val showFeedbackRow = !isBaselineMode &&
+                            !session.isAnalyzing &&
+                            !session.isPurePrivacyBlindBox &&
+                            onConfirmFeedbackAccurate != null &&
+                            onSelectFeedbackTier != null &&
+                            onResetFeedback != null
+
+                        // 第 1 层（主行动）：无硬框同色相柔调跳转按钮
                         if (onOpenSourceApp != null) {
                             InboxSessionOpenBar(
                                 canOpenTargetWindow = canOpenTargetWindow,
-                                accentColor = ribbonColor,
+                                accentColor = tierHueColor,
                                 isHapticEnabled = isHapticEnabled,
                                 onOpenTargetWindow = onOpenTargetWindow,
                                 onOpenSourceApp = onOpenSourceApp
                             )
                         }
 
-                        if (!isBaselineMode &&
-                            !session.isAnalyzing &&
-                            !session.isPurePrivacyBlindBox &&
-                            onConfirmFeedbackAccurate != null &&
-                            onSelectFeedbackTier != null &&
-                            onResetFeedback != null
-                        ) {
+                        // 第 2 层（来源规则）：无边框微透磨砂胶囊 + 单色矢量图标
+                        if (showRuleRow) {
                             if (onOpenSourceApp != null) {
-                                Spacer(modifier = Modifier.height(7.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
-                            InboxFeedbackBar(
-                                currentEffectiveTier = FeedbackRatingTier.fromSessionState(
-                                    score = session.urgencyScore,
-                                    isInstantOrExpiredAuth = session.isInstantActive || session.isInstantExpired
-                                ),
-                                feedbackState = session.feedbackState,
-                                userTargetTier = session.userTargetTier,
-                                isHapticEnabled = isHapticEnabled,
-                                onConfirmAccurate = onConfirmFeedbackAccurate,
-                                onTierSelected = onSelectFeedbackTier,
-                                onResetFeedback = onResetFeedback,
-                                onSliderLockSwipeChange = { locked ->
-                                    isFeedbackSliderOpen = locked
-                                },
-                                onPreviewTierChange = { preview ->
-                                    livePreviewTier = preview
-                                }
-                            )
-                        }
-
-                        if (!isBaselineMode && onToggleSourceRule != null) {
-                            Spacer(modifier = Modifier.height(7.dp))
                             val ruleArchetype = resolveSourceRuleCardArchetype(session)
                             InboxSourceRuleBar(
                                 archetype = ruleArchetype,
@@ -956,9 +945,39 @@ fun InboxSessionCard(
                                     activeSourceRuleAction
                                 },
                                 isHapticEnabled = isHapticEnabled,
-                                onToggleRuleAction = onToggleSourceRule,
+                                onToggleRuleAction = onToggleSourceRule!!,
                                 isAppPackageMuted = isAppPackageMuted,
                                 onToggleMuteApp = onToggleMuteApp
+                            )
+                        }
+
+                        // 第 3 层（最底部微反馈）：极淡分隔线 + 无外框幽灵勾叉矢量底栏
+                        if (showFeedbackRow) {
+                            if (onOpenSourceApp != null || showRuleRow) {
+                                Spacer(modifier = Modifier.height(9.dp))
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+                            InboxFeedbackBar(
+                                currentEffectiveTier = FeedbackRatingTier.fromSessionState(
+                                    score = session.urgencyScore,
+                                    isInstantOrExpiredAuth = session.isInstantActive || session.isInstantExpired
+                                ),
+                                feedbackState = session.feedbackState,
+                                userTargetTier = session.userTargetTier,
+                                isHapticEnabled = isHapticEnabled,
+                                onConfirmAccurate = onConfirmFeedbackAccurate!!,
+                                onTierSelected = onSelectFeedbackTier!!,
+                                onResetFeedback = onResetFeedback!!,
+                                onSliderLockSwipeChange = { locked ->
+                                    isFeedbackSliderOpen = locked
+                                },
+                                onPreviewTierChange = { preview ->
+                                    livePreviewTier = preview
+                                }
                             )
                         }
                     }
@@ -969,11 +988,11 @@ fun InboxSessionCard(
 }
 
 /**
- * 卡片展开态通用原应用与目标窗口双模式跳转栏：
- * - 当原通知窗口句柄可用 (`canOpenTargetWindow == true`) 时：同时展示 `[↗ 打开对应窗口]` 与 `[打开对应应用]`；
- * - 当原通知窗口句柄不可用时：仅展示 `[↗ 打开对应应用]`。
+ * 卡片展开态第 1 层：无描边莫兰迪同色相柔调主跳转按钮组（Filled Tonal Primary）
+ * - 去除刺眼白底与生硬黑灰描边，采用与卡片色相浑然一体的柔和深一度色块填充 + 单色矢量箭头；
+ * - 当原通知窗口句柄可用 (`canOpenTargetWindow == true`) 时：左主色填充「打开对应窗口」，右微透磨砂「打开应用」；
+ * - 当原通知窗口句柄不可用时：单颗全宽居中柔调主按钮「打开对应应用」。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InboxSessionOpenBar(
     canOpenTargetWindow: Boolean,
@@ -992,57 +1011,47 @@ fun InboxSessionOpenBar(
         }
     }
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = strings.inboxQuickOpenLabel,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.width(6.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.weight(1f)
+    if (canOpenTargetWindow && onOpenTargetWindow != null) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (canOpenTargetWindow && onOpenTargetWindow != null) {
-                SessionOpenActionPill(
-                    text = strings.inboxBtnOpenTargetWindow,
-                    isPrimary = true,
-                    accentColor = accentColor,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenTargetWindow()
-                    }
-                )
-                SessionOpenActionPill(
-                    text = strings.inboxBtnOpenSourceAppPlain,
-                    isPrimary = false,
-                    accentColor = accentColor,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenSourceApp()
-                    }
-                )
-            } else {
-                SessionOpenActionPill(
-                    text = strings.inboxBtnOpenSourceApp,
-                    isPrimary = true,
-                    accentColor = accentColor,
-                    onClick = {
-                        triggerTapHaptic()
-                        onOpenSourceApp()
-                    }
-                )
-            }
+            SessionOpenActionPill(
+                text = strings.inboxBtnOpenTargetWindow,
+                isPrimary = true,
+                showLaunchIcon = true,
+                accentColor = accentColor,
+                modifier = Modifier.weight(1.15f),
+                onClick = {
+                    triggerTapHaptic()
+                    onOpenTargetWindow()
+                }
+            )
+            SessionOpenActionPill(
+                text = strings.inboxBtnOpenSourceAppPlain,
+                isPrimary = false,
+                showLaunchIcon = false,
+                accentColor = accentColor,
+                modifier = Modifier.weight(0.85f),
+                onClick = {
+                    triggerTapHaptic()
+                    onOpenSourceApp()
+                }
+            )
         }
+    } else {
+        SessionOpenActionPill(
+            text = strings.inboxBtnOpenSourceApp,
+            isPrimary = true,
+            showLaunchIcon = true,
+            accentColor = accentColor,
+            modifier = modifier.fillMaxWidth(),
+            onClick = {
+                triggerTapHaptic()
+                onOpenSourceApp()
+            }
+        )
     }
 }
 
@@ -1050,40 +1059,55 @@ fun InboxSessionOpenBar(
 private fun SessionOpenActionPill(
     text: String,
     isPrimary: Boolean,
+    showLaunchIcon: Boolean,
     accentColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val shape = RoundedCornerShape(11.dp)
+
     val bgColor = if (isPrimary) {
-        accentColor.copy(alpha = 0.16f)
+        accentColor.copy(alpha = if (isDarkSurface) 0.28f else 0.21f)
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        onSurface.copy(alpha = if (isDarkSurface) 0.10f else 0.062f)
     }
-    val borderColor = if (isPrimary) {
-        accentColor.copy(alpha = 0.58f)
+    val contentColor = if (isPrimary) {
+        accentColor.copy(alpha = if (isDarkSurface) 0.55f else 0.42f)
+            .compositeOver(onSurface.copy(alpha = 0.92f))
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
-    }
-    val textColor = if (isPrimary) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+        onSurface.copy(alpha = 0.80f)
     }
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .clip(CircleShape)
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .heightIn(min = 38.dp)
+            .clip(shape)
             .background(bgColor)
-            .border(0.8.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.5.dp, vertical = 3.8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
+        if (showLaunchIcon) {
+            Icon(
+                imageVector = Icons.Rounded.NorthEast,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+        }
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.8.sp),
-            fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
-            color = textColor,
-            maxLines = 1
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = if (isPrimary) 13.sp else 12.5.sp
+            ),
+            fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1093,6 +1117,7 @@ private fun GoldenQuickChip(
     text: String,
     isPrimary: Boolean,
     accentColor: Color = MorandiGoldDeep,
+    showLaunchIcon: Boolean = false,
     onClick: () -> Unit
 ) {
     val bg = if (isPrimary) {
@@ -1111,7 +1136,8 @@ private fun GoldenQuickChip(
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
     }
 
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(CircleShape)
             .background(bg)
@@ -1119,6 +1145,15 @@ private fun GoldenQuickChip(
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 4.5.dp)
     ) {
+        if (showLaunchIcon) {
+            Icon(
+                imageVector = Icons.Rounded.NorthEast,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(13.5.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),

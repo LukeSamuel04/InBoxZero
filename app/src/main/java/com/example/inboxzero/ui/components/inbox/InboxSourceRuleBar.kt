@@ -4,15 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,18 +47,7 @@ import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiSlate
 
 /**
- * 卡片展开态底部规则栏的精细语义原型（6 类卡片精准宾语映射，彻底消除“静默此项”指代歧义）：
- * - 非受保护通讯底座的第三方 / 系统工具 App 卡片统一保留 `[🚫 静默此App]`（带风险警告确认弹窗）：
- *   1. [THIRD_PARTY_APP_PUSH]：第三方 App 推送卡 -> `[🔕 静默此App推送]` + `[🚫 静默此App]`
- *   2. [SERVICE_SUB_COLUMN]：带明确子栏目的第三方服务卡（如 `负一屏 · 蓝色预警`、`系统管家服务 · 电量提醒`）-> `[🔕 静默此栏目]` + `[🚫 静默此App]`
- *   3. [SERVICE_APP_MAIN]：无子栏目的第三方服务主卡（如 `携程旅行`、`招商银行`）-> 仅 `[🚫 静默此App]`
- *   4. [THIRD_PARTY_DIRECT_CHAT] / [THIRD_PARTY_GROUP_CHAT]：非核心通讯第三方 App 内私信/群聊 -> `[🔕 静默此联系人/群聊]` + `[🚫 静默此App]`
- * - 受保护核心通讯底座 App（微信 / QQ / 钉钉 / 企微 / 短信 / 电话 / 邮箱）禁显整包静默，仅展示精准单按钮：
- *   5. [PROTECTED_APP_PUSH]：如 `QQ的推送通知` -> 仅 `[🔕 静默此App推送]`
- *   6. [SMS_PROMO_BRAND]：如 `浙江体彩的推送短信` -> 仅 `[🔕 静默此品牌短信]`
- *   7. [DIRECT_CONTACT] / [GROUP_CHAT]：单聊 / 群聊 -> 仅 `[🔕 静默此联系人]` / `[🔕 静默此群聊]`
- *   8. [EMAIL_SENDER]：电子邮件卡 -> 仅 `[🔕 静默此发件人]`
- *   9. [COMM_CHANNEL]：公众号 / 播报频道 / 服务号 -> 仅 `[🔕 静默此频道]`
+ * 卡片展开态第 2 层规则栏的精细语义原型（精准宾语映射，彻底消除指代歧义）
  */
 enum class SourceRuleCardArchetype {
     THIRD_PARTY_APP_PUSH,
@@ -139,9 +137,12 @@ internal fun hasDistinctServiceSubColumn(senderName: String, appDisplayName: Str
 }
 
 /**
- * 卡片展开态底部的常驻规则一键切换栏 (Inbox Source Rule Bar)
+ * 卡片展开态第 2 层：无边框微透磨砂来源规则胶囊组（Borderless Frosted Tonal Pills）
+ *
+ * - 彻底替换系统彩色 Emoji 为单色细线条矢量图标（StarBorder/Star、NotificationsOff、Block）；
+ * - 采用半透明微雾底（`onSurface` 6%）融入莫兰迪卡片底色，消除白底黑框违和感；
+ * - 动词明确化：`加入白名单` <-> `已在白名单`，全中文对称 5 字词条在常规字号下单行等分整齐排布。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InboxSourceRuleBar(
     archetype: SourceRuleCardArchetype,
@@ -154,23 +155,19 @@ fun InboxSourceRuleBar(
 ) {
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val whitelistAccent = if (isDarkSurface) MorandiRed else Color(0xFFB55D5D)
     val muteAccent = if (isDarkSurface) MorandiSlate else MorandiBlueDark
 
-    val promptText = when (archetype) {
-        SourceRuleCardArchetype.DIRECT_CONTACT,
-        SourceRuleCardArchetype.THIRD_PARTY_DIRECT_CHAT -> strings.sourceRuleLabelContact
-        SourceRuleCardArchetype.GROUP_CHAT,
-        SourceRuleCardArchetype.THIRD_PARTY_GROUP_CHAT -> strings.sourceRuleLabelGroup
-        SourceRuleCardArchetype.EMAIL_SENDER -> strings.sourceRuleLabelEmailSender
-        SourceRuleCardArchetype.SMS_PROMO_BRAND,
-        SourceRuleCardArchetype.THIRD_PARTY_APP_PUSH,
-        SourceRuleCardArchetype.PROTECTED_APP_PUSH -> strings.sourceRuleLabelPushTrack
-        SourceRuleCardArchetype.COMM_CHANNEL -> strings.sourceRuleLabelChannel
-        SourceRuleCardArchetype.SERVICE_SUB_COLUMN -> strings.sourceRuleLabelServiceColumn
-        SourceRuleCardArchetype.SERVICE_APP_MAIN -> strings.sourceRuleLabelApp
+    val isWhitelisted = (activeRuleAction == RuleActionType.WHITELIST)
+    val isSessionMuted = (activeRuleAction == RuleActionType.BLACKLIST)
+    val whitelistLabel = if (isWhitelisted) {
+        strings.sourceRuleBtnWhitelisted
+    } else {
+        strings.sourceRuleBtnWhitelist
     }
+    val whitelistIcon = if (isWhitelisted) Icons.Rounded.Star else Icons.Rounded.StarBorder
 
     val muteSessionBtnText = when (archetype) {
         SourceRuleCardArchetype.DIRECT_CONTACT,
@@ -192,66 +189,164 @@ fun InboxSourceRuleBar(
         }
     }
 
-    val isDualMuteRow = archetype.showsSessionLevelMuteButton && archetype.showsEntireAppMuteButton
+    val hasSessionMute = archetype.showsSessionLevelMuteButton
+    val hasAppMute = archetype.showsEntireAppMuteButton && onToggleMuteApp != null
+    val isThreeButtonRow = hasSessionMute && hasAppMute
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = promptText,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isDualMuteRow) 10.5.sp else 11.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+    val isAppMutedEffective = if (archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN) {
+        isAppPackageMuted || isSessionMuted
+    } else {
+        isAppPackageMuted
+    }
 
-        Spacer(modifier = Modifier.width(if (isDualMuteRow) 4.dp else 6.dp))
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val totalChars = whitelistLabel.length +
+            muteSessionBtnText.length +
+            strings.sourceRuleBtnMuteApp.length
+        val effectiveScaledWidth = maxWidth / density.fontScale.coerceAtLeast(1f)
+        val stackThreeButtonsForLargeScale = isThreeButtonRow &&
+            (effectiveScaledWidth < 236.dp || totalChars > 34)
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(if (isDualMuteRow) 4.5.dp else 6.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            SourceRuleCompactPill(
-                text = strings.sourceRuleBtnWhitelist,
-                isSelected = (activeRuleAction == RuleActionType.WHITELIST),
-                accentColor = whitelistAccent,
-                compact = isDualMuteRow,
-                onClick = {
-                    triggerTapHaptic()
-                    onToggleRuleAction(RuleActionType.WHITELIST)
+        if (!isThreeButtonRow) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SourceRuleTonalPill(
+                    icon = whitelistIcon,
+                    text = whitelistLabel,
+                    isSelected = isWhitelisted,
+                    accentColor = whitelistAccent,
+                    isDarkSurface = isDarkSurface,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        triggerTapHaptic()
+                        onToggleRuleAction(RuleActionType.WHITELIST)
+                    }
+                )
+
+                if (hasSessionMute) {
+                    SourceRuleTonalPill(
+                        icon = Icons.Outlined.NotificationsOff,
+                        text = muteSessionBtnText,
+                        isSelected = isSessionMuted,
+                        accentColor = muteAccent,
+                        isDarkSurface = isDarkSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            triggerTapHaptic()
+                            onToggleRuleAction(RuleActionType.BLACKLIST)
+                        }
+                    )
+                } else if (hasAppMute) {
+                    SourceRuleTonalPill(
+                        icon = Icons.Outlined.Block,
+                        text = strings.sourceRuleBtnMuteApp,
+                        isSelected = isAppMutedEffective,
+                        accentColor = muteAccent,
+                        isDarkSurface = isDarkSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            triggerTapHaptic()
+                            onToggleMuteApp?.invoke()
+                        }
+                    )
                 }
-            )
-
-            if (archetype.showsSessionLevelMuteButton) {
-                SourceRuleCompactPill(
+            }
+        } else if (!stackThreeButtonsForLargeScale) {
+            // 三按钮卡（全部 5 字对称词条）：单行 1 : 1 : 1 等分整齐排布
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SourceRuleTonalPill(
+                    icon = whitelistIcon,
+                    text = whitelistLabel,
+                    isSelected = isWhitelisted,
+                    accentColor = whitelistAccent,
+                    isDarkSurface = isDarkSurface,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        triggerTapHaptic()
+                        onToggleRuleAction(RuleActionType.WHITELIST)
+                    }
+                )
+                SourceRuleTonalPill(
+                    icon = Icons.Outlined.NotificationsOff,
                     text = muteSessionBtnText,
-                    isSelected = (activeRuleAction == RuleActionType.BLACKLIST),
+                    isSelected = isSessionMuted,
                     accentColor = muteAccent,
-                    compact = isDualMuteRow,
+                    isDarkSurface = isDarkSurface,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         triggerTapHaptic()
                         onToggleRuleAction(RuleActionType.BLACKLIST)
                     }
                 )
-            }
-
-            if (archetype.showsEntireAppMuteButton && onToggleMuteApp != null) {
-                val isAppMutedEffective = if (archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN) {
-                    isAppPackageMuted || activeRuleAction == RuleActionType.BLACKLIST
-                } else {
-                    isAppPackageMuted
-                }
-                SourceRuleCompactPill(
+                SourceRuleTonalPill(
+                    icon = Icons.Outlined.Block,
                     text = strings.sourceRuleBtnMuteApp,
                     isSelected = isAppMutedEffective,
                     accentColor = muteAccent,
-                    compact = isDualMuteRow,
+                    isDarkSurface = isDarkSurface,
+                    compact = true,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         triggerTapHaptic()
-                        onToggleMuteApp()
+                        onToggleMuteApp?.invoke()
+                    }
+                )
+            }
+        } else {
+            // 特大关怀字号 (1.35x) 或超长翻译兜底：2 + 1 对齐网格
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SourceRuleTonalPill(
+                        icon = whitelistIcon,
+                        text = whitelistLabel,
+                        isSelected = isWhitelisted,
+                        accentColor = whitelistAccent,
+                        isDarkSurface = isDarkSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            triggerTapHaptic()
+                            onToggleRuleAction(RuleActionType.WHITELIST)
+                        }
+                    )
+                    SourceRuleTonalPill(
+                        icon = Icons.Outlined.NotificationsOff,
+                        text = muteSessionBtnText,
+                        isSelected = isSessionMuted,
+                        accentColor = muteAccent,
+                        isDarkSurface = isDarkSurface,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            triggerTapHaptic()
+                            onToggleRuleAction(RuleActionType.BLACKLIST)
+                        }
+                    )
+                }
+                SourceRuleTonalPill(
+                    icon = Icons.Outlined.Block,
+                    text = strings.sourceRuleBtnMuteApp,
+                    isSelected = isAppMutedEffective,
+                    accentColor = muteAccent,
+                    isDarkSurface = isDarkSurface,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        triggerTapHaptic()
+                        onToggleMuteApp?.invoke()
                     }
                 )
             }
@@ -260,44 +355,65 @@ fun InboxSourceRuleBar(
 }
 
 @Composable
-private fun SourceRuleCompactPill(
+private fun SourceRuleTonalPill(
+    icon: ImageVector,
     text: String,
     isSelected: Boolean,
     accentColor: Color,
+    isDarkSurface: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(10.dp)
+
     val bgColor = if (isSelected) {
-        accentColor.copy(alpha = 0.18f)
+        accentColor.copy(alpha = if (isDarkSurface) 0.24f else 0.16f)
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+        onSurface.copy(alpha = if (isDarkSurface) 0.09f else 0.058f)
     }
-    val borderColor = if (isSelected) {
-        accentColor.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
-    }
-    val textColor = if (isSelected) {
+    val contentColor = if (isSelected) {
         accentColor
     } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+        onSurface.copy(alpha = 0.78f)
     }
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(bgColor)
-            .border(0.8.dp, borderColor, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) 6.6.dp else 8.8.dp, vertical = 3.5.dp)
+    val baseMod = modifier
+        .heightIn(min = 35.dp)
+        .clip(shape)
+        .background(bgColor)
+        .let { m ->
+            if (isSelected) {
+                m.border(0.85.dp, accentColor.copy(alpha = 0.48f), shape)
+            } else {
+                m
+            }
+        }
+        .clickable(onClick = onClick)
+        .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 6.dp)
+
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = baseMod
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor.copy(alpha = if (isSelected) 0.96f else 0.80f),
+            modifier = Modifier.size(if (compact) 13.5.dp else 14.5.dp)
+        )
+        Spacer(modifier = Modifier.width(if (compact) 3.5.dp else 5.dp))
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compact) 10.1.sp else 10.6.sp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = if (compact) 11.4.sp else 12.sp
+            ),
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = textColor,
-            maxLines = 1
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
