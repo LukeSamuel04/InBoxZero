@@ -97,7 +97,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val userPreferenceSettings = (application as InboxZeroApplication).userPreferenceSettings
+        val app = application as InboxZeroApplication
+        val userPreferenceSettings = app.userPreferenceSettings
+        val repository = app.repository
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -108,8 +110,7 @@ class MainActivity : ComponentActivity() {
             val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
             val selectedChannel by userPreferenceSettings.selectedEndpointChannel.collectAsState()
             val settingsAiUiState by settingsViewModel.aiUiState.collectAsState()
-            val archiveUiState by archiveVaultViewModel.uiState.collectAsState()
-            val ruleManageUiState by ruleManageViewModel.uiState.collectAsState()
+            val archivedSessionCount by repository.getArchivedSessionCount().collectAsState(initial = 0)
 
             var isCloudConsoleOpen by rememberSaveable { mutableStateOf(false) }
             var isArchiveVaultOpen by rememberSaveable { mutableStateOf(false) }
@@ -166,7 +167,7 @@ class MainActivity : ComponentActivity() {
                                         !isCloudConsoleOpen &&
                                         !isArchiveVaultOpen &&
                                         !isRuleManageOpen,
-                                    archivedSessionCount = archiveUiState.totalArchivedSessions,
+                                    archivedSessionCount = archivedSessionCount,
                                     onOpenRuleManage = { isRuleManageOpen = true },
                                     onOpenArchiveVault = { isArchiveVaultOpen = true }
                                 )
@@ -179,8 +180,7 @@ class MainActivity : ComponentActivity() {
                                     viewModel = settingsViewModel,
                                     userPreferenceSettings = userPreferenceSettings,
                                     isDarkModeEffective = isDarkModeEffective,
-                                    archivedSessionCount = archiveUiState.totalArchivedSessions,
-                                    enabledRuleCount = ruleManageUiState.enabledTotalCount,
+                                    archivedSessionCount = archivedSessionCount,
                                     onOpenArchiveVault = { isArchiveVaultOpen = true },
                                     onOpenRuleManage = { isRuleManageOpen = true },
                                     onOpenCloudConsole = { isCloudConsoleOpen = true }

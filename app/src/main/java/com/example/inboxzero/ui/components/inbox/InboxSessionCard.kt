@@ -384,7 +384,13 @@ fun InboxSessionCard(
 
     val collapsedMaxLines = if (isGoldenActive || score >= 70) 2 else 1
 
-    val latestRawText = remember(session.messages, session.packageName, session.senderId) {
+    val latestRawText = remember(
+        session.sessionId,
+        session.messages.size,
+        session.latestPostTime,
+        session.packageName,
+        session.senderId
+    ) {
         val lastMsg = session.messages.lastOrNull()
         if (lastMsg != null) {
             val marker = session.senderId.orEmpty()
@@ -538,12 +544,6 @@ fun InboxSessionCard(
                     val frostedInnerHalo = Color.White.copy(
                         alpha = (if (isDarkTheme) 0.07f else 0.52f) * frostStrength
                     )
-                    val grainColor = if (isDarkTheme) {
-                        Color.White.copy(alpha = 0.022f * frostStrength)
-                    } else {
-                        Color.White.copy(alpha = 0.16f * frostStrength)
-                    }
-                    val grainStepPx = 5.5.dp.toPx()
                     val bevelStrokePx = if (isGoldenActive) 1.55.dp.toPx() else 1.4.dp.toPx()
                     val matteStrokePx = 1.dp.toPx()
 
@@ -568,19 +568,6 @@ fun InboxSessionCard(
                                 brush = frostedDiffuserVeil,
                                 alpha = effectiveFrostFactor
                             )
-
-                            if (!isExpanded) {
-                                var x = -size.height
-                                while (x < size.width) {
-                                    drawLine(
-                                        color = grainColor,
-                                        start = Offset(x, 0f),
-                                        end = Offset(x + size.height * 0.65f, size.height),
-                                        strokeWidth = 1.2f
-                                    )
-                                    x += grainStepPx
-                                }
-                            }
 
                             drawRoundRect(
                                 color = frostedInnerHalo,

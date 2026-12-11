@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -525,6 +526,15 @@ interface MessageDao {
         sessionId: String,
         deltaMs: Long
     )
+
+    @Transaction
+    suspend fun addBatchSessionViewDurations(deltasBySessionId: Map<String, Long>) {
+        for ((sessionId, deltaMs) in deltasBySessionId) {
+            if (sessionId.isNotBlank() && deltaMs > 0L) {
+                addSessionViewDurationMs(sessionId = sessionId, deltaMs = deltaMs)
+            }
+        }
+    }
 
     @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE packageName = :packageName AND senderName = :senderName AND messageType = :messageType AND isRead = 0")
     suspend fun markThreadAsRead(

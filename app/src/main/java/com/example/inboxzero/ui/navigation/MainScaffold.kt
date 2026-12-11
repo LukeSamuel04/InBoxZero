@@ -55,7 +55,7 @@ fun MainScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            beyondViewportPageCount = 1
+            beyondViewportPageCount = 0
         ) { pageIndex ->
             when (AppDestination.fromPageIndex(pageIndex)) {
                 AppDestination.INBOX -> inboxPageContent(currentDestination == AppDestination.INBOX)
