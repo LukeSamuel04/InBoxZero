@@ -21,7 +21,10 @@ import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.UserFeedbackState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -414,24 +417,43 @@ class MessageRepository(
         return messageDao.getAllActiveMessages()
             .map { entities ->
                 val pendingEntities = entities.filter { it.aiMetadata.aiProcessStatus == 0 }
-                val evaluatedEntities = entities.filter { it.aiMetadata.aiProcessStatus != 0 }
+                val evaluatedEntities = if (pendingEntities.isEmpty()) {
+                    entities
+                } else {
+                    entities.filter { it.aiMetadata.aiProcessStatus != 0 }
+                }
 
-                ActiveInboxSnapshot(
-                    evaluatedSessions = aggregateEntitiesToSessions(
-                        entities = evaluatedEntities,
-                        isPendingGroup = false
-                    ),
-                    pendingSessions = aggregateEntitiesToSessions(
+                val evaluatedSessions = aggregateEntitiesToSessions(
+                    entities = evaluatedEntities,
+                    isPendingGroup = false
+                )
+                val pendingSessions = if (pendingEntities.isEmpty()) {
+                    emptyList()
+                } else {
+                    aggregateEntitiesToSessions(
                         entities = pendingEntities,
                         isPendingGroup = true
-                    ),
-                    pendingMessageCount = pendingEntities.size,
-                    allChronologicalSessions = aggregateEntitiesToSessions(
+                    )
+                }
+                // 稳态下（无待分析新消息时）全量时间序会话与 evaluatedSessions 集合完全等价，直接零开销复用，砍半聚合开销
+                val chronoSessions = if (pendingEntities.isEmpty()) {
+                    evaluatedSessions
+                } else {
+                    aggregateEntitiesToSessions(
                         entities = entities,
                         isPendingGroup = false
                     )
+                }
+
+                ActiveInboxSnapshot(
+                    evaluatedSessions = evaluatedSessions,
+                    pendingSessions = pendingSessions,
+                    pendingMessageCount = pendingEntities.size,
+                    allChronologicalSessions = chronoSessions
                 )
             }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
     }
 
     fun getActiveSessions(): Flow<List<InboxSession>> {
@@ -439,6 +461,8 @@ class MessageRepository(
             .map { entities ->
                 aggregateEntitiesToSessions(entities = entities, isPendingGroup = false)
             }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
     }
 
     /**
@@ -449,21 +473,20 @@ class MessageRepository(
             .map { entities ->
                 aggregateEntitiesToSessions(entities = entities, isPendingGroup = false)
             }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
     }
 
     fun getArchivedSessionCount(): Flow<Int> {
-        return messageDao.getArchivedSessionCount()
+        return messageDao.getArchivedSessionCount().distinctUntilChanged()
     }
 
     /**
-     * 批量落盘看板实测的会话级查看与交互毫秒数
+     * 单事务批量落盘看板实测的会话级查看与交互毫秒数（合并 Room 表通知为单次，配合 distinctUntilChanged 零打扰看板 UI）
      */
     suspend fun recordSessionViewDurations(deltasBySessionId: Map<String, Long>) {
-        for ((sessionId, deltaMs) in deltasBySessionId) {
-            if (sessionId.isNotBlank() && deltaMs > 0L) {
-                messageDao.addSessionViewDurationMs(sessionId = sessionId, deltaMs = deltaMs)
-            }
-        }
+        if (deltasBySessionId.isEmpty()) return
+        messageDao.addBatchSessionViewDurations(deltasBySessionId)
     }
 
     private fun aggregateEntitiesToSessions(

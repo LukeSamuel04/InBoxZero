@@ -7,9 +7,12 @@ import com.example.inboxzero.core.analytics.AnalyticsSnapshot
 import com.example.inboxzero.core.analytics.InboxAnalyticsEngine
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.repository.MessageRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -34,11 +37,14 @@ class AnalyticsViewModel(
             currentThreshold = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
             isAutoFoldEnabled = isAutoFold
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = InboxAnalyticsEngine.computeSnapshot(emptyList())
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = InboxAnalyticsEngine.computeSnapshot(emptyList())
+        )
 
     companion object {
         fun provideFactory(

@@ -13,6 +13,7 @@ import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.model.UserFeedbackState
 import com.example.inboxzero.data.repository.MessageRepository
 import com.example.inboxzero.data.repository.RuleRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +21,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -95,16 +99,24 @@ class InboxViewModel(
     private val _selectedCategoryTab = MutableStateFlow(0)
     private val _pinnedLock = MutableStateFlow<PinnedExpandedLock?>(null)
 
+    // 单路共享快照流：避免到期退火协程与 uiState 双重订阅导致全表消息双倍聚合
+    private val sharedInboxSnapshotFlow = repository.getActiveInboxSnapshot()
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            replay = 1
+        )
+
     init {
         observeAndScheduleInstantCardExpirations()
     }
 
     private fun observeAndScheduleInstantCardExpirations() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             repository.demoteExpiredTimeSensitiveMessages()
             repository.demoteExpiredPrivacyBlindBoxes()
 
-            repository.getActiveInboxSnapshot().collectLatest { snapshot ->
+            sharedInboxSnapshotFlow.collectLatest { snapshot ->
                 val instantDeadlines = snapshot.evaluatedSessions
                     .asSequence()
                     .filter { it.isInstantActive && it.expireAtMillis != null }
@@ -150,7 +162,7 @@ class InboxViewModel(
         ruleRepository?.getAllRulesFlow() ?: flowOf(emptyList())
 
     val uiState: StateFlow<InboxUiState> = combine(
-        repository.getActiveInboxSnapshot(),
+        sharedInboxSnapshotFlow,
         _selectedCategoryTab,
         filterPrefsFlow,
         _pinnedLock,
@@ -330,11 +342,14 @@ class InboxViewModel(
                 mutedAppPackages = mutedApps
             )
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = InboxUiState(isLoading = true)
-    )
+    }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = InboxUiState(isLoading = true)
+        )
 
     /**
      * 切换卡片展开/收起状态（模式 A 核心控制点）：

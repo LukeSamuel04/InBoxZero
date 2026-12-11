@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -19,18 +20,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,8 +41,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,12 +58,13 @@ import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
 import com.example.inboxzero.core.notificationlistening.service.WindowLaunchOutcome
 import com.example.inboxzero.data.model.InboxSession
@@ -71,7 +75,7 @@ import com.example.inboxzero.ui.components.inbox.InboxSessionCard
 import com.example.inboxzero.ui.components.inbox.SourceRuleCardArchetype
 import com.example.inboxzero.ui.components.inbox.resolveLocalizedTitle
 import com.example.inboxzero.ui.components.inbox.resolveSourceRuleCardArchetype
-import com.example.inboxzero.ui.components.shared.containers.CollapsibleContainer
+import com.example.inboxzero.ui.components.shared.containers.CompactContainer
 import com.example.inboxzero.ui.components.shared.containers.SecondaryContainer
 import com.example.inboxzero.ui.components.shared.dialogs.MuteEntireAppConfirmDialog
 import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
@@ -85,13 +89,21 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
+ * 非响应式触控时钟持有者：避免 120Hz 手指拖动期间每像素写入 Compose Snapshot 状态触发写锁开销
+ */
+private class TelemetryClockHolder(
+    var lastTouchElapsedMs: Long,
+    var lastSampleElapsedMs: Long
+)
+
+/**
  * InboxZero 首页智能防焦虑看板 (Tab 0: Inbox Screen)
  *
- * 注意力分层架构：
- * 1. 状态栏与筛选栏：轻量小胶囊 + 手势显隐软件性质分类筛选；
- * 2. 顶部待处理折叠块 (InboxPendingProcessBox)：所有未完成 AI 分析的新消息折叠于此；
- * 3. 置顶短效验证金卡区 + 紧贴下方的专属“⏳ 已过期的登录验证”轻量折叠条；
- * 4. 常规核心焦点卡片区 + 底部“📦 低优与广告收纳舱”（展开态底部统一搭载五档磁吸反馈滑块，展开锁位防误触）。
+ * 高刷性能优化架构：
+ * 1. 全扁平虚拟化 `LazyColumn`：包括焦点会话、置顶验证金卡、过期验证折叠区及底部「低优与广告收纳舱」展开后的全部子卡均按需虚拟化挂载，
+ *    屏幕同一时刻仅实例化并渲染可见的 5~8 张卡片；
+ * 2. 零自激内存缓冲遥测：手指滑动期间仅在内存累加真实可见会话 (`LazyListState.visibleItemsInfo`) 的毫秒数，不触发 SQLite 写入，
+ *    在切换 Tab（如滑向统计页）、退后台、打开二级页或操作卡片瞬间单事务落盘。
  */
 @Composable
 fun InboxScreen(
@@ -108,9 +120,9 @@ fun InboxScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
     val intentCacheVersion by NotificationIntentCache.cacheVersion.collectAsState()
+    val listState = rememberLazyListState()
 
     var isFilterBarVisible by rememberSaveable { mutableStateOf(true) }
-
     var revealedArchiveCardKey by rememberSaveable { mutableStateOf<String?>(null) }
     var isPendingBoxExpanded by rememberSaveable { mutableStateOf(false) }
     var isExpiredAuthExpanded by rememberSaveable { mutableStateOf(false) }
@@ -135,8 +147,10 @@ fun InboxScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var lastTouchElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var lastSampleElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val clockHolder = remember {
+        val now = SystemClock.elapsedRealtime()
+        TelemetryClockHolder(lastTouchElapsedMs = now, lastSampleElapsedMs = now)
+    }
     val pendingDwellMap = remember { LinkedHashMap<String, Long>() }
 
     val latestUiState by rememberUpdatedState(uiState)
@@ -146,10 +160,10 @@ fun InboxScreen(
 
     fun sampleActiveDwellSlice() {
         val now = SystemClock.elapsedRealtime()
-        val rawDelta = (now - lastSampleElapsedMs).coerceIn(0L, 5_000L)
-        lastSampleElapsedMs = now
+        val rawDelta = (now - clockHolder.lastSampleElapsedMs).coerceIn(0L, 5_000L)
+        clockHolder.lastSampleElapsedMs = now
         if (rawDelta <= 0L) return
-        if (now - lastTouchElapsedMs > INBOX_IDLE_CAP_MILLIS) return
+        if (now - clockHolder.lastTouchElapsedMs > INBOX_IDLE_CAP_MILLIS) return
 
         val snap = latestUiState
         if (snap.isLoading) return
@@ -161,17 +175,34 @@ fun InboxScreen(
         if (expandedSessionId != null) {
             pendingDwellMap[expandedSessionId] = (pendingDwellMap[expandedSessionId] ?: 0L) + rawDelta
         } else {
-            val visibleOuterSessions = buildList {
-                addAll(snap.activeGoldenSessions)
-                addAll(snap.focusSessions)
-                if (latestExpiredExpanded) addAll(snap.expiredGoldenSessions)
-                if (latestNoiseExpanded) addAll(snap.foldedNoiseSessions)
-            }.take(6)
+            // 优先直接从 LazyListState 读取屏幕当前真实可见的会话卡片 key，实现精确视口归因
+            val visibleSessionIdsFromViewport = listState.layoutInfo.visibleItemsInfo
+                .mapNotNull { info ->
+                    val k = info.key as? String ?: return@mapNotNull null
+                    if (k.startsWith("gold|") ||
+                        k.startsWith("eval|") ||
+                        k.startsWith("expired_gold|") ||
+                        k.startsWith("noise|")
+                    ) {
+                        k.substringAfter('|', missingDelimiterValue = "").takeIf { it.isNotEmpty() }
+                    } else null
+                }
 
-            if (visibleOuterSessions.isNotEmpty()) {
-                val perCardShareMs = (rawDelta / visibleOuterSessions.size).coerceAtLeast(1L)
-                visibleOuterSessions.forEach { s ->
-                    pendingDwellMap[s.sessionId] = (pendingDwellMap[s.sessionId] ?: 0L) + perCardShareMs
+            val attributedIds = if (visibleSessionIdsFromViewport.isNotEmpty()) {
+                visibleSessionIdsFromViewport
+            } else {
+                buildList {
+                    snap.activeGoldenSessions.forEach { add(it.sessionId) }
+                    snap.focusSessions.forEach { add(it.sessionId) }
+                    if (latestExpiredExpanded) snap.expiredGoldenSessions.forEach { add(it.sessionId) }
+                    if (latestNoiseExpanded) snap.foldedNoiseSessions.forEach { add(it.sessionId) }
+                }.take(6)
+            }
+
+            if (attributedIds.isNotEmpty()) {
+                val perCardShareMs = (rawDelta / attributedIds.size).coerceAtLeast(1L)
+                for (sid in attributedIds) {
+                    pendingDwellMap[sid] = (pendingDwellMap[sid] ?: 0L) + perCardShareMs
                 }
             }
         }
@@ -196,18 +227,20 @@ fun InboxScreen(
     LaunchedEffect(isTelemetryActive) {
         if (!isTelemetryActive) return@LaunchedEffect
         val enterNow = SystemClock.elapsedRealtime()
-        lastTouchElapsedMs = enterNow
-        lastSampleElapsedMs = enterNow
+        clockHolder.lastTouchElapsedMs = enterNow
+        clockHolder.lastSampleElapsedMs = enterNow
 
-        var tickCounter = 0
+        var quietCheckpointTicks = 0
         while (true) {
-            delay(500L)
+            delay(1_000L)
             sampleActiveDwellSlice()
-            tickCounter++
-            if (tickCounter >= 4 && pendingDwellMap.isNotEmpty()) {
+            quietCheckpointTicks++
+            val idleMs = SystemClock.elapsedRealtime() - clockHolder.lastTouchElapsedMs
+            // 仅当手指已停止滑动静置 >= 3s 且累计满 20s 时做一次低频后台单事务检查点，滑动途中 0 次数据库打断
+            if (quietCheckpointTicks >= 20 && idleMs >= 3_000L && pendingDwellMap.isNotEmpty()) {
                 viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
                 pendingDwellMap.clear()
-                tickCounter = 0
+                quietCheckpointTicks = 0
             }
         }
     }
@@ -291,138 +324,160 @@ fun InboxScreen(
         val cardKey = "$keyPrefix|${session.sessionId}"
         val isFromPending = (zone == InboxCardZone.PENDING)
 
-        key(cardKey) {
-            val canOpenWindow = remember(session.sessionId, session.messages, intentCacheVersion) {
-                NotificationIntentCache.hasTargetWindowIntent(session)
-            }
+        val canOpenWindow = remember(
+            session.sessionId,
+            session.messages.size,
+            session.latestPostTime,
+            intentCacheVersion
+        ) {
+            NotificationIntentCache.hasTargetWindowIntent(session)
+        }
+        val archetype = remember(
+            session.packageName,
+            session.messageType,
+            session.senderId,
+            session.senderName,
+            session.appDisplayName
+        ) {
+            resolveSourceRuleCardArchetype(session)
+        }
 
-            InboxSessionCard(
-                session = session,
-                threshold = uiState.thresholdScore,
-                isExpanded = (uiState.expandedCardKey == cardKey),
-                isArchiveRevealed = (revealedArchiveCardKey == cardKey),
-                isBaselineMode = !uiState.isAiEnabled,
-                isHapticEnabled = uiState.isHapticEnabled,
-                canOpenTargetWindow = canOpenWindow,
-                onOpenTargetWindow = {
-                    if (revealedArchiveCardKey == cardKey) {
-                        revealedArchiveCardKey = null
+        InboxSessionCard(
+            session = session,
+            threshold = uiState.thresholdScore,
+            isExpanded = (uiState.expandedCardKey == cardKey),
+            isArchiveRevealed = (revealedArchiveCardKey == cardKey),
+            isBaselineMode = !uiState.isAiEnabled,
+            isHapticEnabled = uiState.isHapticEnabled,
+            canOpenTargetWindow = canOpenWindow,
+            onOpenTargetWindow = {
+                if (revealedArchiveCardKey == cardKey) {
+                    revealedArchiveCardKey = null
+                }
+                handleOpenTargetWindow(session = session, isFromPending = isFromPending)
+            },
+            onOpenSourceApp = {
+                if (revealedArchiveCardKey == cardKey) {
+                    revealedArchiveCardKey = null
+                }
+                handleOpenSourceApp(session = session, isFromPending = isFromPending)
+            },
+            onExpandToggle = {
+                flushPendingDwellToDb()
+                viewModel.toggleCardExpanded(
+                    cardKey = cardKey,
+                    session = session,
+                    zone = zone
+                )
+            },
+            onDoubleTapReadAndExpand = {
+                triggerHaptic()
+                flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_000L)
+                viewModel.markSessionAsRead(
+                    sessionId = session.sessionId,
+                    isFromPendingBox = isFromPending
+                )
+                if (revealedArchiveCardKey == cardKey) {
+                    revealedArchiveCardKey = null
+                }
+            },
+            onArchiveRevealChange = { revealed ->
+                if (revealed) {
+                    triggerHaptic()
+                    revealedArchiveCardKey = cardKey
+                } else if (revealedArchiveCardKey == cardKey) {
+                    revealedArchiveCardKey = null
+                }
+            },
+            onArchiveConfirmed = { sessionId ->
+                triggerHaptic()
+                flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 900L)
+                viewModel.archiveSession(
+                    sessionId = sessionId,
+                    isFromPendingBox = isFromPending
+                )
+                if (revealedArchiveCardKey == cardKey) {
+                    revealedArchiveCardKey = null
+                }
+            },
+            onCopyInstantCode = if (!isFromPending) {
+                { code -> handleCopyInstantCode(session, code) }
+            } else null,
+            onConfirmFeedbackAccurate = if (!isFromPending && uiState.isAiEnabled) {
+                { viewModel.confirmSessionFeedbackAccurate(session.sessionId) }
+            } else null,
+            onSelectFeedbackTier = if (!isFromPending && uiState.isAiEnabled) {
+                { tier -> viewModel.submitSessionTierCorrection(session.sessionId, tier) }
+            } else null,
+            onResetFeedback = if (!isFromPending && uiState.isAiEnabled) {
+                { viewModel.resetSessionFeedback(session.sessionId) }
+            } else null,
+            activeSourceRuleAction = uiState.sessionRuleActions[session.sessionId],
+            directSourceRuleAction = uiState.directSessionRuleActions[session.sessionId],
+            isAppPackageMuted = (
+                RuleRepository.normalizeMatchKey(session.packageName) in uiState.mutedAppPackages
+                ),
+            onToggleSourceRule = if (uiState.isAiEnabled) {
+                { targetAction ->
+                    val label = if (archetype == SourceRuleCardArchetype.EMAIL_SENDER) {
+                        session.senderName.trim().ifEmpty { session.resolveLocalizedTitle(strings) }
+                    } else {
+                        session.resolveLocalizedTitle(strings)
                     }
-                    handleOpenTargetWindow(session = session, isFromPending = isFromPending)
-                },
-                onOpenSourceApp = {
-                    if (revealedArchiveCardKey == cardKey) {
-                        revealedArchiveCardKey = null
-                    }
-                    handleOpenSourceApp(session = session, isFromPending = isFromPending)
-                },
-                onExpandToggle = {
-                    flushPendingDwellToDb()
-                    viewModel.toggleCardExpanded(
-                        cardKey = cardKey,
+                    viewModel.toggleSessionSourceRule(
                         session = session,
-                        zone = zone
-                    )
-                },
-                onDoubleTapReadAndExpand = {
-                    triggerHaptic()
-                    flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_000L)
-                    viewModel.markSessionAsRead(
-                        sessionId = session.sessionId,
-                        isFromPendingBox = isFromPending
-                    )
-                    if (revealedArchiveCardKey == cardKey) {
-                        revealedArchiveCardKey = null
-                    }
-                },
-                onArchiveRevealChange = { revealed ->
-                    if (revealed) {
-                        triggerHaptic()
-                        revealedArchiveCardKey = cardKey
-                    } else if (revealedArchiveCardKey == cardKey) {
-                        revealedArchiveCardKey = null
-                    }
-                },
-                onArchiveConfirmed = { sessionId ->
-                    triggerHaptic()
-                    flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 900L)
-                    viewModel.archiveSession(
-                        sessionId = sessionId,
-                        isFromPendingBox = isFromPending
-                    )
-                    if (revealedArchiveCardKey == cardKey) {
-                        revealedArchiveCardKey = null
-                    }
-                },
-                onCopyInstantCode = if (!isFromPending) {
-                    { code -> handleCopyInstantCode(session, code) }
-                } else null,
-                onConfirmFeedbackAccurate = if (!isFromPending && uiState.isAiEnabled) {
-                    { viewModel.confirmSessionFeedbackAccurate(session.sessionId) }
-                } else null,
-                onSelectFeedbackTier = if (!isFromPending && uiState.isAiEnabled) {
-                    { tier -> viewModel.submitSessionTierCorrection(session.sessionId, tier) }
-                } else null,
-                onResetFeedback = if (!isFromPending && uiState.isAiEnabled) {
-                    { viewModel.resetSessionFeedback(session.sessionId) }
-                } else null,
-                activeSourceRuleAction = uiState.sessionRuleActions[session.sessionId],
-                directSourceRuleAction = uiState.directSessionRuleActions[session.sessionId],
-                isAppPackageMuted = (
-                    RuleRepository.normalizeMatchKey(session.packageName) in uiState.mutedAppPackages
-                    ),
-                onToggleSourceRule = if (uiState.isAiEnabled) {
-                    { targetAction ->
-                        val archetype = resolveSourceRuleCardArchetype(session)
-                        val label = if (archetype == SourceRuleCardArchetype.EMAIL_SENDER) {
-                            session.senderName.trim().ifEmpty { session.resolveLocalizedTitle(strings) }
-                        } else {
-                            session.resolveLocalizedTitle(strings)
+                        targetAction = targetAction
+                    ) { resultingAction ->
+                        val toastTemplate = when (resultingAction) {
+                            RuleActionType.WHITELIST -> strings.sourceRuleToastWhitelisted
+                            RuleActionType.BLACKLIST -> strings.sourceRuleToastBlacklisted
+                            null -> strings.sourceRuleToastRemoved
                         }
-                        viewModel.toggleSessionSourceRule(
+                        Toast.makeText(
+                            context,
+                            toastTemplate.replace("%s", label),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } else null,
+            onToggleMuteApp = if (uiState.isAiEnabled && archetype.showsEntireAppMuteButton) {
+                {
+                    val isAppCurrentlyMuted =
+                        RuleRepository.normalizeMatchKey(session.packageName) in uiState.mutedAppPackages
+                    val hasLegacyMainCardSourceMute =
+                        archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN &&
+                            uiState.directSessionRuleActions[session.sessionId] == RuleActionType.BLACKLIST
+
+                    if (isAppCurrentlyMuted || hasLegacyMainCardSourceMute) {
+                        viewModel.setAppPackageMuted(
                             session = session,
-                            targetAction = targetAction
-                        ) { resultingAction ->
-                            val toastTemplate = when (resultingAction) {
-                                RuleActionType.WHITELIST -> strings.sourceRuleToastWhitelisted
-                                RuleActionType.BLACKLIST -> strings.sourceRuleToastBlacklisted
-                                null -> strings.sourceRuleToastRemoved
-                            }
+                            muted = false,
+                            clearMainCardSourceMute = (archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN)
+                        ) {
                             Toast.makeText(
                                 context,
-                                toastTemplate.replace("%s", label),
+                                strings.sourceRuleToastAppUnmuted.replace("%s", session.appDisplayName),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
+                    } else {
+                        pendingMuteAppSession = session
                     }
-                } else null,
-                onToggleMuteApp = if (uiState.isAiEnabled && resolveSourceRuleCardArchetype(session).showsEntireAppMuteButton) {
-                    {
-                        val archetype = resolveSourceRuleCardArchetype(session)
-                        val isAppCurrentlyMuted =
-                            RuleRepository.normalizeMatchKey(session.packageName) in uiState.mutedAppPackages
-                        val hasLegacyMainCardSourceMute =
-                            archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN &&
-                                uiState.directSessionRuleActions[session.sessionId] == RuleActionType.BLACKLIST
+                }
+            } else null
+        )
+    }
 
-                        if (isAppCurrentlyMuted || hasLegacyMainCardSourceMute) {
-                            viewModel.setAppPackageMuted(
-                                session = session,
-                                muted = false,
-                                clearMainCardSourceMute = (archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN)
-                            ) {
-                                Toast.makeText(
-                                    context,
-                                    strings.sourceRuleToastAppUnmuted.replace("%s", session.appDisplayName),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        } else {
-                            pendingMuteAppSession = session
-                        }
-                    }
-                } else null
-            )
+    val safetyPeekNames = remember(uiState.foldedNoiseSessions, strings) {
+        if (uiState.foldedNoiseSessions.isEmpty()) {
+            ""
+        } else {
+            val topNames = uiState.foldedNoiseSessions
+                .take(3)
+                .joinToString("、") { it.resolveLocalizedTitle(strings) }
+            val moreSuffix = if (uiState.foldedNoiseSessions.size > 3) "…" else ""
+            "${strings.inboxVaultPeekPrefix}$topNames$moreSuffix"
         }
     }
 
@@ -436,7 +491,7 @@ fun InboxScreen(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull()
                         if (change != null && change.pressed) {
-                            lastTouchElapsedMs = SystemClock.elapsedRealtime()
+                            clockHolder.lastTouchElapsedMs = SystemClock.elapsedRealtime()
                             val delta = change.positionChangeIgnoreConsumed()
                             if (abs(delta.y) > abs(delta.x) * 1.2f) {
                                 if ((delta.y > 0 && verticalAccumulator < 0) ||
@@ -465,15 +520,9 @@ fun InboxScreen(
                 }
             }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             // =================================================================
-            // 顶部控制抽屉（上划沉浸收起 / 下拉丝滑呼出）：
+            // 顶部控制抽屉（上划沉浸收起 / 下拉任意位置即刻丝滑呼出）：
             // 1. 居中莫兰迪“灵动岛”一体式柔雾胶囊（左：AI 降噪与规则 › | 右：归档记录 ›）
             // 2. 五大软件性质筛选栏 (SegmentedPillRow)
             // =================================================================
@@ -505,11 +554,12 @@ fun InboxScreen(
                 val islandMicroArrowColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
 
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 第一层：复刻原版纤细低对比度质感的居中微胶囊（左：AI 降噪 | 右：归档）
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
@@ -520,7 +570,6 @@ fun InboxScreen(
                                 .clip(CircleShape)
                                 .background(islandTrackColor)
                         ) {
-                            // 左半边：AI 降噪门槛
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -552,7 +601,7 @@ fun InboxScreen(
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     color = islandTextColor,
                                     maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (canOpenRuleConfig) {
                                     Spacer(modifier = Modifier.width(3.dp))
@@ -565,7 +614,6 @@ fun InboxScreen(
                                 }
                             }
 
-                            // 极淡中分细竖线 + 右半边：归档记录
                             if (onOpenArchiveVault != null) {
                                 Box(
                                     modifier = Modifier
@@ -596,7 +644,7 @@ fun InboxScreen(
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                         color = islandTextColor,
                                         maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
@@ -610,7 +658,6 @@ fun InboxScreen(
                         }
                     }
 
-                    // 第二层：四大软件性质筛选栏
                     SegmentedPillRow(
                         options = strings.inboxCategoryTabs,
                         selectedIndex = uiState.selectedCategoryTab,
@@ -629,91 +676,80 @@ fun InboxScreen(
                 }
             }
 
-            if (!uiState.isLoading) {
-                // =============================================================
-                // 第三层：顶部待 AI 处理新消息紧凑折叠块
-                // =============================================================
-                AnimatedVisibility(
-                    visible = uiState.isAiEnabled && uiState.pendingMessageCount > 0,
-                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
-                ) {
-                    InboxPendingProcessBox(
-                        pendingMessageCount = uiState.pendingMessageCount,
-                        isExpanded = isPendingBoxExpanded,
-                        onExpandChange = { isPendingBoxExpanded = it }
-                    ) {
-                        uiState.pendingSessions.forEach { pendingSession ->
-                            ZoneSessionCardItem(
-                                keyPrefix = "pending",
-                                session = pendingSession,
-                                zone = InboxCardZone.PENDING
-                            )
-                        }
-                    }
-                }
-
-                // =============================================================
-                // 第四层-A：活跃短效验证码流沙金置顶队列（30s 倒计时）
-                // =============================================================
-                if (uiState.activeGoldenSessions.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        uiState.activeGoldenSessions.forEach { goldenSession ->
-                            ZoneSessionCardItem(
-                                keyPrefix = "gold",
-                                session = goldenSession,
-                                zone = InboxCardZone.ACTIVE_GOLDEN
-                            )
-                        }
-                    }
-                }
-
-                // =============================================================
-                // 第四层-B：紧贴金卡正下方的专属“⏳ 已过期的登录验证”轻量折叠条
-                // =============================================================
-                AnimatedVisibility(
-                    visible = uiState.isAiEnabled && uiState.expiredGoldenSessions.isNotEmpty(),
-                    enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
-                ) {
-                    CollapsibleContainer(
-                        summaryLeftText = strings.inboxExpiredAuthTitle,
-                        summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.expiredGoldenSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
-                        summarySubtitle = null,
-                        highlightColor = MorandiGoldDeep,
-                        isExpanded = isExpiredAuthExpanded,
-                        onExpandChange = { isExpiredAuthExpanded = it }
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
+            // =================================================================
+            // 全扁平虚拟化会话流 (LazyColumn)：同一时刻仅渲染屏幕视口内的 5~8 张卡片
+            // =================================================================
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = if (isFilterBarVisible) 4.dp else 10.dp,
+                    bottom = 106.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!uiState.isLoading) {
+                    // 1. 顶部待 AI 处理新消息紧凑折叠块
+                    if (uiState.isAiEnabled && uiState.pendingMessageCount > 0) {
+                        item(key = "section_pending_box", contentType = "pending_box") {
+                            InboxPendingProcessBox(
+                                pendingMessageCount = uiState.pendingMessageCount,
+                                isExpanded = isPendingBoxExpanded,
+                                onExpandChange = { isPendingBoxExpanded = it }
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MorandiGoldDeep.copy(alpha = 0.14f))
-                                        .border(0.8.dp, MorandiGoldDeep.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            triggerHaptic()
-                                            viewModel.clearAllExpiredGolden()
-                                            isExpiredAuthExpanded = false
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = strings.inboxExpiredAuthBtnClear,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                uiState.pendingSessions.forEach { pendingSession ->
+                                    ZoneSessionCardItem(
+                                        keyPrefix = "pending",
+                                        session = pendingSession,
+                                        zone = InboxCardZone.PENDING
                                     )
                                 }
                             }
+                        }
+                    }
 
-                            uiState.expiredGoldenSessions.forEach { expiredSession ->
+                    // 2. 活跃短效验证码流沙金置顶队列（30s 倒计时）
+                    items(
+                        items = uiState.activeGoldenSessions,
+                        key = { "gold|${it.sessionId}" },
+                        contentType = { "session_card" }
+                    ) { goldenSession ->
+                        ZoneSessionCardItem(
+                            keyPrefix = "gold",
+                            session = goldenSession,
+                            zone = InboxCardZone.ACTIVE_GOLDEN
+                        )
+                    }
+
+                    // 3. 紧贴金卡正下方的“⏳ 已过期的登录验证”虚拟化折叠区
+                    if (uiState.isAiEnabled && uiState.expiredGoldenSessions.isNotEmpty()) {
+                        item(key = "header_expired_auth", contentType = "vault_header") {
+                            VirtualizedVaultHeaderCard(
+                                summaryLeftText = strings.inboxExpiredAuthTitle,
+                                summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.expiredGoldenSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
+                                summarySubtitle = null,
+                                highlightColor = MorandiGoldDeep,
+                                isExpanded = isExpiredAuthExpanded,
+                                onExpandToggle = { isExpiredAuthExpanded = !isExpiredAuthExpanded },
+                                clearActionLabel = strings.inboxExpiredAuthBtnClear,
+                                onClearAction = {
+                                    triggerHaptic()
+                                    viewModel.clearAllExpiredGolden()
+                                    isExpiredAuthExpanded = false
+                                }
+                            )
+                        }
+
+                        if (isExpiredAuthExpanded) {
+                            items(
+                                items = uiState.expiredGoldenSessions,
+                                key = { "expired_gold|${it.sessionId}" },
+                                contentType = { "session_card" }
+                            ) { expiredSession ->
                                 ZoneSessionCardItem(
                                     keyPrefix = "expired_gold",
                                     session = expiredSession,
@@ -722,41 +758,43 @@ fun InboxScreen(
                             }
                         }
                     }
-                }
 
-                // =============================================================
-                // 第四层-C：常规核心焦点会话卡片列表（仅当连同折叠舱与过期条在内全空时才展示“收件箱已清零”）
-                // =============================================================
-                if (uiState.activeGoldenSessions.isEmpty() &&
-                    uiState.expiredGoldenSessions.isEmpty() &&
-                    uiState.focusSessions.isEmpty() &&
-                    uiState.foldedNoiseSessions.isEmpty() &&
-                    uiState.pendingMessageCount == 0
-                ) {
-                    SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = strings.inboxEmptyTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MorandiGreen,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = strings.inboxEmptySubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
+                    // 4. 常规核心焦点会话卡片列表（或全空态）
+                    if (uiState.activeGoldenSessions.isEmpty() &&
+                        uiState.expiredGoldenSessions.isEmpty() &&
+                        uiState.focusSessions.isEmpty() &&
+                        uiState.foldedNoiseSessions.isEmpty() &&
+                        uiState.pendingMessageCount == 0
+                    ) {
+                        item(key = "section_empty_inbox", contentType = "empty_state") {
+                            SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = strings.inboxEmptyTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MorandiGreen,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = strings.inboxEmptySubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
                         }
-                    }
-                } else if (uiState.focusSessions.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        uiState.focusSessions.forEach { session ->
+                    } else {
+                        items(
+                            items = uiState.focusSessions,
+                            key = { "eval|${it.sessionId}" },
+                            contentType = { "session_card" }
+                        ) { session ->
                             ZoneSessionCardItem(
                                 keyPrefix = "eval",
                                 session = session,
@@ -764,66 +802,32 @@ fun InboxScreen(
                             )
                         }
                     }
-                }
 
-                // =============================================================
-                // 第五层：低优与广告静默收纳舱（当上方无未折叠焦点卡时自动顶格上移）
-                // =============================================================
-                if (uiState.foldedNoiseSessions.isNotEmpty()) {
-                    val safetyPeekNames = remember(uiState.foldedNoiseSessions, strings) {
-                        val topNames = uiState.foldedNoiseSessions
-                            .take(3)
-                            .joinToString("、") { it.resolveLocalizedTitle(strings) }
-                        val suffix = if (uiState.foldedNoiseSessions.size > 3) " ..." else ""
-                        "${strings.inboxVaultPeekPrefix}$topNames$suffix"
-                    }
-
-                    val hasUpperVisibleCards = uiState.pendingMessageCount > 0 ||
-                        uiState.activeGoldenSessions.isNotEmpty() ||
-                        uiState.expiredGoldenSessions.isNotEmpty() ||
-                        uiState.focusSessions.isNotEmpty()
-                    if (hasUpperVisibleCards) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-
-                    CollapsibleContainer(
-                        summaryLeftText = strings.inboxVaultTitle,
-                        summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.foldedNoiseSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
-                        summarySubtitle = safetyPeekNames,
-                        highlightColor = MorandiGreen,
-                        isExpanded = isNoiseVaultExpanded,
-                        onExpandChange = { isNoiseVaultExpanded = it }
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MorandiGreen.copy(alpha = 0.14f))
-                                        .border(0.8.dp, MorandiGreen.copy(alpha = 0.40f), RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            triggerHaptic()
-                                            viewModel.clearAllFoldedNoise()
-                                            isNoiseVaultExpanded = false
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = strings.inboxVaultBtnClearAll,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                    // 5. 底部“📦 低优与广告收纳舱”（展开后内部卡片同样 100% 虚拟化按需加载）
+                    if (uiState.foldedNoiseSessions.isNotEmpty()) {
+                        item(key = "header_noise_vault", contentType = "vault_header") {
+                            VirtualizedVaultHeaderCard(
+                                summaryLeftText = strings.inboxVaultTitle,
+                                summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.foldedNoiseSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
+                                summarySubtitle = safetyPeekNames.ifBlank { null },
+                                highlightColor = MorandiGreen,
+                                isExpanded = isNoiseVaultExpanded,
+                                onExpandToggle = { isNoiseVaultExpanded = !isNoiseVaultExpanded },
+                                clearActionLabel = strings.inboxVaultBtnClearAll,
+                                onClearAction = {
+                                    triggerHaptic()
+                                    viewModel.clearAllFoldedNoise()
+                                    isNoiseVaultExpanded = false
                                 }
-                            }
+                            )
+                        }
 
-                            uiState.foldedNoiseSessions.forEach { noiseSession ->
+                        if (isNoiseVaultExpanded) {
+                            items(
+                                items = uiState.foldedNoiseSessions,
+                                key = { "noise|${it.sessionId}" },
+                                contentType = { "session_card" }
+                            ) { noiseSession ->
                                 ZoneSessionCardItem(
                                     keyPrefix = "noise",
                                     session = noiseSession,
@@ -834,8 +838,6 @@ fun InboxScreen(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 
@@ -875,6 +877,128 @@ fun InboxScreen(
                 }
             } else null
         )
+    }
+}
+
+/**
+ * 适配 `LazyColumn` 扁平虚拟化的折叠区头部卡片（保持与原 `CollapsibleContainer` 完全一致的视觉外观，
+ * 同时让展开后的几十张被折叠卡片作为独立 `LazyColumn` 子项按需虚拟化渲染，点开瞬间 0 掉帧）。
+ */
+@Composable
+private fun VirtualizedVaultHeaderCard(
+    summaryLeftText: String,
+    summaryRightHighlight: String,
+    summarySubtitle: String?,
+    highlightColor: Color,
+    isExpanded: Boolean,
+    onExpandToggle: () -> Unit,
+    clearActionLabel: String,
+    onClearAction: () -> Unit
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 90f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "VaultArrowRotation"
+    )
+
+    CompactContainer(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 12.dp,
+        contentPadding = PaddingValues(0.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onExpandToggle
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = summaryLeftText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                        fontWeight = if (summarySubtitle != null) FontWeight.Bold else FontWeight.Medium,
+                        color = if (summarySubtitle != null) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = summaryRightHighlight,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = highlightColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "▸",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.rotate(arrowRotation)
+                        )
+                    }
+                }
+
+                if (!summarySubtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = summarySubtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (isExpanded) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(highlightColor.copy(alpha = 0.14f))
+                            .border(0.8.dp, highlightColor.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClearAction)
+                            .padding(horizontal = 11.dp, vertical = 5.5.dp)
+                    ) {
+                        Text(
+                            text = clearActionLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
