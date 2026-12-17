@@ -1,0 +1,918 @@
+﻿COMMIT|3238675fb8b70163bdbf9f6c41771ecbf0abfd1f|2026-12-11T02:42:19+01:00|Merge pull request #32 from LukeSamuel04/modify/improve-the-app-performance
+COMMIT|2af9b3266813663b023b1258e297df70f2f35249|2026-12-11T02:41:32+01:00|APP performance improved.
+2	2	app/build.gradle.kts
+6	6	app/src/main/java/com/example/inboxzero/MainActivity.kt
+10	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+40	17	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+7	20	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+116	124	app/src/main/java/com/example/inboxzero/ui/components/shared/notificationapplogo/NotificationAppLogo.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/navigation/MainScaffold.kt
+11	5	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsViewModel.kt
+11	5	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultViewModel.kt
+468	344	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+23	8	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+
+COMMIT|8641c66c18e2258031ba7ce6b7f860e6495924f6|2026-12-11T01:58:42+01:00|Inbox card ui modified.
+2	2	app/build.gradle.kts
+
+COMMIT|6c39c1e907af7688d2fdfdfeb7e82e078c562799|2026-12-11T01:51:10+01:00|Merge pull request #31 from LukeSamuel04/modify/make-inbox-card-ui-better-for-interaction
+COMMIT|127b29e278874d5c21dae5dcc8acf8c184288fb1|2026-12-11T01:49:51+01:00|Inbox card ui modified.
+94	73	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxFeedbackBar.kt
+139	104	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+209	93	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSourceRuleBar.kt
+24	20	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+60	55	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+4	2	app/src/test/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModelTest.kt
+
+COMMIT|aee8407ec5661f4c6c760bc49a39dfa875c386e8|2026-12-11T00:13:45+01:00|Merge pull request #30 from LukeSamuel04/modify/add-utilities-into-services-and-premissions-settings
+COMMIT|4f893210b363360f5c70f1c5dfa2ebc765dc4e5b|2026-12-11T00:13:03+01:00|Service settings modified.
+2	0	app/src/main/AndroidManifest.xml
+6	0	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+262	0	app/src/main/java/com/example/inboxzero/core/system/BackgroundKeepAliveHelper.kt
+12	0	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+315	64	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+188	21	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+70	0	app/src/test/java/com/example/inboxzero/core/system/BackgroundKeepAliveHelperTest.kt
+1	1	docs/compute_channels_and_local_vram.md
+3	3	docs/developer_mode_and_data_export.md
+
+COMMIT|a36ca2ce4947e39d1c90a9fab924508d27c3eede|2026-12-10T23:48:50+01:00|Dev and exp mode function completed.
+2	2	app/build.gradle.kts
+4	1	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+12	11	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+457	8	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+50	4	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+154	27	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+63	18	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+24	9	app/src/test/java/com/example/inboxzero/core/ai/LocalModelDiscoveryTest.kt
+201	0	app/src/test/java/com/example/inboxzero/core/export/ExperimentDataExporterTest.kt
+9	9	docs/compute_channels_and_local_vram.md
+166	0	docs/developer_mode_and_data_export.md
+
+COMMIT|85e6d5b1e27d83a4116b6dbfd9acced077378800|2026-12-10T17:42:17+01:00|Merge pull request #29 from LukeSamuel04/fix/add-supplementary-scoring-and-summarizing
+COMMIT|bd43ca10b46ba413f0c2f2e52d18c6f939c2229b|2026-12-10T17:33:07+01:00|Supplementary scoring and summarizing completed.
+1	0	app/src/main/java/com/example/inboxzero/MainActivity.kt
+35	0	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+74	1	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+180	41	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+2	0	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+35	0	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+11	6	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+8	2	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+61	0	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+3	2	app/src/main/java/com/example/inboxzero/ui/components/shared/dropdowns/SecondaryDropdown.kt
+5	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+53	14	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+34	4	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+91	0	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+
+COMMIT|b4a102a9c98d3ecb90693f0db0b5ee7686e589ed|2026-12-10T16:37:30+01:00|Merge pull request #28 from LukeSamuel04/fix/solve-the-notification-classing-error
+COMMIT|7dfdf09a5d71de2b1e881c128b84ca8962c7f3cb|2026-12-10T16:36:50+01:00|Notification classing error fixed.
+42	6	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+23	0	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+103	18	app/src/main/java/com/example/inboxzero/data/model/AppCategory.kt
+20	1	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+171	0	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+
+COMMIT|2693e641c734d305176b99f2e0291cda9c94ae5c|2026-12-09T18:03:03+01:00|Merge pull request #27 from LukeSamuel04/fix/cancel-the-group-penetrating-and-fix-the-group-@me-scoring
+COMMIT|02bd977b5a4e1fefb6930d3a53552db1415eb533|2026-12-09T18:00:54+01:00|group penetrating canceled, @me scoring modified.
+3	3	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+6	6	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+10	16	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+2	1	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+22	10	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+3	2	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/TencentNotificationHelper.kt
+4	0	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+7	41	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+238	14	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+
+COMMIT|b422e942e0b208aada7643c7a8ce4265cfe09b52|2026-12-09T08:04:49+01:00|Merge pull request #26 from LukeSamuel04/modify/improving-blocking-logic-and-ui
+COMMIT|65e0f81e3d0bea571ffff63bdc1b52f3032a59d8|2026-12-09T08:04:20+01:00|Muting logic and ui modified.
+48	10	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+212	2	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+13	0	app/src/main/java/com/example/inboxzero/data/local/rules/RuleDao.kt
+278	49	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+3	8	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+169	39	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSourceRuleBar.kt
+218	0	app/src/main/java/com/example/inboxzero/ui/components/shared/dialogs/MuteEntireAppConfirmDialog.kt
+69	12	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+34	10	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+52	5	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageScreen.kt
+6	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModel.kt
+90	25	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+287	0	app/src/test/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModelTest.kt
+
+COMMIT|6afef3b6f554e2228ca7a56ea3eb14fd21577d5c|2026-12-09T06:13:45+01:00|Merge pull request #25 from LukeSamuel04/modify/improve-more-effective-folding-threshold
+COMMIT|18d8bdf395473682f60819e02598d064836d7c39|2026-12-09T06:13:18+01:00|Folding threshold and UI modified.
+1	1	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+2	2	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+3	0	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+54	11	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+5	3	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+8	2	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+5	2	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+26	6	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageScreen.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModel.kt
+29	9	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+75	38	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+
+COMMIT|2e5a627ac078da250e6e56793e959fb57d79ff49|2026-12-09T05:38:03+01:00|Merge pull request #24 from LukeSamuel04/fix/solve-the-wrongly-splited-dialogues
+COMMIT|c86555e4aa653ee28d2126452098c5189d43840c|2026-12-09T05:37:14+01:00|Aggregation algorithm refactored.
+2	1	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+15	9	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+3	2	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+1	1	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+132	12	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+141	5	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DingTalkParser.kt
+93	13	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/FeedAndServiceParser.kt
+49	8	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/QqParser.kt
+15	6	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/SmsParser.kt
+42	5	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/TencentNotificationHelper.kt
+61	13	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/WeChatParser.kt
+216	2	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+45	3	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+1	0	app/src/main/java/com/example/inboxzero/data/model/InboxMessage.kt
+154	31	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+12	4	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+12	4	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+840	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/ConversationAggregationRefactorTest.kt
+1	1	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/DingTalkParserTest.kt
+1	1	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/FeedAndServiceParserTest.kt
+1	1	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/SmsParserTest.kt
+2	2	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/WeChatAndQqParserTest.kt
+
+COMMIT|d0d3bda8352e4efe9dc4a74da8870ff286a2846b|2026-12-09T04:11:01+01:00|hidden msg fixed.
+2	2	app/build.gradle.kts
+13	4	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+64	0	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+13	3	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+12	6	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+1	1	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+239	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/PrivacyRedactionDetector.kt
+23	3	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+36	9	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DingTalkParser.kt
+65	4	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/FeedAndServiceParser.kt
+75	2	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/QqParser.kt
+26	6	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/SmsParser.kt
+75	2	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/WeChatParser.kt
+35	11	app/src/main/java/com/example/inboxzero/core/notificationlistening/scheduler/NotificationProcessScheduler.kt
+45	1	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationInterceptService.kt
+79	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+8	0	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+295	6	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+15	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+6	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+7	2	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+2	0	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+56	6	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+14	4	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+264	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/PrivacyRedactionTest.kt
+
+COMMIT|4c2292b45e7d190f1464b1a9bcfa2030b72c7be5|2026-12-05T21:54:19+01:00|Merge pull request #23 from LukeSamuel04/dev-notification-navigation-function
+COMMIT|cb8a3329f377b1e348aa9eefa30ef089747411ec|2026-12-05T21:53:15+01:00|Navigation function V1 finished.
+3	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+2	2	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+48	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/scheduler/NotificationProcessScheduler.kt
+252	27	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationIntentCache.kt
+13	1	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationInterceptService.kt
+199	192	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+51	38	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+38	17	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+0	10	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+28	23	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+175	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/service/NotificationIntentCacheTest.kt
+
+COMMIT|ead3201138c726416acc6cc67bfa61d682622fab|2026-12-05T20:40:02+01:00|Merge pull request #22 from LukeSamuel04/dev-sms-parser
+COMMIT|de416df49e54fd28c5cb47def5e94c12b6e36b48|2026-12-05T20:38:24+01:00|Parsers for sms v1 finished.
+2	2	app/build.gradle.kts
+18	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+7	3	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+4	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/ParserFactory.kt
+478	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/SmsParser.kt
+9	2	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+7	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+5	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+363	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/SmsParserTest.kt
+
+COMMIT|e73d5b39472dd5df174b26008be94a962795e9e3|2026-12-05T07:25:58+01:00|Merge pull request #21 from LukeSamuel04/dev-parsers-for-feeds
+COMMIT|0e15b9ad97751d4673c5020fc7b61ffe66530b7b|2026-12-05T07:25:15+01:00|Parsers for feeds v1 finished.
+33	8	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+2	1	app/src/main/java/com/example/inboxzero/MainActivity.kt
+14	3	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+1	32	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+102	47	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+556	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/FeedAndServiceParser.kt
+40	5	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/QqParser.kt
+6	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+6	1	app/src/main/java/com/example/inboxzero/data/model/AppCategory.kt
+63	39	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+94	0	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+48	9	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+45	17	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSourceRuleBar.kt
+17	5	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+26	7	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+48	2	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+4	2	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageScreen.kt
+85	7	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModel.kt
+35	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+375	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/FeedAndServiceParserTest.kt
+
+COMMIT|6491ac8b636073bb8e71e39d4b28cbef2bd797ce|2026-12-05T03:51:44+01:00|Merge pull request #20 from LukeSamuel04/modify-prompt-for-scoring
+COMMIT|8da1c5132d6ea7a2da84e11d85cf4977c5a51adf|2026-12-05T03:51:08+01:00|Prompt for scoring modified.
+19	11	app/src/main/java/com/example/inboxzero/core/ai/adapter/ApiModelRequestAdapter.kt
+134	64	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+1	1	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+5	3	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DingTalkParser.kt
+9	0	app/src/test/java/com/example/inboxzero/core/ai/CloudApiAdaptersAndPersistenceTest.kt
+102	0	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+3	2	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/DingTalkParserTest.kt
+
+COMMIT|ffe59c4c28102ba4f2ce8627f56659862f3363e2|2026-12-05T03:35:17+01:00|Merge pull request #19 from LukeSamuel04/modify-scoring-logic-and-dingtalk-parser
+COMMIT|68d377e472575d04edbe6f7432bd91d14456d711|2026-12-05T03:34:29+01:00|Dingtalk parser V2 completed. Scoring logic modified.
+117	1	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+56	6	app/src/main/java/com/example/inboxzero/core/ai/adapter/ApiModelResponseSanitizer.kt
+20	11	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+10	5	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+54	6	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+82	37	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+15	1	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+2	3	app/src/main/java/com/example/inboxzero/core/analytics/InboxAnalyticsEngine.kt
+5	1	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+4	13	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DingTalkParser.kt
+8	2	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+22	10	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+2	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+2	1	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+1	0	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+11	2	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+2	8	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsViewModel.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+7	7	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+18	18	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+198	5	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+4	3	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/DingTalkParserTest.kt
+
+COMMIT|d73810c81f07a12ccb934eba7788f22aa0edcc5b|2026-12-04T17:48:19+01:00|Dingtalk parser V1 completed.
+1	1	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+4	0	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+4	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/ParserFactory.kt
+841	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DingTalkParser.kt
+68	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+217	2	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+349	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/DingTalkParserTest.kt
+
+COMMIT|67a619f001d1125d867a66f62a4f94acc5f66652|2026-12-04T08:20:20+01:00|Merge pull request #18 from LukeSamuel04/feat/diagnostic-data-export
+COMMIT|145dbf9435b29b39801ab23c93b91acb3725f282|2026-12-04T08:19:31+01:00|full diagnostic data output function completed.
+1	1	.idea/deploymentTargetSelector.xml
+2	2	app/build.gradle.kts
+30	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+10	0	app/src/main/AndroidManifest.xml
+746	0	app/src/main/java/com/example/inboxzero/core/export/ExperimentDataExporter.kt
+9	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+9	0	app/src/main/java/com/example/inboxzero/data/local/rawlogs/RawLogDao.kt
+3	0	app/src/main/java/com/example/inboxzero/data/local/rules/RuleDao.kt
+1	1	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+61	3	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+34	9	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+9	0	app/src/main/res/xml/file_paths.xml
+25	0	app/src/test/java/com/example/inboxzero/core/export/ExperimentDataExporterTest.kt
+121	0	script/pull_diagnostic_export.ps1
+
+COMMIT|d0d0bfb50961feecbaccd0757359d1e522e4d90e|2026-12-03T22:23:29+01:00|Merge pull request #17 from LukeSamuel04/fix/card-expand-pagination
+COMMIT|ca1f7f7038832529dd02c4956bbcc24b62d62dfb|2026-12-03T22:22:44+01:00|Card pagination completed.
+7	0	.idea/deploymentTargetSelector.xml
+218	54	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+31	18	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+14	4	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|0123adc0a3bc732004b13d8aba9e6fec9ca24f17|2026-12-03T21:33:20+01:00|Merge pull request #16 from LukeSamuel04/modify-mail-parser
+COMMIT|0562647514eba814b882c273a01b53c424126afe|2026-12-03T21:32:23+01:00|Mail parsers modified.
+42	16	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+3	0	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+610	105	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/EmailParser.kt
+48	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+6	1	app/src/main/java/com/example/inboxzero/data/model/InboxMessage.kt
+72	6	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+41	10	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+358	94	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/EmailParserTest.kt
+
+COMMIT|2c3594bd84c9f97d9e508470c9d1b2f9126421d4|2026-12-03T16:05:25+01:00|Merge pull request #15 from LukeSamuel04/dev-mail-parsers
+COMMIT|b7653eb0cd543f531bbd38038287fdb5a18534d8|2026-12-03T16:04:10+01:00|Mail parsers completed. Some bug fixed.
+8	6	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/ParserFactory.kt
+10	1	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+622	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/EmailParser.kt
+19	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+39	4	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+5	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+5	1	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+234	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/EmailParserTest.kt
+2	1	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/WeChatAndQqParserTest.kt
+
+COMMIT|f8568e6786e5cfb783c2a0813bb5c14daa412182|2026-12-01T16:01:44+01:00|Merge pull request #14 from LukeSamuel04/modify-parsers-for-qq-and-wechat
+COMMIT|62ca21322d25a180e5f0b20feb554304ff1b2806|2026-12-01T16:00:30+01:00|QQ and Wechat parsers modified. Monitoring self-connecting mechanism completed.
+2	0	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+6	0	app/src/main/java/com/example/inboxzero/MainActivity.kt
+15	6	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+19	1	app/src/main/java/com/example/inboxzero/core/ai/rules/InstantNotificationDetector.kt
+7	3	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+15	3	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/ParserFactory.kt
+1	5	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+278	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/QqParser.kt
+187	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/TencentNotificationHelper.kt
+277	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/WeChatParser.kt
+60	1	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationInterceptService.kt
+12	5	app/src/main/java/com/example/inboxzero/data/model/AppCategory.kt
+11	3	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+392	0	app/src/test/java/com/example/inboxzero/core/notificationlistening/parser/WeChatAndQqParserTest.kt
+10	3	script/setup_real_device.ps1
+
+COMMIT|f7928ac9f2b939452efc5a062873f87c28d22916|2026-11-30T14:32:46+01:00|Merge pull request #13 from LukeSamuel04/feat/real-device-sniffer
+COMMIT|4a9a61508cbb2493333825a6408db20b42daf67d|2026-11-30T14:31:54+01:00|Monitoring functions supported, parsers to be modified.
+2	0	.gitignore
+207	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+8	0	app/src/main/AndroidManifest.xml
+3	3	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+259	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/NotificationRawInspector.kt
+9	13	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+3	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+3	0	app/src/main/java/com/example/inboxzero/data/local/rawlogs/RawLogDao.kt
+3	0	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+22	3	script/connect_usb_tunnel.ps1
+164	0	script/pull_raw_logs.ps1
+137	0	script/setup_real_device.ps1
+
+COMMIT|d814f095be430bbd1ec008576687406adbd3f2f3|2026-11-30T11:58:34+01:00|Merge pull request #12 from LukeSamuel04/re-classify-groups-of-notifications
+COMMIT|d1b2f5cc263ccd6debd2fe074293d0422ac4f7a2|2026-11-30T11:57:55+01:00|Notification groups re-classified.
+12	4	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+11	2	app/src/main/java/com/example/inboxzero/core/ai/adapter/ApiModelResponseSanitizer.kt
+9	5	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+11	2	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+16	6	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+6	1	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+190	26	app/src/main/java/com/example/inboxzero/data/model/AppCategory.kt
+10	2	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+5	5	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+6	4	app/src/main/java/com/example/inboxzero/ui/components/shared/notificationapplogo/NotificationAppLogo.kt
+23	23	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsScreen.kt
+2	2	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+13	5	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+16	16	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+77	2	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+
+COMMIT|e3b55ab4377f3879326ba485b3cd0ffaaad8a560|2026-11-29T18:24:19+01:00|Merge pull request #11 from LukeSamuel04/dev-backend-logic-for-rule-based-prioritizing
+COMMIT|778e92701c47fe7251f72cf1a8bfd586f6c157b9|2026-11-29T18:22:30+01:00|Backend logic for rule-based prioritizing completed.
+305	0	app/src/main/java/com/example/inboxzero/core/ai/rules/LocalRuleScoringEngine.kt
+417	0	app/src/main/java/com/example/inboxzero/core/ai/rules/RuleEngineEvaluator.kt
+437	0	app/src/test/java/com/example/inboxzero/core/ai/RuleBasedScoringEngineTest.kt
+137	0	script/seeds/cases/07_rule_topic_and_mute_guard.json
+128	0	script/seeds/cases/08_burst_poisson_and_mass_mention.json
+148	0	script/seeds/cases/09_universal_personas_stress.json
+200	0	script/seeds/cases/10_haystack_daily_commuter_worker.json
+204	0	script/seeds/cases/11_haystack_busy_student_campus.json
+178	0	script/seeds/cases/12_haystack_family_weekend_overload.json
+
+COMMIT|844a4e067d5d4b1e42d11148359e3b3a0ea5f481|2026-11-29T18:22:22+01:00|Backend logic for rule-based prioritizing completed.
+45	3	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+9	1	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+27	2	app/src/main/java/com/example/inboxzero/core/ai/adapter/ApiModelResponseSanitizer.kt
+77	25	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+152	78	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+279	36	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+66	1	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+51	1	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+35	5	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+39	13	docs/scoring_logic.md
+61	57	docs/testing_and_seeds.md
+7	2	script/seeds/inject_seed.ps1
+9	3	script/seeds/reset_db.ps1
+
+COMMIT|d39020001bc9fd2bc3c28ab655c740b75de0c2f0|2026-11-29T14:06:56+01:00|UI for rule-based prioritizing completed.
+1	1	app/src/main/java/com/example/inboxzero/data/local/rules/InterceptRuleEntity.kt
+4	2	app/src/main/java/com/example/inboxzero/data/model/RuleModels.kt
+15	1	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+17	6	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+24	5	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+142	38	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageScreen.kt
+50	5	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+6	1	app/src/test/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModelTest.kt
+
+COMMIT|0d73ba56a666672627edcfc6d21b3d848d26d718|2026-11-27T17:04:01+01:00|Merge pull request #10 from LukeSamuel04/modify-UI-structure-for-rules-and-archived-page
+COMMIT|bdbdca62450b2efe6031b0c2f4cf504053e233b4|2026-11-27T16:53:47+01:00|Rules and archived UI structure and detail modifying finished.
+1	0	app/src/main/java/com/example/inboxzero/MainActivity.kt
+139	129	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+85	1	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageScreen.kt
+34	4	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModel.kt
+16	6	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|21a5fe03c9f0659dca80ea82ead93776357dfc2f|2026-11-27T09:10:43+01:00|Page for rule-based prioritizing completed.
+4	0	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+39	2	app/src/main/java/com/example/inboxzero/MainActivity.kt
+36	2	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+32	2	app/src/main/java/com/example/inboxzero/data/local/rules/InterceptRuleEntity.kt
+45	2	app/src/main/java/com/example/inboxzero/data/local/rules/RuleDao.kt
+73	0	app/src/main/java/com/example/inboxzero/data/model/RuleModels.kt
+175	2	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+28	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+145	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSourceRuleBar.kt
+22	0	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+60	7	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+37	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+753	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageScreen.kt
+128	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModel.kt
+1258	884	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+154	0	app/src/test/java/com/example/inboxzero/ui/screens/settings/rules/RuleManageViewModelTest.kt
+
+COMMIT|42aef48ba1a45862d5bda05b66cd6868fd16c14c|2026-11-27T07:29:14+01:00|Merge pull request #9 from LukeSamuel04/dev-pages-for-archived-notifications
+COMMIT|14882ff1d6d1089b66ae25b946f6c145c41a3997|2026-11-27T07:28:14+01:00|Page for archived notifications completed.
+35	1	app/src/main/java/com/example/inboxzero/MainActivity.kt
+113	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+1	0	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+76	0	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+34	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxStatusHeader.kt
+20	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+1122	0	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultScreen.kt
+233	0	app/src/main/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultViewModel.kt
+66	13	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+36	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+103	4	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+165	0	app/src/test/java/com/example/inboxzero/ui/screens/archive/ArchiveVaultViewModelTest.kt
+
+COMMIT|75356652414793a8e83ed3afedd72d0aa72c01fa|2026-11-24T23:52:53+01:00|Merge pull request #8 from LukeSamuel04/dev-analyse-page-logic
+COMMIT|8c3f8b68d07dac82e97597ee11ab8725f4b977c8|2026-11-24T23:51:40+01:00|Analytics page logic done and connected UI with DB.
+15	3	app/src/main/java/com/example/inboxzero/MainActivity.kt
+322	0	app/src/main/java/com/example/inboxzero/core/analytics/InboxAnalyticsEngine.kt
+1	1	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+20	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+3	1	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+11	0	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+88	36	app/src/main/java/com/example/inboxzero/ui/components/analytics/InsightDonutChart.kt
+2	2	app/src/main/java/com/example/inboxzero/ui/navigation/MainScaffold.kt
+228	39	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsScreen.kt
+64	2	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsViewModel.kt
+122	0	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+11	0	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+60	52	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+193	0	app/src/test/java/com/example/inboxzero/core/analytics/InboxAnalyticsEngineTest.kt
+86	0	docs/analytics_telemetry_and_time_models.md
+72	0	docs/cloud_api_adapters_and_rate_limiting.md
+61	0	docs/compute_channels_and_local_vram.md
+11	5	docs/scoring_logic.md
+
+COMMIT|9b1f62119ea747187749362ae5e8d56e9cee587f|2026-11-24T22:27:52+01:00|Merge pull request #7 from LukeSamuel04/dev-API-model-selection-logic
+COMMIT|0bf6192f3dfc9d2f9c0296cdccda7246f7c9a831|2026-11-24T22:26:29+01:00|API model selection completed. All computer power source selection completed.
+22	5	app/src/main/java/com/example/inboxzero/MainActivity.kt
+489	0	app/src/main/java/com/example/inboxzero/core/ai/adapter/ApiModelRequestAdapter.kt
+655	0	app/src/main/java/com/example/inboxzero/core/ai/adapter/ApiModelResponseSanitizer.kt
+305	0	app/src/main/java/com/example/inboxzero/core/ai/adapter/CloudAccountTierProber.kt
+469	294	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+41	2	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+121	37	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+104	25	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+123	0	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+228	3	app/src/main/java/com/example/inboxzero/data/model/CloudApiModels.kt
+1	0	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+34	1	app/src/main/java/com/example/inboxzero/ui/components/settings/EndpointHealthStatusBar.kt
+132	54	app/src/main/java/com/example/inboxzero/ui/components/settings/cloud/CloudProfileEditorCard.kt
+18	0	app/src/main/java/com/example/inboxzero/ui/components/settings/cloud/SavedCloudProfileCard.kt
+47	23	app/src/main/java/com/example/inboxzero/ui/screens/settings/CloudApiConsoleScreen.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+354	68	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+72	12	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+283	0	app/src/test/java/com/example/inboxzero/core/ai/CloudApiAdaptersAndPersistenceTest.kt
+
+COMMIT|a82d5328df3f5bc00613ba7e89091fa5ee1a31bf|2026-11-24T15:47:56+01:00|API model selection completed.
+60	13	app/src/main/java/com/example/inboxzero/MainActivity.kt
+107	0	app/src/main/java/com/example/inboxzero/data/model/CloudApiModels.kt
+88	191	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+172	0	app/src/main/java/com/example/inboxzero/ui/components/settings/EndpointHealthStatusBar.kt
+355	0	app/src/main/java/com/example/inboxzero/ui/components/settings/cloud/CloudProfileEditorCard.kt
+204	0	app/src/main/java/com/example/inboxzero/ui/components/settings/cloud/SavedCloudProfileCard.kt
+256	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/CloudApiConsoleScreen.kt
+6	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+85	2	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+135	6	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|054f900d81c70b0e107b54a0dc79ce0e5fc866dd|2026-11-24T12:38:34+01:00|Computing power selection UI modified.
+61	33	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+369	0	app/src/main/java/com/example/inboxzero/ui/components/shared/carousels/CenterSnapWheelPicker.kt
+10	3	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+23	3	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|19fb7f1f2ccefdfd1dd28ab3f11bbfbaaf12f49c|2026-11-24T12:38:34+01:00|Computing power selection UI modified.
+61	33	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+356	0	app/src/main/java/com/example/inboxzero/ui/components/shared/carousels/CenterSnapWheelPicker.kt
+10	3	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+23	3	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|a3cacc62a307b8a08389cd5505934a9d904410b5|2026-11-24T12:03:12+01:00|LAN model selection function finished.
+1	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+12	4	app/src/main/java/com/example/inboxzero/MainActivity.kt
+39	16	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+259	0	app/src/main/java/com/example/inboxzero/core/ai/discovery/LanOllamaScanner.kt
+55	1	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+158	30	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+25	1	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+212	23	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+52	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+37	0	app/src/test/java/com/example/inboxzero/core/ai/LocalModelDiscoveryTest.kt
+
+COMMIT|542c63e83e7a3f1ae7f8490a920db602808b47a3|2026-11-24T11:11:38+01:00|local model selection UI logic modified.
+5	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+78	3	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+51	1	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+69	69	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+30	12	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+67	22	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+36	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+54	0	app/src/test/java/com/example/inboxzero/core/ai/LocalModelDiscoveryTest.kt
+
+COMMIT|1139db2e75b29f312fe7d79f0792607855ab4061|2026-11-21T10:06:58+01:00|Merge pull request #6 from LukeSamuel04/dev-model-config-for-local-models
+COMMIT|7e69e663b604cf13e549782e3c0eb148327a1369|2026-11-21T10:04:21+01:00|local model config function completed.
+9	5	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+2	0	app/src/main/AndroidManifest.xml
+33	0	app/src/main/java/com/example/inboxzero/MainActivity.kt
+247	0	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+81	5	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+13	0	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+62	15	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+150	64	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+35	9	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+157	2	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+33	1	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+118	0	app/src/test/java/com/example/inboxzero/core/ai/LocalModelDiscoveryTest.kt
+57	0	script/connect_usb_tunnel.ps1
+1	1	script/seeds/inject_seed.ps1
+
+COMMIT|a42e19d1a13984f69f0f6d47a1473c6d790e1817|2026-11-21T08:10:51+01:00|SettingsPage UI modified. Models configuration to be developed.
+1	1	app/build.gradle.kts
+0	1	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+445	0	app/src/main/java/com/example/inboxzero/ui/components/settings/AiModelEndpointPanel.kt
+18	5	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingActionItem.kt
+201	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingCollapsibleCard.kt
+146	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingInputField.kt
+76	17	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingItemBase.kt
+132	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSelectBox.kt
+8	15	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSwitchItem.kt
+12	5	app/src/main/java/com/example/inboxzero/ui/components/shared/containers/CollapsibleContainer.kt
+339	132	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+212	60	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|0d58f8303d2db93b13b5f77f12d35dd9da5eead4|2026-11-20T10:29:50+01:00|Qwen35b model supported.
+2	2	app/build.gradle.kts
+19	9	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+3	3	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+1	0	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+
+COMMIT|eefb83a69472564062522bdc1e1b9aab30882a0d|2026-11-20T04:19:02+01:00|Merge pull request #5 from LukeSamuel04/dev-user-feedback-mechanism
+COMMIT|8c59aab6b03d98e1d3407d7ef1f572adb5f4e5b8|2026-11-20T04:18:14+01:00|User feedback mechanism completed.
+11	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+1	1	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+89	9	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+29	7	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+55	0	app/src/main/java/com/example/inboxzero/data/model/FeedbackModels.kt
+3	1	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+55	3	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+384	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxFeedbackBar.kt
+77	61	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+230	0	app/src/main/java/com/example/inboxzero/ui/components/shared/sliders/MagneticTierSlider.kt
+112	243	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+154	34	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+41	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+48	0	app/src/test/java/com/example/inboxzero/core/ai/FeedbackRatingTierTest.kt
+24	4	docs/scoring_logic.md
+2	1	script/seeds/cases/01_ui_visual_showcase.json
+
+COMMIT|08f9509e49cc345d818bac040db7983b3d4b8cf5|2026-11-20T03:32:38+01:00|Merge pull request #4 from LukeSamuel04/dev-unique-card-and-function-for-instant-notification
+COMMIT|e83723d73d11320ec03fabf2878e35806512a2f3|2026-11-20T03:27:18+01:00|Golden card function for instant notification done. Scoring and filtering logic modified. Testcases modified.
+16	1	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+22	7	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+18	2	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+45	2	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+110	0	app/src/main/java/com/example/inboxzero/core/ai/rules/InstantNotificationDetector.kt
+18	4	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+58	35	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+56	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationIntentCache.kt
+7	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationInterceptService.kt
+1	1	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+32	4	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+30	26	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+13	10	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+63	12	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+212	64	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+71	5	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+30	9	app/src/main/java/com/example/inboxzero/ui/components/shared/notificationapplogo/NotificationAppLogo.kt
+202	3	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+75	8	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+28	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+5	2	app/src/main/java/com/example/inboxzero/ui/theme/Color.kt
+11	0	app/src/test/java/com/example/inboxzero/core/ai/AiDebouncePolicyTest.kt
+70	0	app/src/test/java/com/example/inboxzero/core/ai/InstantNotificationDetectorTest.kt
+89	50	docs/scoring_logic.md
+97	0	docs/testing_and_seeds.md
+0	55	script/seeds/README.md
+0	202	script/seeds/cases/01_ui_full_showcase.json
+208	0	script/seeds/cases/01_ui_visual_showcase.json
+49	0	script/seeds/cases/02_instant_golden_and_trap.json
+27	6	script/seeds/cases/{05_group_spam_and_mention.json => 03_debounce_and_mention_race.json}
+0	21	script/seeds/cases/03_system_instant_0ms.json
+65	0	script/seeds/cases/04_attention_stability_merge.json
+0	28	script/seeds/cases/04_private_chat_debounce.json
+30	25	script/seeds/cases/{02_ai_scoring_benchmark.json => 05_promo_noise_and_tiers.json}
+139	0	script/seeds/cases/06_comprehensive_real_day.json
+0	30	script/seeds/cases/06_incremental_old_session.json
+47	11	script/seeds/inject_seed.ps1
+97	0	script/seeds/test_instant_golden.ps1
+
+COMMIT|0605a840c07d27cbb0441aec03fbc20a9faaadeb|2026-11-18T17:58:28+01:00|Merge pull request #3 from LukeSamuel04/dev-backend-step-2.1.1-dev-seeding-system-from-windows
+COMMIT|9d4ace748077beea45e544531bd9fd8d3318ad9d|2026-11-18T17:52:31+01:00|Windows seeding system completed, increased the weight of verifying code. Established the documentation for priority algorithm.
+1	1	app/build.gradle.kts
+11	0	app/src/debug/AndroidManifest.xml
+407	0	app/src/debug/java/com/example/inboxzero/debug/DebugSeedReceiver.kt
+2	21	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+5	4	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+20	23	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+59	30	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+1	1	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+1	12	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+0	461	app/src/main/java/com/example/inboxzero/data/local/seed/DatabaseSeeder.kt
+1	0	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+5	6	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+2	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+28	33	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxStatusHeader.kt
+6	3	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+1	6	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+0	94	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+77	0	docs/scoring_logic.md
+55	0	script/seeds/README.md
+202	0	script/seeds/cases/01_ui_full_showcase.json
+66	0	script/seeds/cases/02_ai_scoring_benchmark.json
+21	0	script/seeds/cases/03_system_instant_0ms.json
+28	0	script/seeds/cases/04_private_chat_debounce.json
+48	0	script/seeds/cases/05_group_spam_and_mention.json
+30	0	script/seeds/cases/06_incremental_old_session.json
+146	0	script/seeds/inject_seed.ps1
+74	0	script/seeds/reset_db.ps1
+
+COMMIT|a0fc6f6541aa9777a0c149189928d8e743579a13|2026-11-17T14:32:20+01:00|ai-engine firstly modified.
+24	4	app/build.gradle.kts
+5	1	app/src/main/AndroidManifest.xml
+21	1	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+378	0	app/src/main/java/com/example/inboxzero/core/ai/client/OpenAiCompatibleClient.kt
+93	0	app/src/main/java/com/example/inboxzero/core/ai/config/AiEngineConfig.kt
+140	0	app/src/main/java/com/example/inboxzero/core/ai/pipeline/UrgencyScoringPipeline.kt
+179	0	app/src/main/java/com/example/inboxzero/core/ai/scheduler/AiAnalysisCoordinator.kt
+1	3	app/src/main/java/com/example/inboxzero/core/notificationlistening/scheduler/NotificationProcessScheduler.kt
+38	9	app/src/main/java/com/example/inboxzero/data/local/UserPreferenceSettings.kt
+13	0	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+25	9	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+15	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+8	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+9	0	app/src/main/res/xml/network_security_config.xml
+57	0	app/src/test/java/com/example/inboxzero/core/ai/AiDebouncePolicyTest.kt
+
+COMMIT|1421ee658775f145e57c3fb3cd8dc7b40a2d67f2|2026-11-16T17:11:21+01:00|inbox ui modified.
+15	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+131	77	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+224	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxPendingProcessBox.kt
+221	57	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+69	25	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+131	50	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+84	41	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+15	2	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|b61a2f4e32e722cb76e15af886b5165aa76c6610|2026-11-16T16:41:23+01:00|database linked to the ui.
+20	1	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+13	2	app/src/main/java/com/example/inboxzero/MainActivity.kt
+13	1	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+461	0	app/src/main/java/com/example/inboxzero/data/local/seed/DatabaseSeeder.kt
+7	2	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+164	525	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+236	2	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+
+COMMIT|92dd8041b06aaadbaa193688109f5a78f3bae3ed|2026-11-16T15:12:32+01:00|database refactored
+13	0	.idea/deviceManager.xml
+11	8	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+6	6	app/src/main/java/com/example/inboxzero/MainActivity.kt
+12	3	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/NotificationParser.kt
+15	7	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+36	23	app/src/main/java/com/example/inboxzero/core/notificationlistening/scheduler/NotificationProcessScheduler.kt
+11	4	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationInterceptService.kt
+10	21	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+1	1	app/src/main/java/com/example/inboxzero/data/local/{UserPreferences.kt => UserPreferenceSettings.kt}
+151	29	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+46	39	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+39	0	app/src/main/java/com/example/inboxzero/data/local/rawlogs/NotificationRawLogEntity.kt
+39	0	app/src/main/java/com/example/inboxzero/data/local/rawlogs/RawLogDao.kt
+48	0	app/src/main/java/com/example/inboxzero/data/model/AppCategory.kt
+20	21	app/src/main/java/com/example/inboxzero/data/model/InboxMessage.kt
+9	6	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+329	28	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+6	13	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+10	8	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+17	17	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+
+COMMIT|49f3bbf3db61a91fddcab82a9b6b74c99a9e7085|2026-11-09T15:28:58+01:00|Merge pull request #2 from LukeSamuel04/refactor-the-UI-for-inbox-page-2nd
+COMMIT|e05d955c8d448eb962c62d350e2333827b6ac382|2026-11-09T15:27:11+01:00|Inbox UI refactored 2nd. Good enough, probably some small changes in the future.
+143	116	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+21	29	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+161	0	app/src/main/java/com/example/inboxzero/ui/components/shared/notificationapplogo/NotificationAppLogo.kt
+363	253	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+
+COMMIT|edb65d2f841aea642dfb851312237d36c466284e|2026-11-08T05:53:53+01:00|Inbox UI refactored once.
+25	48	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{charts => analytics}/InsightBarChart.kt
+2	2	app/src/main/java/com/example/inboxzero/ui/components/{charts => analytics}/InsightCollapsibleCard.kt
+1	2	app/src/main/java/com/example/inboxzero/ui/components/{charts => analytics}/InsightDonutChart.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{charts => analytics}/InsightTabSwitcher.kt
+2	2	app/src/main/java/com/example/inboxzero/ui/components/{charts => analytics}/InsightTopSummaryCards.kt
+0	211	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxNoiseVaultCard.kt
+469	329	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxStatusHeader.kt
+42	33	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSectionCard.kt
+2	2	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSwitchItem.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/buttons/PrimaryButton.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/buttons/SecondaryButton.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/buttons/TextButton.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/containers/CollapsibleContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/containers/CompactContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/containers/GhostContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/containers/PrimaryContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/containers/SecondaryContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/dropdowns/PrimaryDropdown.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/dropdowns/SecondaryDropdown.kt
+132	0	app/src/main/java/com/example/inboxzero/ui/components/shared/pillrows/SegmentedPillRow.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/switches/PrimarySwitch.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/switches/SecondarySwitch.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/textfields/PrimaryTextField.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/{ => shared}/textfields/SecondaryTextField.kt
+7	7	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsScreen.kt
+212	99	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+60	79	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|67893abc0c49f31f73e630e2f0a2ca5b1f4a51c5|2026-11-06T03:07:49+01:00|Merge pull request #1 from LukeSamuel04/dev-UI-for-inbox-screen
+COMMIT|e05a4ab4d77fbdecf105091d996b2c4e1dcbade1|2026-11-06T03:05:21+01:00|UI for InboxPage V0.1 finished. Still needs to be modified.
+4	2	app/src/main/java/com/example/inboxzero/MainActivity.kt
+58	0	app/src/main/java/com/example/inboxzero/data/model/InboxSession.kt
+168	0	app/src/main/java/com/example/inboxzero/ui/components/containers/CollapsibleContainer.kt
+211	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxNoiseVaultCard.kt
+565	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxSessionCard.kt
+110	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxStatusHeader.kt
+116	0	app/src/main/java/com/example/inboxzero/ui/components/inbox/InboxUrgencyBadge.kt
+6	21	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsScreen.kt
+550	1	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+142	24	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+
+COMMIT|3be4d6e5049501dfe13e7901449cea5ed4a40197|2026-11-04T12:47:28+01:00|UI for AnalyticsScreen finished.
+4	1	app/src/main/java/com/example/inboxzero/MainActivity.kt
+208	0	app/src/main/java/com/example/inboxzero/ui/components/charts/InsightBarChart.kt
+138	0	app/src/main/java/com/example/inboxzero/ui/components/charts/InsightCollapsibleCard.kt
+257	0	app/src/main/java/com/example/inboxzero/ui/components/charts/InsightDonutChart.kt
+124	0	app/src/main/java/com/example/inboxzero/ui/components/charts/InsightTabSwitcher.kt
+206	0	app/src/main/java/com/example/inboxzero/ui/components/charts/InsightTopSummaryCards.kt
+45	0	app/src/main/java/com/example/inboxzero/ui/components/containers/CompactContainer.kt
+0	213	app/src/main/java/com/example/inboxzero/ui/components/dials/BpmConfigDial.kt
+175	1	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsScreen.kt
+200	22	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+33	7	app/src/main/java/com/example/inboxzero/ui/theme/Color.kt
+
+COMMIT|161b1f0c85d5b88b7753959d5966ac76c9301ff0|2026-11-04T10:18:06+01:00|Settings page and navigation finished. Preference recording function finished.
+1	1	app/src/main/AndroidManifest.xml
+9	7	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+65	0	app/src/main/java/com/example/inboxzero/MainActivity.kt
+119	0	app/src/main/java/com/example/inboxzero/data/local/UserPreferences.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/buttons/PrimaryButton.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/buttons/SecondaryButton.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/buttons/TextButton.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/containers/GhostContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/containers/PrimaryContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/containers/SecondaryContainer.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/dials/BpmConfigDial.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/dropdowns/PrimaryDropdown.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/dropdowns/SecondaryDropdown.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingActionItem.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingItemBase.kt
+2	2	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSectionCard.kt
+3	3	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSwitchItem.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/switches/PrimarySwitch.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/switches/SecondarySwitch.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/textfields/PrimaryTextField.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/components/textfields/SecondaryTextField.kt
+57	0	app/src/main/java/com/example/inboxzero/ui/navigation/AppDestination.kt
+187	0	app/src/main/java/com/example/inboxzero/ui/navigation/FloatingBottomBar.kt
+104	0	app/src/main/java/com/example/inboxzero/ui/navigation/MainScaffold.kt
+4	0	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsScreen.kt
+4	0	app/src/main/java/com/example/inboxzero/ui/screens/analytics/AnalyticsViewModel.kt
+4	0	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxScreen.kt
+4	0	app/src/main/java/com/example/inboxzero/ui/screens/inbox/InboxViewModel.kt
+283	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsScreen.kt
+4	0	app/src/main/java/com/example/inboxzero/ui/screens/settings/SettingsViewModel.kt
+229	0	app/src/main/java/com/example/inboxzero/ui/theme/AppStrings.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/theme/Color.kt
+49	25	app/src/main/java/com/example/inboxzero/ui/theme/Theme.kt
+1	1	app/src/main/java/com/example/inboxzero/ui/theme/Type.kt
+
+COMMIT|4d57b452059766dff47faa67300d4240b4e66114|2026-11-02T06:02:25+01:00|Raw notification recording function finished. Notifications now can be recorded into the database.
+1	1	app/build.gradle.kts
+1	0	app/src/main/AndroidManifest.xml
+21	0	app/src/main/java/com/example/inboxzero/InboxZeroApplication.kt
+0	6	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/ParserFactory.kt
+71	4	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+0	30	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/MockSenderParser.kt
+0	31	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/WeChatParser.kt
+17	6	app/src/main/java/com/example/inboxzero/core/notificationlistening/scheduler/NotificationProcessScheduler.kt
+53	1	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+30	28	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+44	17	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+40	6	app/src/main/java/com/example/inboxzero/data/model/InboxMessage.kt
+113	1	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+
+COMMIT|0fcb66148f3f9491d710bdd40b353a1c3867fc34|2026-11-02T02:30:14+01:00|Message listening, sorting, parsing workflow totally refactored. DB writing to be developed.
+7	0	.idea/dictionaries/project.xml
+5	0	.idea/misc.xml
+2	2	app/src/main/AndroidManifest.xml
+12	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/NotificationParser.kt
+24	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/ParserFactory.kt
+30	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/DefaultParser.kt
+30	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/MockSenderParser.kt
+31	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/parser/implementations/WeChatParser.kt
+41	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/scheduler/NotificationProcessScheduler.kt
+22	0	app/src/main/java/com/example/inboxzero/core/notificationlistening/service/NotificationInterceptService.kt
+0	141	app/src/main/java/com/example/inboxzero/core/service/NotificationInterceptService.kt
+12	0	app/src/main/java/com/example/inboxzero/data/model/InboxMessage.kt
+
+COMMIT|0fe6897aa44152d2c0c1615363c0a9afa0fee068|2026-10-26T22:03:48+01:00|Listener done. Msg DB done. Components transplanted. Listener to be refactored. DB writing to be developed.
+15	0	.gitignore
+3	0	.idea/.gitignore
+6	0	.idea/AndroidProjectSystem.xml
+6	0	.idea/compiler.xml
+11	0	.idea/deploymentTargetSelector.xml
+18	0	.idea/gradle.xml
+61	0	.idea/inspectionProfiles/Project_Default.xml
+10	0	.idea/misc.xml
+17	0	.idea/runConfigurations.xml
+6	0	.idea/vcs.xml
+1	0	app/.gitignore
+65	0	app/build.gradle.kts
+24	0	app/src/androidTest/java/com/example/inboxzero/ExampleInstrumentedTest.kt
+37	0	app/src/main/AndroidManifest.xml
+28	0	app/src/main/java/com/example/inboxzero/app/MainActivity.kt
+141	0	app/src/main/java/com/example/inboxzero/core/service/NotificationInterceptService.kt
+4	0	app/src/main/java/com/example/inboxzero/data/local/AppDatabase.kt
+67	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageDao.kt
+60	0	app/src/main/java/com/example/inboxzero/data/local/messages/MessageEntity.kt
+4	0	app/src/main/java/com/example/inboxzero/data/local/rules/InterceptRuleEntity.kt
+4	0	app/src/main/java/com/example/inboxzero/data/local/rules/RuleDao.kt
+4	0	app/src/main/java/com/example/inboxzero/data/repository/MessageRepository.kt
+4	0	app/src/main/java/com/example/inboxzero/data/repository/RuleRepository.kt
+58	0	app/src/main/java/com/example/inboxzero/ui/components/buttons/PrimaryButton.kt
+56	0	app/src/main/java/com/example/inboxzero/ui/components/buttons/SecondaryButton.kt
+47	0	app/src/main/java/com/example/inboxzero/ui/components/buttons/TextButton.kt
+29	0	app/src/main/java/com/example/inboxzero/ui/components/containers/GhostContainer.kt
+45	0	app/src/main/java/com/example/inboxzero/ui/components/containers/PrimaryContainer.kt
+49	0	app/src/main/java/com/example/inboxzero/ui/components/containers/SecondaryContainer.kt
+213	0	app/src/main/java/com/example/inboxzero/ui/components/dials/BpmConfigDial.kt
+99	0	app/src/main/java/com/example/inboxzero/ui/components/dropdowns/PrimaryDropdown.kt
+89	0	app/src/main/java/com/example/inboxzero/ui/components/dropdowns/SecondaryDropdown.kt
+29	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingActionItem.kt
+75	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingItemBase.kt
+49	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSectionCard.kt
+57	0	app/src/main/java/com/example/inboxzero/ui/components/settings/SettingSwitchItem.kt
+64	0	app/src/main/java/com/example/inboxzero/ui/components/switches/PrimarySwitch.kt
+52	0	app/src/main/java/com/example/inboxzero/ui/components/switches/SecondarySwitch.kt
+73	0	app/src/main/java/com/example/inboxzero/ui/components/textfields/PrimaryTextField.kt
+75	0	app/src/main/java/com/example/inboxzero/ui/components/textfields/SecondaryTextField.kt
+46	0	app/src/main/java/com/example/inboxzero/ui/theme/Color.kt
+70	0	app/src/main/java/com/example/inboxzero/ui/theme/Theme.kt
+44	0	app/src/main/java/com/example/inboxzero/ui/theme/Type.kt
+12	0	app/src/main/keepRules/rules.keep
+170	0	app/src/main/res/drawable/ic_launcher_background.xml
+30	0	app/src/main/res/drawable/ic_launcher_foreground.xml
+6	0	app/src/main/res/mipmap-anydpi/ic_launcher.xml
+6	0	app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+-	-	app/src/main/res/mipmap-hdpi/ic_launcher.webp
+-	-	app/src/main/res/mipmap-hdpi/ic_launcher_round.webp
+-	-	app/src/main/res/mipmap-mdpi/ic_launcher.webp
+-	-	app/src/main/res/mipmap-mdpi/ic_launcher_round.webp
+-	-	app/src/main/res/mipmap-xhdpi/ic_launcher.webp
+-	-	app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp
+-	-	app/src/main/res/mipmap-xxhdpi/ic_launcher.webp
+-	-	app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp
+-	-	app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp
+-	-	app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp
+10	0	app/src/main/res/values/colors.xml
+3	0	app/src/main/res/values/strings.xml
+5	0	app/src/main/res/values/themes.xml
+13	0	app/src/main/res/xml/backup_rules.xml
+19	0	app/src/main/res/xml/data_extraction_rules.xml
+17	0	app/src/test/java/com/example/inboxzero/ExampleUnitTest.kt
+6	0	build.gradle.kts
+20	0	gradle.properties
+12	0	gradle/gradle-daemon-jvm.properties
+31	0	gradle/libs.versions.toml
+-	-	gradle/wrapper/gradle-wrapper.jar
+9	0	gradle/wrapper/gradle-wrapper.properties
+251	0	gradlew
+94	0	gradlew.bat
+27	0	settings.gradle.kts
