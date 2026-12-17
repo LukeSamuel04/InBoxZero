@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -158,6 +159,12 @@ fun SettingsScreen(
     var showKeepAliveGuideDialog by remember { mutableStateOf(false) }
     var isExportingStudyData by remember { mutableStateOf(false) }
     var isExportingRawData by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isDebugAllChannels) {
+        if (!isDebugAllChannels) {
+            showClearConfirmDialog = false
+        }
+    }
 
     val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -724,7 +731,9 @@ fun SettingsScreen(
                             title = strings.itemExportCsv,
                             subtitle = strings.itemExportCsvSub,
                             onClick = {
-                                if (isExportingRawData || isExportingStudyData) return@SettingItemBase
+                                if (!isDebugAllChannels || isExportingRawData || isExportingStudyData) {
+                                    return@SettingItemBase
+                                }
                                 isExportingRawData = true
                                 coroutineScope.launch {
                                     try {
@@ -783,17 +792,21 @@ fun SettingsScreen(
                                 }
                             }
                         )
+
+                        SettingItemDivider()
+
+                        SettingActionItem(
+                            title = strings.itemClearDb,
+                            subtitle = strings.itemClearDbSub,
+                            titleColor = MaterialTheme.colorScheme.error,
+                            onClick = {
+                                if (isDebugAllChannels) {
+                                    showClearConfirmDialog = true
+                                }
+                            }
+                        )
                     }
                 }
-
-                SettingItemDivider()
-
-                SettingActionItem(
-                    title = strings.itemClearDb,
-                    subtitle = strings.itemClearDbSub,
-                    titleColor = MaterialTheme.colorScheme.error,
-                    onClick = { showClearConfirmDialog = true }
-                )
             }
         }
 
@@ -1001,7 +1014,7 @@ fun SettingsScreen(
         )
     }
 
-    if (showClearConfirmDialog) {
+    if (isDebugAllChannels && showClearConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
             shape = RoundedCornerShape(20.dp),
@@ -1025,6 +1038,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showClearConfirmDialog = false
+                        if (!isDebugAllChannels) return@TextButton
                         coroutineScope.launch {
                             val app = context.applicationContext as? InboxZeroApplication
                             app?.repository?.clearAllMessages()
