@@ -87,14 +87,17 @@ object InboxAnalyticsEngine {
         val dateSet = rollingDates.toSet()
 
         val evaluatedMessages = messages.filter { it.aiMetadata.aiProcessStatus != 0 }
+        val scoredMessages = evaluatedMessages.filter {
+            !(it.interactionState.isBaselineSnapshot && it.aiMetadata.urgencyScore == null)
+        }
 
-        // 1. 紧急度三档精确统计 & 静默折叠杂音计数（保护已过期验证码金卡不落入杂音桶）
+        // 1. 紧急度三档精确统计 & 静默折叠杂音计数（仅统计具有真实评分/时效标记的消息，排除无分纯时间序基线行）
         var highUrgency = 0
         var medUrgency = 0
         var lowUrgency = 0
         var foldedNoiseCount = 0
 
-        for (msg in evaluatedMessages) {
+        for (msg in scoredMessages) {
             if (isAuthSecurityMessage(msg)) {
                 highUrgency++
                 continue
@@ -111,10 +114,10 @@ object InboxAnalyticsEngine {
             }
         }
 
-        val foldRatePercent = if (evaluatedMessages.isEmpty()) {
+        val foldRatePercent = if (scoredMessages.isEmpty()) {
             0.0
         } else {
-            (foldedNoiseCount.toDouble() / evaluatedMessages.size.toDouble()) * 100.0
+            (foldedNoiseCount.toDouble() / scoredMessages.size.toDouble()) * 100.0
         }
 
         // 2. 四大平台消息条数与物理实测查看耗时聚合
@@ -166,7 +169,7 @@ object InboxAnalyticsEngine {
         var totalTimeSavedSeconds = 0.0
         var avoidedInterruptions = 0
 
-        val sessionsMap = evaluatedMessages.groupBy { it.sessionId }
+        val sessionsMap = scoredMessages.groupBy { it.sessionId }
         for ((_, sessionMsgs) in sessionsMap) {
             val chronological = sessionMsgs.sortedBy { it.postTime }
             val latest = chronological.last()

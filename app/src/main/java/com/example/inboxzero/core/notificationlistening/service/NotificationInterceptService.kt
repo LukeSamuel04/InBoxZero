@@ -17,6 +17,11 @@ class NotificationInterceptService : NotificationListenerService() {
         super.onListenerConnected()
         isListenerConnected = true
         Log.i(TAG, "✅ 通知拦截服务已成功连接，前台门卫就绪！")
+        if (!isMessageListeningActive()) return
+        prewarmActiveIntentsInternal()
+    }
+
+    private fun prewarmActiveIntentsInternal() {
         runCatching {
             val activeList = activeNotifications
             if (!activeList.isNullOrEmpty()) {
@@ -28,6 +33,11 @@ class NotificationInterceptService : NotificationListenerService() {
         }.onFailure { err ->
             Log.w(TAG, "预热存量活跃通知跳转句柄跳过: ${err.message}")
         }
+    }
+
+    private fun isMessageListeningActive(): Boolean {
+        val app = applicationContext as? com.example.inboxzero.InboxZeroApplication ?: return true
+        return app.userPreferenceSettings.isMessageListeningEnabled.value
     }
 
     override fun onListenerDisconnected() {
@@ -48,6 +58,7 @@ class NotificationInterceptService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (!isMessageListeningActive()) return
         val removed = sbn ?: return
         val pkg = removed.packageName
         if (pkg == "android" || pkg == "com.android.systemui" || pkg == packageName) return
@@ -58,6 +69,7 @@ class NotificationInterceptService : NotificationListenerService() {
     }
 
     private fun handlePostedNotification(sbn: StatusBarNotification, rankingMap: RankingMap?) {
+        if (!isMessageListeningActive()) return
         val pkg = sbn.packageName
         // 1. 过滤系统底层无用通知与本应用自身通知，杜绝自激死循环
         if (pkg == "android" || pkg == "com.android.systemui" || pkg == packageName) return

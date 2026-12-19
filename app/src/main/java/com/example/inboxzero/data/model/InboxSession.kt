@@ -22,6 +22,7 @@ data class InboxSession(
     // 3. AI 与混合引擎计算结果 (对应数据库 AiMetadata)
     val isAnalyzing: Boolean = false,
     val isDegradedFallback: Boolean = false,
+    val hasEvaluatedScore: Boolean = true,
     val urgencyScore: Int = 0,
     val aiScore: Int? = null,
     val spamConfidence: Float? = null,

@@ -15,7 +15,21 @@ import com.example.inboxzero.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class CapabilitySwitchAuditEntry(
+    val timestampMs: Long,
+    val isoTime: String,
+    val usageTracking: Boolean,
+    val messageListening: Boolean,
+    val aiEnabled: Boolean,
+    val trigger: String
+)
 
 /**
  * InboxZero 全局用户偏好与实验参数磁盘持久化管家
@@ -69,13 +83,174 @@ class UserPreferenceSettings(context: Context) {
         prefs.edit().putInt(KEY_FONT_SCALE_INDEX, index).apply()
     }
 
-    // --- 4. AI 混合紧急度引擎总开关 ---
-    private val _isAiEngineEnabled = MutableStateFlow(prefs.getBoolean(KEY_AI_ENGINE, true))
+    // --- 4. 三大正交核心能力开关（1. 用户操作记录 | 2. 系统通知监听 | 3. AI 语义分析）---
+    // 严格保持后端零实验阶段耦合，并强制维持单向不变量：effectiveAiEnabled => isMessageListeningEnabled。
+    @Volatile
+    var onCapabilitySwitchesChanged: ((
+        switchedAt: Long,
+        usageTracking: Boolean,
+        messageListening: Boolean,
+        aiEnabled: Boolean,
+        trigger: String
+    ) -> Unit)? = null
+
+    private val initialCapabilities: Triple<Boolean, Boolean, Boolean> = initAndPersistCapabilities(context)
+
+    private val _isUsageTrackingEnabled = MutableStateFlow(initialCapabilities.first)
+    val isUsageTrackingEnabled: StateFlow<Boolean> = _isUsageTrackingEnabled.asStateFlow()
+
+    private val _isMessageListeningEnabled = MutableStateFlow(initialCapabilities.second)
+    val isMessageListeningEnabled: StateFlow<Boolean> = _isMessageListeningEnabled.asStateFlow()
+
+    private val _isAiEngineEnabled = MutableStateFlow(initialCapabilities.third)
     val isAiEngineEnabled: StateFlow<Boolean> = _isAiEngineEnabled.asStateFlow()
 
+    private fun initAndPersistCapabilities(context: Context): Triple<Boolean, Boolean, Boolean> {
+        val hasUsageKey = prefs.contains(KEY_USAGE_TRACKING_ENABLED)
+        val hasMessageKey = prefs.contains(KEY_MESSAGE_LISTENING_ENABLED)
+        val hasAiKey = prefs.contains(KEY_AI_ENGINE)
+
+        val hasLegacyFootprint = hasAiKey ||
+            prefs.contains(KEY_FOLD_INTENSITY_INDEX_V2) ||
+            prefs.contains(KEY_LEGACY_THRESHOLD_INDEX) ||
+            prefs.contains(KEY_SELECTED_ENDPOINT_CHANNEL) ||
+            prefs.contains(KEY_LANGUAGE) ||
+            prefs.contains(KEY_SAVED_CLOUD_PROFILES) ||
+            runCatching { context.applicationContext.getDatabasePath("inboxzero_db").exists() }.getOrDefault(false)
+
+        val resolved = resolveInitialCapabilitySwitches(
+            hasSavedUsageTracking = hasUsageKey,
+            savedUsageTracking = prefs.getBoolean(KEY_USAGE_TRACKING_ENABLED, true),
+            hasSavedMessageListening = hasMessageKey,
+            savedMessageListening = prefs.getBoolean(KEY_MESSAGE_LISTENING_ENABLED, false),
+            hasSavedAiEngine = hasAiKey,
+            savedAiEngine = prefs.getBoolean(KEY_AI_ENGINE, true),
+            hasExistingInstallFootprint = hasLegacyFootprint
+        )
+
+        if (!hasUsageKey || !hasMessageKey || !hasAiKey || !prefs.contains(KEY_CAPABILITY_SWITCH_HISTORY_JSON)) {
+            val initTrigger = if (hasLegacyFootprint && !hasMessageKey) "UPGRADE_MIGRATION" else "INITIAL_STATE"
+            val updatedHistory = buildAppendedSwitchHistoryJson(
+                existingRawJson = prefs.getString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, null),
+                usageTracking = resolved.first,
+                messageListening = resolved.second,
+                aiEnabled = resolved.third,
+                trigger = initTrigger,
+                onlyIfChanged = true
+            )
+            prefs.edit()
+                .putBoolean(KEY_USAGE_TRACKING_ENABLED, resolved.first)
+                .putBoolean(KEY_MESSAGE_LISTENING_ENABLED, resolved.second)
+                .putBoolean(KEY_AI_ENGINE, resolved.third)
+                .putString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, updatedHistory)
+                .apply()
+        }
+        return resolved
+    }
+
+    fun setUsageTrackingEnabled(enabled: Boolean) {
+        applyCapabilitySwitches(
+            usageTracking = enabled,
+            messageListening = _isMessageListeningEnabled.value,
+            aiEnabled = _isAiEngineEnabled.value,
+            trigger = "MANUAL_USAGE_SWITCH"
+        )
+    }
+
+    fun setMessageListeningEnabled(enabled: Boolean) {
+        applyCapabilitySwitches(
+            usageTracking = _isUsageTrackingEnabled.value,
+            messageListening = enabled,
+            aiEnabled = if (enabled) _isAiEngineEnabled.value else false,
+            trigger = "MANUAL_MESSAGE_SWITCH"
+        )
+    }
+
     fun setAiEngineEnabled(enabled: Boolean) {
-        _isAiEngineEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_AI_ENGINE, enabled).apply()
+        applyCapabilitySwitches(
+            usageTracking = _isUsageTrackingEnabled.value,
+            messageListening = if (enabled) true else _isMessageListeningEnabled.value,
+            aiEnabled = enabled,
+            trigger = "MANUAL_AI_SWITCH"
+        )
+    }
+
+    /**
+     * 原子批量更新三项后端正交能力开关，并在有效三元组变化时自动追加一条时间戳审计记录。
+     */
+    @Synchronized
+    fun applyCapabilitySwitches(
+        usageTracking: Boolean,
+        messageListening: Boolean,
+        aiEnabled: Boolean,
+        trigger: String = "PRESET_SWITCH"
+    ) {
+        val effectiveMessage = messageListening
+        val effectiveAi = effectiveMessage && aiEnabled
+        val nowMillis = System.currentTimeMillis()
+
+        val changed = (_isUsageTrackingEnabled.value != usageTracking) ||
+            (_isMessageListeningEnabled.value != effectiveMessage) ||
+            (_isAiEngineEnabled.value != effectiveAi)
+
+        _isUsageTrackingEnabled.value = usageTracking
+        _isMessageListeningEnabled.value = effectiveMessage
+        _isAiEngineEnabled.value = effectiveAi
+
+        val editor = prefs.edit()
+            .putBoolean(KEY_USAGE_TRACKING_ENABLED, usageTracking)
+            .putBoolean(KEY_MESSAGE_LISTENING_ENABLED, effectiveMessage)
+            .putBoolean(KEY_AI_ENGINE, effectiveAi)
+
+        if (changed || !prefs.contains(KEY_CAPABILITY_SWITCH_HISTORY_JSON)) {
+            val nextHistoryJson = buildAppendedSwitchHistoryJson(
+                existingRawJson = prefs.getString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, null),
+                usageTracking = usageTracking,
+                messageListening = effectiveMessage,
+                aiEnabled = effectiveAi,
+                trigger = trigger,
+                nowMillis = nowMillis,
+                onlyIfChanged = true
+            )
+            editor.putString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, nextHistoryJson)
+        }
+        editor.apply()
+
+        if (changed) {
+            onCapabilitySwitchesChanged?.invoke(
+                nowMillis,
+                usageTracking,
+                effectiveMessage,
+                effectiveAi,
+                trigger
+            )
+        }
+    }
+
+    fun getParsedSwitchHistoryEntries(): List<CapabilitySwitchAuditEntry> {
+        return parseSwitchHistoryEntries(
+            prefs.getString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, null)
+        )
+    }
+
+    fun getCapabilitySwitchHistoryJsonArray(): JSONArray {
+        val entries = parseSwitchHistoryEntries(
+            prefs.getString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, null)
+        )
+        val arr = JSONArray()
+        for (item in entries) {
+            arr.put(
+                JSONObject().apply {
+                    put("timestampMs", item.timestampMs)
+                    put("isoTime", item.isoTime)
+                    put("usageTracking", item.usageTracking)
+                    put("messageListening", item.messageListening)
+                    put("aiEnabled", item.aiEnabled)
+                    put("trigger", item.trigger)
+                }
+            )
+        }
+        return arr
     }
 
     // --- 5. 开发者模式总开关（默认关闭：精简算力通道并强制禁止导出含隐私明文的诊断包）与当前激活通道 ---
@@ -544,10 +719,112 @@ class UserPreferenceSettings(context: Context) {
         }
 
         private const val HEX_DIGITS = "0123456789abcdef"
+        private const val MAX_SWITCH_HISTORY_ENTRIES = 500
         private const val KEY_LANGUAGE = "pref_language"
         private const val KEY_DARK_MODE = "pref_dark_mode"
         private const val KEY_FONT_SCALE_INDEX = "pref_font_scale_index"
+        private const val KEY_USAGE_TRACKING_ENABLED = "pref_usage_tracking_enabled"
+        private const val KEY_MESSAGE_LISTENING_ENABLED = "pref_message_listening_enabled"
         private const val KEY_AI_ENGINE = "pref_ai_engine_enabled"
+        private const val KEY_CAPABILITY_SWITCH_HISTORY_JSON = "pref_capability_switch_history_json"
+
+        /**
+         * 纯函数初始化决策（便于 JVM 单元测试覆盖全新安装 vs 存量升级）：
+         * - 全新首次安装（无历史配置且无既有数据库文件）：默认 `(usage=true, message=false, ai=false)`；
+         * - 存量旧版覆盖升级（已有历史配置或数据库，但尚无 `KEY_MESSAGE_LISTENING_ENABLED`）：平滑延续 `(usage=true, message=true, ai=savedAi)`；
+         * - 任何情况下严格保证单向不变量：`effectiveAi = effectiveMessage && rawAi`。
+         */
+        internal fun resolveInitialCapabilitySwitches(
+            hasSavedUsageTracking: Boolean,
+            savedUsageTracking: Boolean,
+            hasSavedMessageListening: Boolean,
+            savedMessageListening: Boolean,
+            hasSavedAiEngine: Boolean,
+            savedAiEngine: Boolean,
+            hasExistingInstallFootprint: Boolean
+        ): Triple<Boolean, Boolean, Boolean> {
+            val usage = if (hasSavedUsageTracking) savedUsageTracking else true
+            val message = when {
+                hasSavedMessageListening -> savedMessageListening
+                hasExistingInstallFootprint -> true
+                else -> false
+            }
+            val rawAi = when {
+                hasSavedAiEngine -> savedAiEngine
+                hasExistingInstallFootprint -> true
+                else -> false
+            }
+            return Triple(usage, message, message && rawAi)
+        }
+
+        private val SWITCH_HISTORY_ENTRY_REGEX = Regex(
+            """\{\s*"timestampMs"\s*:\s*(-?\d+)\s*,\s*"isoTime"\s*:\s*"([^"]*)"\s*,\s*"usageTracking"\s*:\s*(true|false)\s*,\s*"messageListening"\s*:\s*(true|false)\s*,\s*"aiEnabled"\s*:\s*(true|false)\s*,\s*"trigger"\s*:\s*"([^"]*)"\s*\}"""
+        )
+
+        internal fun parseSwitchHistoryEntries(rawJson: String?): List<CapabilitySwitchAuditEntry> {
+            if (rawJson.isNullOrBlank()) return emptyList()
+            return SWITCH_HISTORY_ENTRY_REGEX.findAll(rawJson).map { m ->
+                CapabilitySwitchAuditEntry(
+                    timestampMs = m.groupValues[1].toLongOrNull() ?: 0L,
+                    isoTime = m.groupValues[2],
+                    usageTracking = m.groupValues[3].toBoolean(),
+                    messageListening = m.groupValues[4].toBoolean(),
+                    aiEnabled = m.groupValues[5].toBoolean(),
+                    trigger = m.groupValues[6]
+                )
+            }.toList()
+        }
+
+        private fun escapeSimpleJsonString(raw: String): String {
+            return raw
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", " ")
+                .replace("\r", " ")
+        }
+
+        internal fun serializeSwitchHistoryEntries(entries: List<CapabilitySwitchAuditEntry>): String {
+            if (entries.isEmpty()) return "[]"
+            return entries.joinToString(prefix = "[", postfix = "]", separator = ",") { e ->
+                """{"timestampMs":${e.timestampMs},"isoTime":"${escapeSimpleJsonString(e.isoTime)}","usageTracking":${e.usageTracking},"messageListening":${e.messageListening},"aiEnabled":${e.aiEnabled},"trigger":"${escapeSimpleJsonString(e.trigger)}"}"""
+            }
+        }
+
+        internal fun buildAppendedSwitchHistoryJson(
+            existingRawJson: String?,
+            usageTracking: Boolean,
+            messageListening: Boolean,
+            aiEnabled: Boolean,
+            trigger: String,
+            nowMillis: Long = System.currentTimeMillis(),
+            onlyIfChanged: Boolean = true
+        ): String {
+            val effectiveAi = messageListening && aiEnabled
+            val currentList = parseSwitchHistoryEntries(existingRawJson)
+
+            if (onlyIfChanged && currentList.isNotEmpty()) {
+                val last = currentList.last()
+                if (last.usageTracking == usageTracking &&
+                    last.messageListening == messageListening &&
+                    last.aiEnabled == effectiveAi
+                ) {
+                    return serializeSwitchHistoryEntries(currentList)
+                }
+            }
+
+            val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US)
+            val newEntry = CapabilitySwitchAuditEntry(
+                timestampMs = nowMillis,
+                isoTime = isoFmt.format(Date(nowMillis)),
+                usageTracking = usageTracking,
+                messageListening = messageListening,
+                aiEnabled = effectiveAi,
+                trigger = trigger
+            )
+
+            val trimmed = (currentList + newEntry).takeLast(MAX_SWITCH_HISTORY_ENTRIES)
+            return serializeSwitchHistoryEntries(trimmed)
+        }
         private const val KEY_DEVELOPER_MODE_ENABLED = "pref_developer_mode_enabled"
         private const val KEY_KEEP_ALIVE_GUIDE_CONFIRMED = "pref_keep_alive_guide_confirmed"
         private const val KEY_STUDY_ANONYMIZATION_SALT = "pref_study_anonymization_salt_hex"

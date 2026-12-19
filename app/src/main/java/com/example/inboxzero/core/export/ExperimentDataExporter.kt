@@ -15,8 +15,11 @@ import com.example.inboxzero.core.notificationlistening.parser.implementations.F
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.core.system.BackgroundKeepAliveHelper
 import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.data.local.messages.ArchiveMethodCode
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
+import com.example.inboxzero.data.local.switches.CapabilitySwitchLogEntity
+import com.example.inboxzero.data.local.switches.CapabilityTimelineResolver
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.repository.RuleRepository
@@ -86,10 +89,12 @@ object ExperimentDataExporter {
     private const val ENTRY_RAW_READABLE_MD = "04_raw_notifications_readable.md"
     private const val ENTRY_RULES_CSV = "05_intercept_rules.csv"
     private const val ENTRY_DB_SNAPSHOT = "06_inboxzero_db_snapshot.sqlite"
+    private const val ENTRY_DIAG_TIMELINE_CSV = "07_capability_timeline.csv"
 
     private const val ENTRY_STUDY_MANIFEST = "01_study_manifest.json"
     private const val ENTRY_STUDY_MESSAGES_CSV = "02_messages_anonymized.csv"
     private const val ENTRY_STUDY_RULES_CSV = "03_rules_anonymized.csv"
+    private const val ENTRY_STUDY_TIMELINE_CSV = "04_capability_timeline.csv"
     private const val HMAC_ALGORITHM = "HmacSHA256"
     private const val HEX_CHARS = "0123456789abcdef"
 
@@ -136,9 +141,10 @@ object ExperimentDataExporter {
         val messageDao = app.database.messageDao()
         val ruleDao = app.database.ruleDao()
         val repository = app.repository
+        val timelineLogs = loadOrFallbackCapabilityTimelineLogs(app, nowMillis)
         val actualRoomVersion = runCatching {
             app.database.openHelper.readableDatabase.version
-        }.getOrDefault(10)
+        }.getOrDefault(12)
 
         ZipOutputStream(BufferedOutputStream(FileOutputStream(tempZipFile))).use { zipOut ->
             zipOut.setLevel(Deflater.BEST_SPEED)
@@ -178,7 +184,8 @@ object ExperimentDataExporter {
                         appDisplayName = appDisplayName,
                         isRealNotification = !isSimulated,
                         salt = salt,
-                        fmt = fullTimeFmt
+                        fmt = fullTimeFmt,
+                        timelineLogsAsc = timelineLogs
                     )
                     writeCsvColumns(writer, cols)
                 }
@@ -204,7 +211,24 @@ object ExperimentDataExporter {
             writer.flush()
             zipOut.closeEntry()
 
-            // 3. 01_study_manifest.json
+            // 3. 04_capability_timeline.csv (三项正交开关切换时间轴与阶段区间对照表)
+            zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_TIMELINE_CSV))
+            writer.write("\uFEFF")
+            writer.write(CAPABILITY_TIMELINE_CSV_HEADER)
+            writer.write("\r\n")
+            for (idx in timelineLogs.indices) {
+                val cols = buildCapabilityTimelineCsvColumns(
+                    logsAsc = timelineLogs,
+                    index = idx,
+                    exportNowMillis = nowMillis,
+                    fmt = fullTimeFmt
+                )
+                writeCsvColumns(writer, cols)
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // 4. 01_study_manifest.json
             val manifestJson = buildDeviceManifestJson(
                 app = app,
                 privacyMode = ExportPrivacyMode.STUDY_ANONYMIZED,
@@ -212,6 +236,7 @@ object ExperimentDataExporter {
                 nowMillis = nowMillis,
                 isoOffsetFmt = isoOffsetFmt,
                 fullTimeFmt = fullTimeFmt,
+                timelineLogsAsc = timelineLogs,
                 totalMessages = totalMessages,
                 activeMessages = activeMessages,
                 archivedMessages = archivedMessages,
@@ -317,6 +342,7 @@ object ExperimentDataExporter {
         val rawLogDao = app.database.rawLogDao()
         val ruleDao = app.database.ruleDao()
         val repository = app.repository
+        val timelineLogs = loadOrFallbackCapabilityTimelineLogs(app, nowMillis)
 
         ZipOutputStream(BufferedOutputStream(FileOutputStream(tempZipFile))).use { zipOut ->
             zipOut.setLevel(Deflater.BEST_SPEED)
@@ -353,7 +379,7 @@ object ExperimentDataExporter {
                     latestPostTime = latestPostTime?.let { maxOf(it, entity.postTime) } ?: entity.postTime
 
                     val appDisplayName = repository.resolveAppDisplayName(entity.packageName)
-                    writeMessageCsvRow(writer, entity, appDisplayName, !isSimulated, fullTimeFmt)
+                    writeMessageCsvRow(writer, entity, appDisplayName, !isSimulated, fullTimeFmt, timelineLogs)
                 }
             }
             writer.flush()
@@ -458,11 +484,30 @@ object ExperimentDataExporter {
             zipOut.closeEntry()
 
             // -----------------------------------------------------------------
+            // 4b. 07_capability_timeline.csv (三项正交能力开关时间轴对照表)
+            // -----------------------------------------------------------------
+            zipOut.putNextEntry(ZipEntry(ENTRY_DIAG_TIMELINE_CSV))
+            writer.write("\uFEFF")
+            writer.write(CAPABILITY_TIMELINE_CSV_HEADER)
+            writer.write("\r\n")
+            for (idx in timelineLogs.indices) {
+                val cols = buildCapabilityTimelineCsvColumns(
+                    logsAsc = timelineLogs,
+                    index = idx,
+                    exportNowMillis = nowMillis,
+                    fmt = fullTimeFmt
+                )
+                writeCsvColumns(writer, cols)
+            }
+            writer.flush()
+            zipOut.closeEntry()
+
+            // -----------------------------------------------------------------
             // 5. 01_device_manifest.json (设备系统环境、权限状态与分应用统计摘要)
             // -----------------------------------------------------------------
             val actualRoomVersion = runCatching {
                 app.database.openHelper.readableDatabase.version
-            }.getOrDefault(10)
+            }.getOrDefault(12)
             val manifestJson = buildDeviceManifestJson(
                 app = app,
                 privacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW,
@@ -470,6 +515,7 @@ object ExperimentDataExporter {
                 nowMillis = nowMillis,
                 isoOffsetFmt = isoOffsetFmt,
                 fullTimeFmt = fullTimeFmt,
+                timelineLogsAsc = timelineLogs,
                 totalMessages = totalMessages,
                 activeMessages = activeMessages,
                 archivedMessages = archivedMessages,
@@ -594,6 +640,7 @@ object ExperimentDataExporter {
         nowMillis: Long,
         isoOffsetFmt: SimpleDateFormat,
         fullTimeFmt: SimpleDateFormat,
+        timelineLogsAsc: List<CapabilitySwitchLogEntity>,
         totalMessages: Int,
         activeMessages: Int,
         archivedMessages: Int,
@@ -686,7 +733,13 @@ object ExperimentDataExporter {
             put(
                 "experimentSettings",
                 JSONObject().apply {
+                    put("isUsageTrackingEnabled", prefs.isUsageTrackingEnabled.value)
+                    put("isMessageListeningEnabled", prefs.isMessageListeningEnabled.value)
                     put("isAiEngineEnabled", prefs.isAiEngineEnabled.value)
+                    put(
+                        "capabilitySwitchHistory",
+                        buildTimelineJsonArray(timelineLogsAsc, isoOffsetFmt)
+                    )
                     put("selectedEndpointChannel", activeChannel.name)
                     put("activeModel", activeModelSummary)
                     put("offlineFallbackMode", prefs.offlineFallbackMode.value.name)
@@ -713,6 +766,7 @@ object ExperimentDataExporter {
                     put("explicitFeedbackMessages", explicitFeedbackMessages)
                     put("totalRawLogs", totalRawLogs)
                     put("totalInterceptRules", totalRules)
+                    put("totalCapabilitySwitchSegments", timelineLogsAsc.size)
                     put("earliestPostTimeMillis", earliestPostTime ?: JSONObject.NULL)
                     put(
                         "earliestPostTimeLocal",
@@ -729,18 +783,162 @@ object ExperimentDataExporter {
         }
     }
 
+    private suspend fun loadOrFallbackCapabilityTimelineLogs(
+        app: InboxZeroApplication,
+        nowMillis: Long
+    ): List<CapabilitySwitchLogEntity> {
+        val dbRows = app.database.capabilitySwitchLogDao().getAllSwitchLogsAsc()
+        if (dbRows.isNotEmpty()) return dbRows
+
+        val prefRows = app.userPreferenceSettings.getParsedSwitchHistoryEntries()
+        if (prefRows.isNotEmpty()) {
+            return prefRows.mapIndexed { index, item ->
+                CapabilitySwitchLogEntity(
+                    segmentId = (index + 1).toLong(),
+                    switchedAt = item.timestampMs,
+                    usageTrackingEnabled = item.usageTracking,
+                    messageListeningEnabled = item.messageListening,
+                    aiEngineEnabled = item.messageListening && item.aiEnabled,
+                    triggerSource = item.trigger
+                )
+            }
+        }
+
+        val prefs = app.userPreferenceSettings
+        return listOf(
+            CapabilitySwitchLogEntity(
+                segmentId = 1L,
+                switchedAt = nowMillis,
+                usageTrackingEnabled = prefs.isUsageTrackingEnabled.value,
+                messageListeningEnabled = prefs.isMessageListeningEnabled.value,
+                aiEngineEnabled = prefs.isAiEngineEnabled.value,
+                triggerSource = "EXPORT_FALLBACK_SNAPSHOT"
+            )
+        )
+    }
+
+    private fun buildTimelineJsonArray(
+        logsAsc: List<CapabilitySwitchLogEntity>,
+        isoOffsetFmt: SimpleDateFormat
+    ): JSONArray {
+        val arr = JSONArray()
+        for (i in logsAsc.indices) {
+            val item = logsAsc[i]
+            val nextStart = logsAsc.getOrNull(i + 1)?.switchedAt
+            arr.put(
+                JSONObject().apply {
+                    put("segmentId", item.segmentId)
+                    put("timestampMs", item.switchedAt)
+                    put("isoTime", isoOffsetFmt.format(Date(item.switchedAt)))
+                    put("endTimeMs", nextStart ?: JSONObject.NULL)
+                    put("usageTracking", item.usageTrackingEnabled)
+                    put("messageListening", item.messageListeningEnabled)
+                    put("aiEnabled", item.aiEngineEnabled)
+                    put(
+                        "mappedStage",
+                        CapabilityTimelineResolver.resolveMappedStageLabel(
+                            usageTracking = item.usageTrackingEnabled,
+                            messageListening = item.messageListeningEnabled,
+                            aiEnabled = item.aiEngineEnabled
+                        )
+                    )
+                    put("trigger", item.triggerSource)
+                }
+            )
+        }
+        return arr
+    }
+
+    internal fun buildCapabilityTimelineCsvColumns(
+        logsAsc: List<CapabilitySwitchLogEntity>,
+        index: Int,
+        exportNowMillis: Long,
+        fmt: SimpleDateFormat
+    ): Array<String> {
+        val row = logsAsc[index]
+        val nextRow = logsAsc.getOrNull(index + 1)
+        val endMs = nextRow?.switchedAt
+        val effectiveEndForDuration = (endMs ?: exportNowMillis).coerceAtLeast(row.switchedAt)
+        val durationSec = (effectiveEndForDuration - row.switchedAt) / 1000.0
+        val mappedStage = CapabilityTimelineResolver.resolveMappedStageLabel(
+            usageTracking = row.usageTrackingEnabled,
+            messageListening = row.messageListeningEnabled,
+            aiEnabled = row.aiEngineEnabled
+        )
+
+        return arrayOf(
+            row.segmentId.toString(),
+            formatMillisOrEmpty(row.switchedAt, fmt),
+            row.switchedAt.toString(),
+            formatMillisOrEmpty(endMs, fmt),
+            endMs?.toString().orEmpty(),
+            String.format(Locale.US, "%.1f", durationSec),
+            boolToDigit(nextRow == null),
+            boolToDigit(row.usageTrackingEnabled),
+            boolToDigit(row.messageListeningEnabled),
+            boolToDigit(row.aiEngineEnabled),
+            mappedStage,
+            row.triggerSource
+        )
+    }
+
+    private fun resolveStagePairForTimestamp(
+        timelineLogsAsc: List<CapabilitySwitchLogEntity>,
+        timestampMs: Long?,
+        fallbackFromSnapshotEntity: MessageEntity? = null
+    ): Pair<String, String> {
+        if (timestampMs == null || timestampMs <= 0L) return "" to ""
+        val matched = CapabilityTimelineResolver.findActiveSegmentAt(timelineLogsAsc, timestampMs)
+        if (matched != null) {
+            val label = CapabilityTimelineResolver.resolveMappedStageLabel(
+                usageTracking = matched.usageTrackingEnabled,
+                messageListening = matched.messageListeningEnabled,
+                aiEnabled = matched.aiEngineEnabled
+            )
+            return matched.segmentId.toString() to label
+        }
+        if (fallbackFromSnapshotEntity != null) {
+            val preLabel = if (fallbackFromSnapshotEntity.interactionState.isBaselineSnapshot) {
+                "PRE_TIMELINE_NO_AI"
+            } else {
+                "PRE_TIMELINE_AI"
+            }
+            return "" to preLabel
+        }
+        return "" to ""
+    }
+
     private fun writeMessageCsvRow(
         writer: BufferedWriter,
         e: MessageEntity,
         appDisplayName: String,
         isRealNotification: Boolean,
-        fmt: SimpleDateFormat
+        fmt: SimpleDateFormat,
+        timelineLogsAsc: List<CapabilitySwitchLogEntity>
     ) {
+        val (arrivalSegId, arrivalStage) = resolveStagePairForTimestamp(
+            timelineLogsAsc = timelineLogsAsc,
+            timestampMs = e.postTime,
+            fallbackFromSnapshotEntity = e
+        )
+        val (readSegId, readStage) = if (e.interactionState.isRead) {
+            resolveStagePairForTimestamp(timelineLogsAsc, e.interactionState.readAt)
+        } else {
+            "" to ""
+        }
+        val (archivedSegId, archivedStage) = if (e.interactionState.isArchived) {
+            resolveStagePairForTimestamp(timelineLogsAsc, e.interactionState.archivedAt)
+        } else {
+            "" to ""
+        }
+
         val cols = arrayOf(
             e.id.toString(),
             if (isRealNotification) "1" else "0",
             formatMillisOrEmpty(e.postTime, fmt),
             e.postTime.toString(),
+            arrivalSegId,
+            arrivalStage,
             e.packageName,
             appDisplayName,
             e.appCategory.toString(),
@@ -775,10 +973,16 @@ object ExperimentDataExporter {
             boolToDigit(e.interactionState.isRead),
             formatMillisOrEmpty(e.interactionState.readAt, fmt),
             e.interactionState.readAt?.toString().orEmpty(),
+            readSegId,
+            readStage,
             e.interactionState.viewDurationMs.toString(),
             boolToDigit(e.interactionState.isArchived),
             formatMillisOrEmpty(e.interactionState.archivedAt, fmt),
             e.interactionState.archivedAt?.toString().orEmpty(),
+            archivedSegId,
+            archivedStage,
+            e.interactionState.archiveMethod.toString(),
+            ArchiveMethodCode.toLabel(e.interactionState.archiveMethod),
             boolToDigit(e.interactionState.isStarred),
             boolToDigit(e.interactionState.isUserPromoted),
             boolToDigit(e.interactionState.isReplied),
@@ -938,8 +1142,24 @@ object ExperimentDataExporter {
         appDisplayName: String,
         isRealNotification: Boolean,
         salt: ByteArray,
-        fmt: SimpleDateFormat
+        fmt: SimpleDateFormat,
+        timelineLogsAsc: List<CapabilitySwitchLogEntity> = emptyList()
     ): Array<String> {
+        val (arrivalSegId, arrivalStage) = resolveStagePairForTimestamp(
+            timelineLogsAsc = timelineLogsAsc,
+            timestampMs = e.postTime,
+            fallbackFromSnapshotEntity = e
+        )
+        val (readSegId, readStage) = if (e.interactionState.isRead) {
+            resolveStagePairForTimestamp(timelineLogsAsc, e.interactionState.readAt)
+        } else {
+            "" to ""
+        }
+        val (archivedSegId, archivedStage) = if (e.interactionState.isArchived) {
+            resolveStagePairForTimestamp(timelineLogsAsc, e.interactionState.archivedAt)
+        } else {
+            "" to ""
+        }
         val isRedacted = PrivacyRedactionDetector.isRedactedEntity(e)
         val hasExtractedCode = !e.aiMetadata.extractedCode.isNullOrBlank()
         val titleChars = if (isRedacted) 0 else e.title.trim().length
@@ -982,6 +1202,8 @@ object ExperimentDataExporter {
             if (isRealNotification) "1" else "0",
             formatMillisOrEmpty(e.postTime, fmt),
             e.postTime.toString(),
+            arrivalSegId,
+            arrivalStage,
             e.packageName,
             appDisplayName,
             e.appCategory.toString(),
@@ -1014,10 +1236,16 @@ object ExperimentDataExporter {
             boolToDigit(e.interactionState.isRead),
             formatMillisOrEmpty(e.interactionState.readAt, fmt),
             e.interactionState.readAt?.toString().orEmpty(),
+            readSegId,
+            readStage,
             e.interactionState.viewDurationMs.toString(),
             boolToDigit(e.interactionState.isArchived),
             formatMillisOrEmpty(e.interactionState.archivedAt, fmt),
             e.interactionState.archivedAt?.toString().orEmpty(),
+            archivedSegId,
+            archivedStage,
+            e.interactionState.archiveMethod.toString(),
+            ArchiveMethodCode.toLabel(e.interactionState.archiveMethod),
             boolToDigit(e.interactionState.isStarred),
             boolToDigit(e.interactionState.isUserPromoted),
             e.feedbackRecord.userFeedbackState.toString(),
@@ -1077,6 +1305,8 @@ object ExperimentDataExporter {
         "isRealNotification",
         "postTimeLocal",
         "postTime",
+        "arrivalSegmentId",
+        "arrivalStage",
         "packageName",
         "appDisplayName",
         "appCategory",
@@ -1109,10 +1339,16 @@ object ExperimentDataExporter {
         "isRead",
         "readAtLocal",
         "readAt",
+        "readSegmentId",
+        "readStage",
         "viewDurationMs",
         "isArchived",
         "archivedAtLocal",
         "archivedAt",
+        "archivedSegmentId",
+        "archivedStage",
+        "archiveMethod",
+        "archiveMethodLabel",
         "isStarred",
         "isUserPromoted",
         "userFeedbackState",
@@ -1138,11 +1374,29 @@ object ExperimentDataExporter {
     )
     private val ANONYMIZED_RULES_CSV_HEADER = ANONYMIZED_RULES_CSV_HEADER_LIST.joinToString(",")
 
+    internal val CAPABILITY_TIMELINE_CSV_HEADER_LIST = listOf(
+        "segmentId",
+        "startTimeLocal",
+        "startTimeMs",
+        "endTimeLocal",
+        "endTimeMs",
+        "durationSeconds",
+        "isOngoing",
+        "usageTrackingEnabled",
+        "messageListeningEnabled",
+        "aiEngineEnabled",
+        "mappedStage",
+        "triggerSource"
+    )
+    private val CAPABILITY_TIMELINE_CSV_HEADER = CAPABILITY_TIMELINE_CSV_HEADER_LIST.joinToString(",")
+
     private val MESSAGES_CSV_HEADER = listOf(
         "id",
         "isRealNotification",
         "postTimeLocal",
         "postTime",
+        "arrivalSegmentId",
+        "arrivalStage",
         "packageName",
         "appDisplayName",
         "appCategory",
@@ -1177,10 +1431,16 @@ object ExperimentDataExporter {
         "isRead",
         "readAtLocal",
         "readAt",
+        "readSegmentId",
+        "readStage",
         "viewDurationMs",
         "isArchived",
         "archivedAtLocal",
         "archivedAt",
+        "archivedSegmentId",
+        "archivedStage",
+        "archiveMethod",
+        "archiveMethodLabel",
         "isStarred",
         "isUserPromoted",
         "isReplied",

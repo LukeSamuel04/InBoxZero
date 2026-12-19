@@ -157,6 +157,61 @@ class InboxAnalyticsEngineTest {
     }
 
     @Test
+    fun unscoredBaselineMessages_countInPlatformTotalsWithoutPollutingAiUrgencyOrFoldRate() {
+        val stageBChat = buildEntity(
+            id = 10L,
+            sessionId = "wechat|classmate",
+            category = AppCategory.CHAT,
+            postTime = fixedTodayMillis - 80_000L,
+            content = "晚上一起去图书馆吗",
+            aiMeta = AiMetadata(
+                aiProcessStatus = 2,
+                urgencyScore = null
+            ),
+            interaction = InteractionState(
+                isBaselineSnapshot = true,
+                isArchived = true,
+                archiveMethod = 4,
+                viewDurationMs = 4_000L
+            )
+        )
+        val stageCSpam = buildEntity(
+            id = 11L,
+            sessionId = "jd|push",
+            category = AppCategory.FEED,
+            postTime = fixedTodayMillis - 20_000L,
+            content = "今晚8点领大额补贴券",
+            aiMeta = AiMetadata(
+                aiProcessStatus = 1,
+                urgencyScore = 10,
+                aiScore = 10
+            ),
+            interaction = InteractionState(
+                isBaselineSnapshot = false,
+                viewDurationMs = 0L
+            )
+        )
+
+        val snap = InboxAnalyticsEngine.computeSnapshot(
+            messages = listOf(stageBChat, stageCSpam),
+            nowMillis = fixedTodayMillis,
+            zoneId = testZone
+        )
+
+        // 平台与实测耗时完整覆盖两阶段记录
+        assertEquals(2, snap.totalEvaluatedCount)
+        assertEquals(1, snap.countByCategory[AppCategory.CHAT])
+        assertEquals(1, snap.countByCategory[AppCategory.FEED])
+        assertEquals(4.0, snap.totalHandlingSeconds, 0.01)
+
+        // 紧急度分布与折叠率仅对具有真实评分的记录计算，无分基线记录绝不伪造 50 分中优数据
+        assertEquals(0, snap.urgencyDistribution.mediumCount)
+        assertEquals(1, snap.urgencyDistribution.lowCount)
+        assertEquals(1, snap.urgencyDistribution.totalCount)
+        assertEquals(100.0, snap.foldRatePercent, 0.01)
+    }
+
+    @Test
     fun formatDurationSmart_scalesSmoothlyAcrossSecondsDecimalMinutesAndWholeMinutes() {
         assertEquals("0s", InboxAnalyticsEngine.formatDurationSmart(0.0, showPlusPrefix = true))
         assertEquals("+42s", InboxAnalyticsEngine.formatDurationSmart(42.2, showPlusPrefix = true))

@@ -650,13 +650,14 @@ private fun ArchivedSessionCard(
         )
     }
 
+    val showAiEvaluation = isAiEnabled && session.hasEvaluatedScore
     val activeVisualTier = livePreviewTier ?: optimisticCommittedTier ?: persistedEffectiveTier
     val effectiveScore = (livePreviewTier ?: optimisticCommittedTier)?.canonicalScore
         ?: if (activeVisualTier == FeedbackRatingTier.INSTANT) 100 else session.urgencyScore
-    val isGoldInstantStyle = isAiEnabled && (activeVisualTier == FeedbackRatingTier.INSTANT)
+    val isGoldInstantStyle = showAiEvaluation && (activeVisualTier == FeedbackRatingTier.INSTANT)
 
     val baseAccent = when {
-        !isAiEnabled -> MorandiBlue
+        !showAiEvaluation -> MorandiBlue
         isGoldInstantStyle -> MorandiGoldDeep
         effectiveScore >= 70 -> MorandiRed
         effectiveScore >= 45 -> MorandiAmber
@@ -687,12 +688,12 @@ private fun ArchivedSessionCard(
             ?.joinToString(" ")
             .orEmpty()
     }
-    val isFoldedNoiseTier = isAiEnabled &&
+    val isFoldedNoiseTier = showAiEvaluation &&
         !isGoldInstantStyle &&
         effectiveScore < UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING
     val collapsedBody = when {
-        !isAiEnabled -> rawLatestSingleLine
         session.isPurePrivacyBlindBox && !rawLatestSingleLine.startsWith("【") -> strings.inboxPrivacyHiddenPrompt
+        !showAiEvaluation -> rawLatestSingleLine
         isFoldedNoiseTier -> rawLatestSingleLine
         !session.aiSummary.isNullOrBlank() -> session.aiSummary
         else -> rawLatestSingleLine
@@ -859,7 +860,7 @@ private fun ArchivedSessionCard(
                         )
                     }
 
-                    if (isAiEnabled) {
+                    if (showAiEvaluation) {
                         Spacer(modifier = Modifier.width(8.dp))
                         InboxUrgencyBadge(
                             isAnalyzing = false,
@@ -872,6 +873,12 @@ private fun ArchivedSessionCard(
                             isInstantActive = false,
                             isInstantExpired = false,
                             isStaticInstantGold = isGoldInstantStyle
+                        )
+                    } else if (session.showPrivacyWarningBadge) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "⚠️",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
                         )
                     }
                 }
@@ -987,7 +994,7 @@ private fun ArchivedSessionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
                         )
 
-                        if (isAiEnabled && !session.isPurePrivacyBlindBox) {
+                        if (showAiEvaluation && !session.isPurePrivacyBlindBox) {
                             Spacer(modifier = Modifier.height(8.dp))
                             HorizontalDivider(
                                 thickness = 0.5.dp,

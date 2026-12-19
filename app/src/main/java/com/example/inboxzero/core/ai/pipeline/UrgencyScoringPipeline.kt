@@ -53,7 +53,10 @@ class UrgencyScoringPipeline(
         sessionId: String,
         allowReevaluatingDegraded: Boolean = false
     ) {
-        val recentDesc = repository.getRecentSessionMessages(sessionId = sessionId, limit = 8)
+        val recentDesc = repository.getRecentSessionMessages(
+            sessionId = sessionId,
+            limit = SLIDING_WINDOW_MAX_MESSAGES
+        )
         if (recentDesc.isEmpty()) return
 
         val hasPending = recentDesc.any { it.aiMetadata.aiProcessStatus == 0 }
@@ -196,6 +199,10 @@ class UrgencyScoringPipeline(
 
         val currentLanguage = userPreferenceSettings.language.value
         val appName = repository.resolveAppDisplayName(latestEntity.packageName)
+        val llmSlidingWindowContext = buildCrossArchiveSlidingWindowForLlm(
+            sessionId = sessionId,
+            activeChronological = chronologicalContext
+        )
 
         // 本地/局域网单卡串行锁内：任务启动前若检测到显存驻留异构旧模型，先同步清空释放，再装载目标模型防 OOM
         if (endpoint.isLocalOrLanEndpoint) {
@@ -209,7 +216,7 @@ class UrgencyScoringPipeline(
             endpoint = endpoint,
             sessionId = sessionId,
             appDisplayName = appName,
-            contextMessages = chronologicalContext,
+            contextMessages = llmSlidingWindowContext,
             targetLanguage = currentLanguage,
             focusTopics = ruleMatch.activeFocusTopics,
             recentBurstCount3m = recentCountIn3m
@@ -239,7 +246,7 @@ class UrgencyScoringPipeline(
                 endpoint = endpoint,
                 sessionId = sessionId,
                 appDisplayName = appName,
-                contextMessages = chronologicalContext,
+                contextMessages = llmSlidingWindowContext,
                 targetLanguage = currentLanguage,
                 focusTopics = ruleMatch.activeFocusTopics,
                 recentBurstCount3m = recentCountIn3m
@@ -293,11 +300,20 @@ class UrgencyScoringPipeline(
                     spamConfidence = llmOutput.spamConfidence,
                     spamFoldThreshold = currentSpamCutoff
                 )
-                val finalScore = finalDecision.finalScore
+                val nowMillis = System.currentTimeMillis()
+                val isStaleHistoricalAuth = isGoldenAuth &&
+                    (nowMillis - latestEntity.postTime) > STALE_AUTH_BACKFILL_THRESHOLD_MILLIS
+                val finalScore = if (isStaleHistoricalAuth && !freshRuleMatch.hasExplicitWhitelistHit) {
+                    InstantCardConstants.EXPIRED_DEMOTED_SCORE
+                } else {
+                    finalDecision.finalScore
+                }
 
-                val expireAt = if (isGoldenAuth) {
-                    System.currentTimeMillis() + InstantCardConstants.DEFAULT_TTL_MILLIS
-                } else null
+                val expireAt = when {
+                    !isGoldenAuth -> null
+                    isStaleHistoricalAuth -> latestEntity.postTime + InstantCardConstants.DEFAULT_TTL_MILLIS
+                    else -> nowMillis + InstantCardConstants.DEFAULT_TTL_MILLIS
+                }
 
                 val extractedCode = when {
                     isGoldenAuth -> numericOtp
@@ -359,6 +375,7 @@ class UrgencyScoringPipeline(
                     smartReplies = if (isGoldenAuth || finalScore < RuleEngineEvaluator.NOISE_VAULT_SCORE_CEILING) emptyList() else llmOutput.smartReplies,
                     isTimeSensitive = isGoldenAuth,
                     expireAt = expireAt,
+                    isExpiredDemoted = isStaleHistoricalAuth,
                     extractedCode = extractedCode,
                     resolvedCategoryCode = resolvedCategory.code
                 )
@@ -468,7 +485,58 @@ class UrgencyScoringPipeline(
         ).ruleScore
     }
 
+    /**
+     * 为复活的真人单聊/群聊/邮件链补齐最近 24 小时内的已归档前文，作为只读 `[CONTEXT]` 进入 8 条滑动窗口：
+     * - 单向系统/服务/营销推送通知 (`messageType == 3` 且非邮件) 每条属于独立事件，不拼接已归档旧通知防串味；
+     * - 已归档前文仅用于大模型语境理解，本地 `@我` 检测、提取码抓取、黑白名单规则与数据库写回仍严格限定于未归档活跃消息。
+     */
+    private suspend fun buildCrossArchiveSlidingWindowForLlm(
+        sessionId: String,
+        activeChronological: List<MessageEntity>
+    ): List<MessageEntity> {
+        if (activeChronological.isEmpty() || activeChronological.size >= SLIDING_WINDOW_MAX_MESSAGES) {
+            return activeChronological
+        }
+        val latest = activeChronological.last()
+        val marker = latest.senderInfo.senderId.orEmpty()
+        val isEmailThread = EmailParser.isEmailPackage(latest.packageName) ||
+            marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+            marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+        val isHumanConversation = isEmailThread ||
+            activeChronological.any { it.senderInfo.messageType == 1 || it.senderInfo.messageType == 2 }
+        if (!isHumanConversation) {
+            return activeChronological
+        }
+
+        val remainingSlots = SLIDING_WINDOW_MAX_MESSAGES - activeChronological.size
+        val oldestActivePostTime = activeChronological.first().postTime
+        val lookbackSinceMillis = (latest.postTime - ARCHIVED_CONTEXT_LOOKBACK_MILLIS).coerceAtLeast(0L)
+        val archivedContextDesc = repository.getRecentArchivedSessionContext(
+            sessionId = sessionId,
+            sinceMillis = lookbackSinceMillis,
+            beforeOrAtMillis = oldestActivePostTime,
+            limit = remainingSlots
+        )
+        if (archivedContextDesc.isEmpty()) {
+            return activeChronological
+        }
+
+        val readOnlyArchivedContextAsc = archivedContextDesc
+            .sortedBy { it.postTime }
+            .map { row ->
+                if (row.aiMetadata.aiProcessStatus == 0) {
+                    row.copy(aiMetadata = row.aiMetadata.copy(aiProcessStatus = 2))
+                } else {
+                    row
+                }
+            }
+        return readOnlyArchivedContextAsc + activeChronological
+    }
+
     companion object {
         private const val TAG = "InboxZero_Pipeline"
+        internal const val SLIDING_WINDOW_MAX_MESSAGES = 8
+        internal const val ARCHIVED_CONTEXT_LOOKBACK_MILLIS = 24L * 3_600_000L
+        internal const val STALE_AUTH_BACKFILL_THRESHOLD_MILLIS = 3L * 60_000L
     }
 }

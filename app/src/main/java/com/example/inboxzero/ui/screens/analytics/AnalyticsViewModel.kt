@@ -27,16 +27,24 @@ class AnalyticsViewModel(
 
     private val windowStartMillis = InboxAnalyticsEngine.computeRollingSevenDaysStartMillis()
 
+    val isMessageListeningEnabled: StateFlow<Boolean> = userPreferenceSettings.isMessageListeningEnabled
+    val isAiEngineEnabled: StateFlow<Boolean> = userPreferenceSettings.isAiEngineEnabled
+
     val analyticsState: StateFlow<AnalyticsSnapshot> = combine(
         repository.getMessagesSinceFlow(windowStartMillis),
+        userPreferenceSettings.isMessageListeningEnabled,
         userPreferenceSettings.isAutoFoldNoise,
         userPreferenceSettings.thresholdIndex
-    ) { messages, isAutoFold, _ ->
-        InboxAnalyticsEngine.computeSnapshot(
-            messages = messages,
-            currentThreshold = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
-            isAutoFoldEnabled = isAutoFold
-        )
+    ) { messages, isListening, isAutoFold, _ ->
+        if (!isListening) {
+            InboxAnalyticsEngine.computeSnapshot(emptyList())
+        } else {
+            InboxAnalyticsEngine.computeSnapshot(
+                messages = messages,
+                currentThreshold = UserPreferenceSettings.NOISE_VAULT_SCORE_CEILING,
+                isAutoFoldEnabled = isAutoFold
+            )
+        }
     }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
