@@ -265,29 +265,92 @@ interface MessageDao {
     // 3. 会话级交互状态快操 (双击已读 / 左划归档 / 内联回复 / 一键清杂音 / 人工提权)
     // ==========================================
 
-    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0")
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isArchived = 0 AND isRead = 0")
     suspend fun markSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0 AND aiProcessStatus != 0")
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isArchived = 0 AND isRead = 0 AND aiProcessStatus != 0")
     suspend fun markEvaluatedSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isRead = 0 AND aiProcessStatus = 0")
+    @Query("UPDATE messages SET isRead = 1, readAt = :readAt WHERE sessionId = :sessionId AND isArchived = 0 AND isRead = 0 AND aiProcessStatus = 0")
     suspend fun markPendingSessionAsRead(sessionId: String, readAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0")
-    suspend fun archiveSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt, archiveMethod = :archiveMethod WHERE sessionId = :sessionId AND isArchived = 0")
+    suspend fun archiveSession(
+        sessionId: String,
+        archivedAt: Long = System.currentTimeMillis(),
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    )
 
-    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus != 0")
-    suspend fun archiveEvaluatedSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt, archiveMethod = :archiveMethod WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus != 0")
+    suspend fun archiveEvaluatedSession(
+        sessionId: String,
+        archivedAt: Long = System.currentTimeMillis(),
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    )
 
-    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus = 0")
-    suspend fun archivePendingSession(sessionId: String, archivedAt: Long = System.currentTimeMillis())
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt, archiveMethod = :archiveMethod WHERE sessionId = :sessionId AND isArchived = 0 AND aiProcessStatus = 0")
+    suspend fun archivePendingSession(
+        sessionId: String,
+        archivedAt: Long = System.currentTimeMillis(),
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    )
 
-    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId IN (:sessionIds) AND isArchived = 0")
-    suspend fun archiveSessions(sessionIds: List<String>, archivedAt: Long = System.currentTimeMillis())
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt, archiveMethod = :archiveMethod WHERE sessionId IN (:sessionIds) AND isArchived = 0")
+    suspend fun archiveSessions(
+        sessionIds: List<String>,
+        archivedAt: Long = System.currentTimeMillis(),
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    )
 
-    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt WHERE sessionId IN (:sessionIds) AND isArchived = 0 AND aiProcessStatus != 0")
-    suspend fun archiveEvaluatedSessions(sessionIds: List<String>, archivedAt: Long = System.currentTimeMillis())
+    @Query("UPDATE messages SET isArchived = 1, archivedAt = :archivedAt, archiveMethod = :archiveMethod WHERE sessionId IN (:sessionIds) AND isArchived = 0 AND aiProcessStatus != 0")
+    suspend fun archiveEvaluatedSessions(
+        sessionIds: List<String>,
+        archivedAt: Long = System.currentTimeMillis(),
+        archiveMethod: Int = ArchiveMethodCode.VAULT_BATCH_CLEAR
+    )
+
+    @Query("SELECT COUNT(DISTINCT sessionId) FROM messages WHERE isArchived = 0")
+    suspend fun countActiveUnarchivedSessions(): Int
+
+    @Query(
+        """
+        UPDATE messages
+        SET isArchived = 1,
+            archivedAt = :archivedAt,
+            archiveMethod = :archiveMethod,
+            aiProcessStatus = CASE WHEN aiProcessStatus = 0 THEN 2 ELSE aiProcessStatus END
+        WHERE isArchived = 0
+        """
+    )
+    suspend fun archiveAllActiveMessagesForModeSwitch(
+        archivedAt: Long = System.currentTimeMillis(),
+        archiveMethod: Int = ArchiveMethodCode.MODE_SWITCH_RESET
+    ): Int
+
+    @Query(
+        """
+        UPDATE messages
+        SET aiProcessStatus = 0
+        WHERE id = :messageId AND urgencyScore IS NULL
+        """
+    )
+    suspend fun markUnscoredMessagePendingForAi(messageId: Long)
+
+    /**
+     * 当 AI 语义引擎从关闭切为开启（例如阶段 B -> 阶段 C）时：
+     * 将当前主看板所有未归档且尚无 AI 评分 (`urgencyScore IS NULL`) 的留存消息原子置为待分析态 (`aiProcessStatus = 0`)，
+     * 完整保留其入库时的 `isBaselineSnapshot` 与原始 `postTime` 不变。
+     */
+    @Query(
+        """
+        UPDATE messages
+        SET aiProcessStatus = 0
+        WHERE isArchived = 0
+          AND urgencyScore IS NULL
+          AND aiProcessStatus != 0
+        """
+    )
+    suspend fun enqueueAllUnscoredActiveMessagesForAi(): Int
 
     /**
      * 取消归档并将会话恢复至首页看板：
@@ -300,6 +363,7 @@ interface MessageDao {
         UPDATE messages
         SET isArchived = 0,
             archivedAt = NULL,
+            archiveMethod = 0,
             isRead = 1,
             readAt = COALESCE(readAt, :now),
             expireAt = CASE
@@ -628,9 +692,30 @@ interface MessageDao {
     suspend fun getRecentSessionMessages(sessionId: String, limit: Int = 10): List<MessageEntity>
 
     /**
-     * 查询指定会话在给定时间窗口内的消息到达数量 (预留给后续泊松过程突发率计算)
+     * 只读拉取同 `sessionId` 在近 [sinceMillis] 时间窗内已归档的消息（供复活对话补齐 8 条 AI 滑动窗口历史语境，不反归档旧行）
      */
-    @Query("SELECT COUNT(*) FROM messages WHERE sessionId = :sessionId AND postTime >= :sinceMillis")
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE sessionId = :sessionId
+          AND isArchived = 1
+          AND postTime >= :sinceMillis
+          AND postTime <= :beforeOrAtMillis
+        ORDER BY postTime DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentArchivedSessionContext(
+        sessionId: String,
+        sinceMillis: Long,
+        beforeOrAtMillis: Long,
+        limit: Int
+    ): List<MessageEntity>
+
+    /**
+     * 查询指定活跃未归档会话在给定时间窗口内的消息到达数量 (严格过滤 `isArchived = 0`，防跨归档周期突发率串扰)
+     */
+    @Query("SELECT COUNT(*) FROM messages WHERE sessionId = :sessionId AND isArchived = 0 AND postTime >= :sinceMillis")
     suspend fun countSessionMessagesSince(sessionId: String, sinceMillis: Long): Int
 
     /**
@@ -702,6 +787,7 @@ interface MessageDao {
             smartRepliesRaw = :smartRepliesRaw,
             isTimeSensitive = CASE WHEN :isTimeSensitive = 1 THEN 1 ELSE isTimeSensitive END,
             expireAt = COALESCE(expireAt, :expireAt),
+            isExpiredDemoted = CASE WHEN :isExpiredDemoted = 1 THEN 1 ELSE isExpiredDemoted END,
             extractedCode = COALESCE(extractedCode, :extractedCode)
         WHERE sessionId = :sessionId 
           AND isArchived = 0 
@@ -720,6 +806,7 @@ interface MessageDao {
         smartRepliesRaw: String? = null,
         isTimeSensitive: Boolean = false,
         expireAt: Long? = null,
+        isExpiredDemoted: Boolean = false,
         extractedCode: String? = null,
         resolvedCategoryCode: Int? = null
     )

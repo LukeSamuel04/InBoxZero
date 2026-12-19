@@ -56,11 +56,32 @@ data class InteractionState(
     val readAt: Long? = null,
     val repliedAt: Long? = null,
     val archivedAt: Long? = null,
+    /**
+     * 归档消除方式编码（0=未归档/历史默认, 1=单卡左划归档, 2=收纳舱一键清空杂音, 3=过期短效卡一键清理, 4=工作模式切换台面清场归档）
+     */
+    val archiveMethod: Int = ArchiveMethodCode.NONE,
     val isBaselineSnapshot: Boolean = false,
     val thresholdSnapshot: Int = 20,
     /** 用户在 InboxZero 看板内对该会话真实产生的有效阅读与交互累计毫秒数（含防发呆截断） */
     val viewDurationMs: Long = 0L
 )
+
+object ArchiveMethodCode {
+    const val NONE = 0
+    const val MANUAL_SWIPE = 1
+    const val VAULT_BATCH_CLEAR = 2
+    const val EXPIRED_AUTH_CLEAR = 3
+    const val MODE_SWITCH_RESET = 4
+
+    fun toLabel(code: Int): String = when (code) {
+        NONE -> "NONE"
+        MANUAL_SWIPE -> "MANUAL_SWIPE"
+        VAULT_BATCH_CLEAR -> "VAULT_BATCH_CLEAR"
+        EXPIRED_AUTH_CLEAR -> "EXPIRED_AUTH_CLEAR"
+        MODE_SWITCH_RESET -> "MODE_SWITCH_RESET"
+        else -> "UNKNOWN_$code"
+    }
+}
 
 /**
  * 用户显式评分反馈记录 (v5 新增，专供 SFT 微调、DPO 强化学习与本地个性化 RAG 检索)

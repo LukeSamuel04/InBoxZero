@@ -17,6 +17,7 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 | **模拟器可见算力通道** | 仅展示 **`模拟器直连`（默认首选）** + **`线上 API`** | 完整展示全部 **4 个通道** |
 | **开启位置与防误触保护** | 开关收纳于「设置 → 服务与权限」底部（远离数据导出按钮，防止受试者导出时误触） | 拨动开启时弹出隐私风险确认弹窗，确认后「服务与权限」徽章变为紫色 `● 运行中 · 开发者`，「实验数据与存储」徽章变为 `含明文排障` |
 | **允许导出的数据包** | **仅限脱敏实验包 (`STUDY_ANONYMIZED`)**<br>底层调用 `exportDiagnosticZip()` 会直接抛出 `SecurityException` 拒绝执行 | 同时保留 **脱敏实验包 (`STUDY_ANONYMIZED`)** 与 **原始排障诊断包 (`DIAGNOSTIC_RAW`，含明文)** 两个独立入口 |
+| **实验阶段与三项能力开关** | 「实验阶段与功能模式」仅展示 **A / B / C 三档阶段预设卡片**（锁定单开关防止误关操作记录）；切入 AI 阶段时引导先归档已办任务并对留存未办会话自动补跑 AI，全程写入 `capability_switch_logs` 时间戳审计表 | 额外在阶段卡片下方展开 **3 个独立正交底层开关**（1. 监听用户应用操作 / 2. 监听系统通知消息 / 3. 启用 AI 语义分析），支持任意自由组合 |
 | **清空本地消息数据库入口** | **100% 物理隐藏（不挂载任何 UI 节点与弹窗）**<br>防止受试者实验中途误触抹除多日实验记录 | 在「实验数据与存储」底部解锁显示红色「清空本地消息数据库」及二次确认弹窗 |
 | **导出 ZIP 文件名前缀** | `InboxZero_STUDY_v<版本>_<品牌-型号>_<起止日期>_exp<时间戳>.zip` | `InboxZero_DIAG_v<版本>_<品牌-型号>_<起止日期>_exp<时间戳>.zip` |
 | **典型包体积（以 1,000 条通知计）** | 约 **`30 ~ 45 KB`**（纯结构化统计文本） | 约 **`2.5 ~ 5.0 MB`**（含冷库原始 Bundle 与 SQLite 快照） |
@@ -57,7 +58,7 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
   - ❌ 黑白名单规则明文 `matchValue`、`normalizedMatchKey`、`displayLabel`
   - ❌ 细分系统固件构建号 `device.device`、`device.product`、`device.romDisplay`
 
-### 2.3 脱敏导出包内 3 个文件的完整字典
+### 2.3 脱敏导出包内 4 个文件的完整字典
 
 #### 文件 1：`01_study_manifest.json`（实验环境与汇总清单）
 - `exportMode`：固定为 `"STUDY_ANONYMIZED"`。
@@ -65,15 +66,23 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 - `exportedAtMillis` / `exportedAtIso`：导出时刻毫秒时间戳与带时区 ISO-8601 字符串。
 - `app`：`packageName`、`versionName`（如 `"1.4"`）、`versionCode`（如 `5`）、`buildType`、`roomDatabaseVersion`（如 `10`）、`isNotificationListenerEnabled`、`isBatteryOptimizationIgnored`（是否已开启后台无限制耗电 / 忽略系统电池优化）、`isKeepAliveGuideConfirmed`（是否已确认分品牌后台自启动与卡片锁定指引）、`isDeveloperModeEnabled`（`false`）。
 - `device`：`manufacturer`、`brand`、`model`、`androidRelease`、`sdkInt`、`locale`（不含具体 ROM 小版本指纹）。
-- `experimentSettings`：导出时刻的实验控制变量快照：
-  - `isAiEngineEnabled`（`true`=AI 实验组，`false`=Baseline 纯时间序对照组）
+- `experimentSettings`：导出时刻的实验控制变量快照与能力切换时间轴：
+  - `isUsageTrackingEnabled`（开关 1：是否记录用户应用与看板操作）
+  - `isMessageListeningEnabled`（开关 2：是否监听并聚合系统通知消息）
+  - `isAiEngineEnabled`（开关 3：是否启用大模型语义分级、摘要与折叠，恒满足 `ai => messageListening`）
+  - `capabilitySwitchHistory`（三项正交能力开关每次变更的时间戳与触发源审计数组：`timestampMs`、`isoTime`、`usageTracking`、`messageListening`、`aiEnabled`、`trigger`）
   - `selectedEndpointChannel`、`activeModel`
   - `offlineFallbackMode`、`degradedRecoveryWindowHours`（`6 / 12 / 24`）、`degradedRecoveryBatchLimit`（`15 / 25 / 50`）
   - `isAutoFoldNoise`、`foldIntensityIndex`（`0..3`）、`foldIntensityLevel`（`LIGHT / STANDARD / ENHANCED / STRONG`）、`spamFoldThreshold`（`0.94 / 0.90 / 0.85 / 0.75`）、`thresholdScore`（`20`）
   - `uiLanguage`（`ZH / EN / SV`）、`fontScaleIndex`（`0..2`）
 - `summaryCounts`：`totalMessages`、`activeMessages`、`archivedMessages`、`realDeviceMessages`、`seedSimulatedMessages`、`distinctSessions`、`explicitFeedbackMessages`、`totalRawLogs`（恒为 `0`）、`totalInterceptRules`、首末条通知时间以及按应用分组的通知条数 `messagesByApp`（`packageName`、`appDisplayName`、`messageCount`）。
 
-#### 文件 2：`02_messages_anonymized.csv`（UTF-8 with BOM，共 47 列）
+#### 文件 2：`02_messages_anonymized.csv`（UTF-8 with BOM，共 55 列）
+
+在保留原有全部结构特征、评分快照与毫秒级停留遥测列的基础上，导出器自动对照 `capability_switch_logs` 时间区间附加 **6 列阶段归因字段**：
+- `arrivalSegmentId` / `arrivalStage`：按 `postTime` 匹配消息**到达时**所处时间段 ID 与阶段（`STAGE_A / STAGE_B / STAGE_C / CUSTOM`）；
+- `readSegmentId` / `readStage`：按 `readAt` 匹配消息**被阅读时**所处时间段 ID 与阶段（未读为空）；
+- `archivedSegmentId` / `archivedStage`：按 `archivedAt` 匹配消息**被归档时**所处时间段 ID 与阶段（未归档为空）。
 
 | 列序号 | 字段名 | 类型 / 示例 | 说明与科研分析用途 |
 | :---: | :--- | :--- | :--- |
@@ -117,13 +126,15 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 | 38 | `isArchived` | `0` / `1` | 用户是否已归档清理该会话 |
 | 39 | `archivedAtLocal` | String 或空 | 归档本地可读时间 |
 | 40 | `archivedAt` | Long 或空 | 归档 Epoch 毫秒时间戳 |
-| 41 | `isStarred` | `0` / `1` | 星标预留状态位 |
-| 42 | `isUserPromoted` | `0` / `1` | 用户是否手动将其从折叠区提权恢复 |
-| 43 | `userFeedbackState` | Int (`0 / 1 / 2`) | 用户对 AI 评分的显式反馈：`0`=未评价, `1`=准, `2`=滑块改判 |
-| 44 | `userFeedbackLabel` | String (`NONE / ACCURATE / CORRECTED`) | 显式反馈可读标签 |
-| 45 | `userTargetTier` | Int (`0..4` 或空) | 用户手动滑块改判选定的目标档位（`0`=杂音..`4`=即时） |
-| 46 | `feedbackAtLocal` | String 或空 | 反馈操作本地可读时间 |
-| 47 | `feedbackAt` | Long 或空 | 反馈操作 Epoch 毫秒时间戳 |
+| 41 | `archiveMethod` | Int (`0..4`) | 归档触发方式编码：`0`=未归档, `1`=手动左划/按钮归档, `2`=低优收纳舱一键清空, `3`=过期验证一键清空, `4`=模式/阶段切换自动清场 |
+| 42 | `archiveMethodLabel` | String | 归档触发方式标签（`NONE / MANUAL_SWIPE / VAULT_BATCH_CLEAR / EXPIRED_AUTH_CLEAR / MODE_SWITCH_RESET`） |
+| 43 | `isStarred` | `0` / `1` | 星标预留状态位 |
+| 44 | `isUserPromoted` | `0` / `1` | 用户是否手动将其从折叠区提权恢复 |
+| 45 | `userFeedbackState` | Int (`0 / 1 / 2`) | 用户对 AI 评分的显式反馈：`0`=未评价, `1`=准, `2`=滑块改判 |
+| 46 | `userFeedbackLabel` | String (`NONE / ACCURATE / CORRECTED`) | 显式反馈可读标签 |
+| 47 | `userTargetTier` | Int (`0..4` 或空) | 用户手动滑块改判选定的目标档位（`0`=杂音..`4`=即时） |
+| 48 | `feedbackAtLocal` | String 或空 | 反馈操作本地可读时间 |
+| 49 | `feedbackAt` | Long 或空 | 反馈操作 Epoch 毫秒时间戳 |
 
 #### 文件 3：`03_rules_anonymized.csv`（UTF-8 with BOM，共 11 列）
 
@@ -141,18 +152,23 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 | 10 | `isPushBucketRule` | `0` / `1` | `1`=该规则针对 `<App>的推送通知` / `<品牌>的推送短信` 聚合推送桶；`0`=针对具体联系人/群组/子栏目/词条 |
 | 11 | `scopePackageName` | String 或空 | 规则绑定的作用域应用包名（全局关键词/话题为空） |
 
+#### 文件 4：`04_capability_timeline.csv`（UTF-8 with BOM，共 12 列）
+
+由 Room 数据库 `capability_switch_logs` 表直接导出，每一行构成左闭右开的有效运行区间 `[startTimeMs, endTimeMs)`：
+`segmentId`、`startTimeLocal`、`startTimeMs`、`endTimeLocal`、`endTimeMs`、`durationSeconds`、`isOngoing`、`usageTrackingEnabled`、`messageListeningEnabled`、`aiEngineEnabled`、`mappedStage`（`STAGE_A / STAGE_B / STAGE_C / CUSTOM`）、`triggerSource`。
+
 ---
 
 ## 3. 开发者模式：原始排障诊断包（`DIAGNOSTIC_RAW`）
 
 仅当用户在设置页手动确认开启 **「开发者模式」**（或开发机在 `debug` 构建下通过 `ADB` 向 `DebugSeedReceiver` 发送本地诊断广播）时方可生成。**严禁在正式受试者数据回收中使用此模式。**
 
-### 3.1 排障导出包内 6 个文件的完整清单
+### 3.1 排障导出包内 7 个文件的完整清单
 
 1. **`01_device_manifest.json`**
    - `exportMode` 标记为 `"DIAGNOSTIC_RAW"`；
    - 在脱敏版 Manifest 基础上，额外包含细分硬件与 ROM 编译指纹（`device.device`、`device.product`、`device.romDisplay`）以及实际导出的冷库原始抓包总数 `totalRawLogs`。
-2. **`02_messages_diagnostic.csv`（UTF-8 with BOM，共 52 列）**
+2. **`02_messages_diagnostic.csv`（UTF-8 with BOM，共 60 列）**
    - 包含 `messages` 热宽表全量原始列：在保留全部时间戳、分类、评分与交互遥测列的同时，直接输出未脱敏明文列：
      - 会话与系统标识：`sessionId`、`dedupKey`、`systemKey`、`groupName`、`senderName`、`senderId`
      - 内容与 AI 生成物：`extractedCode`、`title`、`content`、`aiSummary`、`smartRepliesRaw`
@@ -165,3 +181,5 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
    - 原样导出 `intercept_rules` 表全部字段（含明文 `matchValue`、`normalizedMatchKey`、`displayLabel` 与 `scopePackageName`），用于排查黑白名单作用域匹配问题。
 6. **`06_inboxzero_db_snapshot.sqlite`（单文件完整 SQLite 数据库快照）**
    - 导出前先执行 `PRAGMA wal_checkpoint(FULL)` 并在 Android 11+ 上优先采用 `VACUUM INTO` 热备生成独立单文件 `.sqlite`，可直接拖入 Android Studio *Database Inspector* 或 *DB Browser for SQLite* 复现现场数据库状态与迁移行为。
+7. **`07_capability_timeline.csv`（UTF-8 with BOM，共 12 列）**
+   - 与脱敏包 `04_capability_timeline.csv` 同构的三项正交能力开关变更时间轴表。

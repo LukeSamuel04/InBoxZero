@@ -3,11 +3,13 @@ package com.example.inboxzero.core.export
 import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.data.local.messages.AiMetadata
+import com.example.inboxzero.data.local.messages.ArchiveMethodCode
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.messages.SenderInfo
 import com.example.inboxzero.data.local.messages.UserFeedbackRecord
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
+import com.example.inboxzero.data.local.switches.CapabilitySwitchLogEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.RuleTargetType
@@ -88,7 +90,31 @@ class ExperimentDataExporterTest {
         val sensitiveMsg2SameSession = sensitiveMsg1.copy(
             id = 43L,
             content = "收到请回复确认",
-            postTime = 1796773010000L
+            postTime = 1796773010000L,
+            interactionState = sensitiveMsg1.interactionState.copy(
+                isArchived = true,
+                archivedAt = 1796773100000L,
+                archiveMethod = ArchiveMethodCode.MODE_SWITCH_RESET
+            )
+        )
+
+        val timelineLogs = listOf(
+            CapabilitySwitchLogEntity(
+                segmentId = 1L,
+                switchedAt = 1796700000000L,
+                usageTrackingEnabled = true,
+                messageListeningEnabled = true,
+                aiEngineEnabled = false,
+                triggerSource = "STAGE_PRESET_STAGE_B"
+            ),
+            CapabilitySwitchLogEntity(
+                segmentId = 2L,
+                switchedAt = 1796773040000L,
+                usageTrackingEnabled = true,
+                messageListeningEnabled = true,
+                aiEngineEnabled = true,
+                triggerSource = "STAGE_PRESET_STAGE_C"
+            )
         )
 
         val cols1 = ExperimentDataExporter.buildAnonymizedMessageCsvColumns(
@@ -96,14 +122,16 @@ class ExperimentDataExporterTest {
             appDisplayName = "Outlook",
             isRealNotification = true,
             salt = saltDeviceA,
-            fmt = fmt
+            fmt = fmt,
+            timelineLogsAsc = timelineLogs
         )
         val cols2 = ExperimentDataExporter.buildAnonymizedMessageCsvColumns(
             e = sensitiveMsg2SameSession,
             appDisplayName = "Outlook",
             isRealNotification = true,
             salt = saltDeviceA,
-            fmt = fmt
+            fmt = fmt,
+            timelineLogsAsc = timelineLogs
         )
         val colsOtherDevice = ExperimentDataExporter.buildAnonymizedMessageCsvColumns(
             e = sensitiveMsg1,
@@ -147,6 +175,42 @@ class ExperimentDataExporterTest {
         assertEquals("78", cols1[headerIdx.getValue("urgencyScore")])
         assertEquals("4320", cols1[headerIdx.getValue("viewDurationMs")])
         assertEquals("ACCURATE", cols1[headerIdx.getValue("userFeedbackLabel")])
+        assertEquals("0", cols1[headerIdx.getValue("archiveMethod")])
+        assertEquals("NONE", cols1[headerIdx.getValue("archiveMethodLabel")])
+        // 到达时刻 (1796773000000) 位于 segment 1 (STAGE_B)，已读时刻 (1796773050000) 与归档时刻 (1796773100000) 位于 segment 2 (STAGE_C)
+        assertEquals("1", cols1[headerIdx.getValue("arrivalSegmentId")])
+        assertEquals("STAGE_B", cols1[headerIdx.getValue("arrivalStage")])
+        assertEquals("2", cols1[headerIdx.getValue("readSegmentId")])
+        assertEquals("STAGE_C", cols1[headerIdx.getValue("readStage")])
+        assertEquals("", cols1[headerIdx.getValue("archivedSegmentId")])
+        assertEquals("", cols1[headerIdx.getValue("archivedStage")])
+
+        assertEquals("4", cols2[headerIdx.getValue("archiveMethod")])
+        assertEquals("MODE_SWITCH_RESET", cols2[headerIdx.getValue("archiveMethodLabel")])
+        assertEquals("2", cols2[headerIdx.getValue("archivedSegmentId")])
+        assertEquals("STAGE_C", cols2[headerIdx.getValue("archivedStage")])
+
+        val timelineHeaderIdx = ExperimentDataExporter.CAPABILITY_TIMELINE_CSV_HEADER_LIST
+            .withIndex()
+            .associate { it.value to it.index }
+        val seg1Cols = ExperimentDataExporter.buildCapabilityTimelineCsvColumns(
+            logsAsc = timelineLogs,
+            index = 0,
+            exportNowMillis = 1796773200000L,
+            fmt = fmt
+        )
+        val seg2Cols = ExperimentDataExporter.buildCapabilityTimelineCsvColumns(
+            logsAsc = timelineLogs,
+            index = 1,
+            exportNowMillis = 1796773200000L,
+            fmt = fmt
+        )
+        assertEquals("STAGE_B", seg1Cols[timelineHeaderIdx.getValue("mappedStage")])
+        assertEquals("0", seg1Cols[timelineHeaderIdx.getValue("isOngoing")])
+        assertEquals("1796773040000", seg1Cols[timelineHeaderIdx.getValue("endTimeMs")])
+        assertEquals("STAGE_C", seg2Cols[timelineHeaderIdx.getValue("mappedStage")])
+        assertEquals("1", seg2Cols[timelineHeaderIdx.getValue("isOngoing")])
+        assertEquals("", seg2Cols[timelineHeaderIdx.getValue("endTimeMs")])
 
         // 4. 系统隐私隐藏占位卡不虚报占位符字数
         val redactedMsg = sensitiveMsg1.copy(

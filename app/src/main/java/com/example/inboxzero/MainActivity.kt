@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
             val savedDarkMode by userPreferenceSettings.isDarkMode.collectAsState()
             val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
             val currentLanguage by userPreferenceSettings.language.collectAsState()
+            val isMessageListeningEnabled by userPreferenceSettings.isMessageListeningEnabled.collectAsState()
             val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
             val selectedChannel by userPreferenceSettings.selectedEndpointChannel.collectAsState()
             val settingsAiUiState by settingsViewModel.aiUiState.collectAsState()
@@ -115,6 +116,15 @@ class MainActivity : ComponentActivity() {
             var isCloudConsoleOpen by rememberSaveable { mutableStateOf(false) }
             var isArchiveVaultOpen by rememberSaveable { mutableStateOf(false) }
             var isRuleManageOpen by rememberSaveable { mutableStateOf(false) }
+
+            LaunchedEffect(isMessageListeningEnabled, isAiEngineEnabled, settingsAiUiState.isShowAllChannelsDebug) {
+                if (!isMessageListeningEnabled && !settingsAiUiState.isShowAllChannelsDebug) {
+                    isArchiveVaultOpen = false
+                }
+                if (!isAiEngineEnabled || !isMessageListeningEnabled) {
+                    isRuleManageOpen = false
+                }
+            }
 
             // Android 17 (API 37+) 模拟器直连 10.0.2.2 与局域网 Wi-Fi 扫描需要申请本地网络运行时权限
             val localNetworkPermissionLauncher = rememberLauncherForActivityResult(

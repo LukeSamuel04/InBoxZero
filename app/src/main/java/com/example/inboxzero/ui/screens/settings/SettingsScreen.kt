@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Storage
@@ -113,6 +114,8 @@ fun SettingsScreen(
     val aiUiState by viewModel.aiUiState.collectAsState()
     val currentLanguage by userPreferenceSettings.language.collectAsState()
     val fontScaleIndex by userPreferenceSettings.fontScaleIndex.collectAsState()
+    val isUsageTrackingEnabled by userPreferenceSettings.isUsageTrackingEnabled.collectAsState()
+    val isMessageListeningEnabled by userPreferenceSettings.isMessageListeningEnabled.collectAsState()
     val isAiEngineEnabled by userPreferenceSettings.isAiEngineEnabled.collectAsState()
     val isAutoFoldNoise by userPreferenceSettings.isAutoFoldNoise.collectAsState()
     val selectedThresholdIndex by userPreferenceSettings.thresholdIndex.collectAsState()
@@ -145,8 +148,9 @@ fun SettingsScreen(
         isBatteryUnrestricted = BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(context)
     }
 
-    // 3. 五大分区折叠展开状态（全部默认收起，保持页面清爽整洁）
+    // 3. 六大分区折叠展开状态（全部默认收起，保持页面清爽整洁）
     var isServiceExpanded by rememberSaveable { mutableStateOf(false) }
+    var isStudyStageExpanded by rememberSaveable { mutableStateOf(false) }
     var isAiSectionExpanded by rememberSaveable { mutableStateOf(false) }
     var isFilteringExpanded by rememberSaveable { mutableStateOf(false) }
     var isAppearanceExpanded by rememberSaveable { mutableStateOf(false) }
@@ -154,6 +158,7 @@ fun SettingsScreen(
 
     // 4. AI 当前展示模型简述同步与全量数据导出状态锁
     var activePreviewModel by rememberSaveable { mutableStateOf(aiUiState.selectedLocalModel) }
+    var pendingStageSwitch by remember { mutableStateOf<Pair<StudyStagePreset, Int>?>(null) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showDevModeConfirmDialog by remember { mutableStateOf(false) }
     var showKeepAliveGuideDialog by remember { mutableStateOf(false) }
@@ -360,12 +365,62 @@ fun SettingsScreen(
         }
 
         // =====================================================================
+        // 模块一B：实验阶段与功能模式（前端 A/B/C 阶段预设映射 -> 后端三项正交能力开关）
+        // =====================================================================
+        val activeStagePreset = StudyStagePreset.fromSwitches(
+            usageTracking = isUsageTrackingEnabled,
+            messageListening = isMessageListeningEnabled,
+            aiEnabled = isAiEngineEnabled
+        )
+        val stageAccentColor = activeStagePreset?.accentColor() ?: MorandiPurple
+        val stageBadgeText = activeStagePreset?.resolveBadge(strings) ?: strings.stageBadgeCustom
+        val stageCardSubtitle = activeStagePreset?.resolveTitle(strings) ?: strings.summaryStudyStageSub
+
+        SettingCollapsibleCard(
+            icon = Icons.Outlined.Layers,
+            iconTint = stageAccentColor,
+            title = strings.sectionStudyStage,
+            subtitle = stageCardSubtitle,
+            statusBadgeText = stageBadgeText,
+            statusBadgeColor = stageAccentColor,
+            isExpanded = isStudyStageExpanded,
+            onExpandChange = { isStudyStageExpanded = it }
+        ) {
+            StudyStagePresetPanel(
+                isUsageTrackingEnabled = isUsageTrackingEnabled,
+                isMessageListeningEnabled = isMessageListeningEnabled,
+                isAiEngineEnabled = isAiEngineEnabled,
+                isDeveloperMode = isDebugAllChannels,
+                onSelectStagePreset = { targetPreset ->
+                    coroutineScope.launch {
+                        val app = context.applicationContext as? InboxZeroApplication
+                        val unarchivedCount = if (targetPreset.aiEnabled) {
+                            app?.repository?.countActiveUnarchivedSessions() ?: 0
+                        } else {
+                            0
+                        }
+                        pendingStageSwitch = targetPreset to unarchivedCount
+                    }
+                },
+                onRawUsageTrackingChange = { next ->
+                    userPreferenceSettings.setUsageTrackingEnabled(next)
+                },
+                onRawMessageListeningChange = { next ->
+                    userPreferenceSettings.setMessageListeningEnabled(next)
+                },
+                onRawAiEngineChange = { next ->
+                    userPreferenceSettings.setAiEngineEnabled(next)
+                }
+            )
+        }
+
+        // =====================================================================
         // 模块二：AI 推理与模型连接工作台
         // =====================================================================
         val aiSubtitle = if (isAiEngineEnabled) {
             "${strings.summaryAiLeftOn} · ${shortenModelDisplayName(activePreviewModel)}"
         } else {
-            strings.summaryAiLeftOff
+            strings.aiSummaryLeftStandby
         }
         val aiBadge = if (isAiEngineEnabled) {
             formatChannelTabLabel(
@@ -374,7 +429,7 @@ fun SettingsScreen(
                 compact = false
             )
         } else {
-            strings.summaryAiRightBaseline
+            strings.aiSummaryRightStandby
         }
 
         val activeChannelColor = colorForChannel(
@@ -437,13 +492,14 @@ fun SettingsScreen(
         // =====================================================================
         // 模块三：降噪过滤策略
         // =====================================================================
+        val isFilteringInteractive = isMessageListeningEnabled && isAiEngineEnabled
         val currentThresholdText = strings.thresholdOptions.getOrElse(selectedThresholdIndex) {
             strings.thresholdOptions.getOrElse(1) { strings.thresholdOptions.first() }
         }
         val currentThresholdDescription = strings.thresholdDescriptions.getOrElse(selectedThresholdIndex) {
             strings.itemThresholdSub
         }
-        val filteringBadge = if (isAutoFoldNoise) {
+        val filteringBadge = if (isFilteringInteractive && isAutoFoldNoise) {
             currentThresholdText
         } else {
             strings.summaryFilteringOff
@@ -455,7 +511,7 @@ fun SettingsScreen(
             title = strings.sectionFiltering,
             subtitle = strings.summaryFilteringLeft,
             statusBadgeText = filteringBadge,
-            statusBadgeColor = if (isAutoFoldNoise) {
+            statusBadgeColor = if (isFilteringInteractive && isAutoFoldNoise) {
                 MorandiGreen
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -469,7 +525,7 @@ fun SettingsScreen(
                     subtitle = strings.itemAutoFoldSub,
                     isChecked = isAutoFoldNoise,
                     onCheckedChange = { userPreferenceSettings.setAutoFoldNoise(it) },
-                    enabled = isAiEngineEnabled
+                    enabled = isFilteringInteractive
                 )
 
                 SettingItemDivider()
@@ -477,12 +533,12 @@ fun SettingsScreen(
                 SettingItemBase(
                     title = strings.itemThreshold,
                     subtitle = currentThresholdDescription,
-                    enabled = isAiEngineEnabled && isAutoFoldNoise,
+                    enabled = isFilteringInteractive && isAutoFoldNoise,
                     trailingContent = {
                         SecondaryDropdown(
                             options = strings.thresholdOptions,
                             selectedOption = currentThresholdText,
-                            enabled = isAiEngineEnabled && isAutoFoldNoise,
+                            enabled = isFilteringInteractive && isAutoFoldNoise,
                             onOptionSelected = { selectedText ->
                                 val newIndex = strings.thresholdOptions.indexOf(selectedText)
                                 if (newIndex != -1) {
@@ -504,8 +560,8 @@ fun SettingsScreen(
                 SettingItemBase(
                     title = strings.itemPriorityRules,
                     subtitle = ruleSubText,
-                    enabled = isAiEngineEnabled,
-                    onClick = onOpenRuleManage,
+                    enabled = isFilteringInteractive,
+                    onClick = if (isFilteringInteractive) onOpenRuleManage else null,
                     trailingContent = {
                         Box(
                             modifier = Modifier
@@ -622,7 +678,10 @@ fun SettingsScreen(
             isExpanded = isDataExpanded,
             onExpandChange = { isDataExpanded = it }
         ) {
-            val archiveSubText = if (archivedSessionCount > 0) {
+            val canAccessArchiveVault = isMessageListeningEnabled || isDebugAllChannels
+            val archiveSubText = if (!canAccessArchiveVault) {
+                strings.archiveVaultLockedWhenListeningOff
+            } else if (archivedSessionCount > 0) {
                 strings.itemArchiveVaultSub.replace("%d", archivedSessionCount.toString())
             } else {
                 strings.itemArchiveVaultSubEmpty
@@ -632,7 +691,8 @@ fun SettingsScreen(
                 SettingItemBase(
                     title = strings.itemArchiveVault,
                     subtitle = archiveSubText,
-                    onClick = onOpenArchiveVault,
+                    enabled = canAccessArchiveVault,
+                    onClick = if (canAccessArchiveVault) onOpenArchiveVault else null,
                     trailingContent = {
                         Box(
                             modifier = Modifier
@@ -811,6 +871,88 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(96.dp))
+    }
+
+    pendingStageSwitch?.let { (targetPreset, unarchivedCount) ->
+        val stageTitle = targetPreset.resolveTitle(strings)
+        val stageDesc = targetPreset.resolveSubtitle(strings)
+        val promptTriageFirst = targetPreset.aiEnabled && unarchivedCount > 0
+        val bodyText = if (promptTriageFirst) {
+            String.format(
+                java.util.Locale.getDefault(),
+                strings.dialogStageSwitchBodyTemplate,
+                stageDesc,
+                unarchivedCount
+            )
+        } else {
+            String.format(
+                java.util.Locale.getDefault(),
+                strings.dialogStageSwitchBodyCleanTemplate,
+                stageDesc
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { pendingStageSwitch = null },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = String.format(
+                        java.util.Locale.getDefault(),
+                        strings.dialogStageSwitchTitleTemplate,
+                        stageTitle
+                    ),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = bodyText,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.3.sp, lineHeight = 19.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingStageSwitch = null
+                        userPreferenceSettings.applyCapabilitySwitches(
+                            usageTracking = targetPreset.usageTracking,
+                            messageListening = targetPreset.messageListening,
+                            aiEnabled = targetPreset.aiEnabled,
+                            trigger = "STAGE_PRESET_${targetPreset.name}"
+                        )
+                        val okMsg = String.format(
+                            java.util.Locale.getDefault(),
+                            strings.toastStageSwitchedTemplate,
+                            stageTitle
+                        )
+                        Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text(
+                        text = strings.dialogStageSwitchConfirm,
+                        color = targetPreset.accentColor(),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStageSwitch = null }) {
+                    Text(
+                        text = if (promptTriageFirst) {
+                            strings.dialogStageSwitchGoTriage
+                        } else {
+                            strings.dialogCancel
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        )
     }
 
     if (showKeepAliveGuideDialog) {

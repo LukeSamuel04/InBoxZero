@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.data.local.messages.ArchiveMethodCode
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.InterceptRule
@@ -54,6 +55,8 @@ private data class PinnedExpandedLock(
  */
 data class InboxUiState(
     val isLoading: Boolean = true,
+    val isUsageTrackingEnabled: Boolean = true,
+    val isMessageListeningEnabled: Boolean = true,
     val isAiEnabled: Boolean = true,
     val isAutoFoldEnabled: Boolean = true,
     val thresholdIndex: Int = UserPreferenceSettings.DEFAULT_THRESHOLD_INDEX,
@@ -74,6 +77,8 @@ data class InboxUiState(
 )
 
 private data class FilterPrefsSnapshot(
+    val isUsageTrackingEnabled: Boolean,
+    val isMessageListeningEnabled: Boolean,
     val isAiEnabled: Boolean,
     val isAutoFoldEnabled: Boolean,
     val thresholdIndex: Int,
@@ -141,14 +146,24 @@ class InboxViewModel(
         }
     }
 
+    private val capabilitySwitchesFlow = combine(
+        userPreferenceSettings.isUsageTrackingEnabled,
+        userPreferenceSettings.isMessageListeningEnabled,
+        userPreferenceSettings.isAiEngineEnabled
+    ) { isUsageEnabled, isMessageEnabled, isAiEnabled ->
+        Triple(isUsageEnabled, isMessageEnabled, isMessageEnabled && isAiEnabled)
+    }
+
     private val filterPrefsFlow = combine(
-        userPreferenceSettings.isAiEngineEnabled,
+        capabilitySwitchesFlow,
         userPreferenceSettings.isAutoFoldNoise,
         userPreferenceSettings.thresholdIndex,
         userPreferenceSettings.isHapticEnabled
-    ) { isAiEnabled, isAutoFold, thresholdIndex, isHaptic ->
+    ) { (isUsageEnabled, isMessageEnabled, isAiEnabled), isAutoFold, thresholdIndex, isHaptic ->
         val safeIdx = thresholdIndex.coerceIn(0, UserPreferenceSettings.MAX_THRESHOLD_INDEX)
         FilterPrefsSnapshot(
+            isUsageTrackingEnabled = isUsageEnabled,
+            isMessageListeningEnabled = isMessageEnabled,
             isAiEnabled = isAiEnabled,
             isAutoFoldEnabled = isAutoFold,
             thresholdIndex = safeIdx,
@@ -177,13 +192,35 @@ class InboxViewModel(
             }
         }
 
-        if (!prefs.isAiEnabled) {
+        if (!prefs.isMessageListeningEnabled) {
+            InboxUiState(
+                isLoading = false,
+                isUsageTrackingEnabled = prefs.isUsageTrackingEnabled,
+                isMessageListeningEnabled = false,
+                isAiEnabled = false,
+                isAutoFoldEnabled = prefs.isAutoFoldEnabled,
+                thresholdIndex = prefs.thresholdIndex,
+                thresholdScore = prefs.thresholdScore,
+                spamFoldThreshold = prefs.spamFoldThreshold,
+                isHapticEnabled = prefs.isHapticEnabled,
+                selectedCategoryTab = selectedTab,
+                expandedCardKey = null,
+                pendingSessions = emptyList(),
+                pendingMessageCount = 0,
+                activeGoldenSessions = emptyList(),
+                expiredGoldenSessions = emptyList(),
+                focusSessions = emptyList(),
+                foldedNoiseSessions = emptyList()
+            )
+        } else if (!prefs.isAiEnabled) {
             val chronoList = snapshot.allChronologicalSessions
                 .filterByTab()
                 .sortedByDescending { it.latestPostTime }
 
             InboxUiState(
                 isLoading = false,
+                isUsageTrackingEnabled = prefs.isUsageTrackingEnabled,
+                isMessageListeningEnabled = true,
                 isAiEnabled = false,
                 isAutoFoldEnabled = prefs.isAutoFoldEnabled,
                 thresholdIndex = prefs.thresholdIndex,
@@ -323,6 +360,8 @@ class InboxViewModel(
 
             InboxUiState(
                 isLoading = false,
+                isUsageTrackingEnabled = prefs.isUsageTrackingEnabled,
+                isMessageListeningEnabled = true,
                 isAiEnabled = true,
                 isAutoFoldEnabled = prefs.isAutoFoldEnabled,
                 thresholdIndex = prefs.thresholdIndex,
@@ -464,7 +503,10 @@ class InboxViewModel(
             _pinnedLock.value = null
         }
         viewModelScope.launch {
-            repository.archiveEvaluatedSessions(expiredIds)
+            repository.archiveEvaluatedSessions(
+                sessionIds = expiredIds,
+                archiveMethod = ArchiveMethodCode.EXPIRED_AUTH_CLEAR
+            )
         }
     }
 
@@ -475,7 +517,10 @@ class InboxViewModel(
             _pinnedLock.value = null
         }
         viewModelScope.launch {
-            repository.archiveEvaluatedSessions(noiseIds)
+            repository.archiveEvaluatedSessions(
+                sessionIds = noiseIds,
+                archiveMethod = ArchiveMethodCode.VAULT_BATCH_CLEAR
+            )
         }
     }
 

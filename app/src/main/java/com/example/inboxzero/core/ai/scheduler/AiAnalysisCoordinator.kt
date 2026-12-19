@@ -159,6 +159,10 @@ class AiAnalysisCoordinator(
         scope.launch {
             userPreferenceSettings.isAiEngineEnabled.collectLatest { enabled ->
                 if (enabled) {
+                    val enqueuedUnscored = repository.enqueueAllUnscoredActiveMessagesForAi()
+                    if (enqueuedUnscored > 0) {
+                        Log.i(TAG, "✨ AI 引擎开启，已将主看板 $enqueuedUnscored 条未归档无分留存消息排入自动补评队列")
+                    }
                     onRulesOrSessionOverrideChanged(targetSessionId = null)
                     sweepPendingDatabaseQueue()
                     sweepRecentDegradedSessions()
@@ -443,9 +447,12 @@ class AiAnalysisCoordinator(
 
         val enabledRules = ruleRepository?.getEnabledRulesSnapshot().orEmpty()
         val grouped = pendingEntities.groupBy { it.sessionId }
-        Log.i(TAG, "🔍 扫描发现 ${pendingEntities.size} 条待处理消息（归属 ${grouped.size} 个会话），开始排入推理队列")
+        val orderedEntries = grouped.entries.sortedByDescending { (_, msgs) ->
+            msgs.maxOfOrNull { it.postTime } ?: 0L
+        }
+        Log.i(TAG, "🔍 扫描发现 ${pendingEntities.size} 条待处理消息（归属 ${orderedEntries.size} 个会话），按最新优先排入推理队列")
 
-        grouped.forEach { (sessionId, sessionMsgs) ->
+        orderedEntries.forEach { (sessionId, sessionMsgs) ->
             val chronological = sessionMsgs.sortedBy { it.postTime }
             val hasAuth = chronological.any { msg ->
                 InstantNotificationDetector.hasSuspectedAuthSignal(

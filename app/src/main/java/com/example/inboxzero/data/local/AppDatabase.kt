@@ -15,6 +15,8 @@ import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
 import com.example.inboxzero.data.local.rawlogs.RawLogDao
 import com.example.inboxzero.data.local.rules.InterceptRuleEntity
 import com.example.inboxzero.data.local.rules.RuleDao
+import com.example.inboxzero.data.local.switches.CapabilitySwitchLogDao
+import com.example.inboxzero.data.local.switches.CapabilitySwitchLogEntity
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.repository.RuleRepository
@@ -24,9 +26,10 @@ import java.util.Locale
     entities = [
         MessageEntity::class,
         NotificationRawLogEntity::class,
-        InterceptRuleEntity::class
+        InterceptRuleEntity::class,
+        CapabilitySwitchLogEntity::class
     ],
-    version = 10, // v10：黑名单作用域包名隔离唯一键升级 + 早期单篇资讯标题黑名单无损收敛为 <App>的推送通知
+    version = 12, // v12：新增正交能力开关变更时间戳审计表 capability_switch_logs
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,6 +39,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun rawLogDao(): RawLogDao
 
     abstract fun ruleDao(): RuleDao
+
+    abstract fun capabilitySwitchLogDao(): CapabilitySwitchLogDao
 
     companion object {
         @Volatile
@@ -490,6 +495,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `messages` ADD COLUMN `archiveMethod` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `capability_switch_logs` (
+                        `segmentId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `switchedAt` INTEGER NOT NULL,
+                        `usageTrackingEnabled` INTEGER NOT NULL,
+                        `messageListeningEnabled` INTEGER NOT NULL,
+                        `aiEngineEnabled` INTEGER NOT NULL,
+                        `triggerSource` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_capability_switch_logs_switchedAt` ON `capability_switch_logs` (`switchedAt`)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             val appContext = context.applicationContext
             return INSTANCE ?: synchronized(this) {
@@ -498,7 +531,14 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "inboxzero_db"
                 )
-                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
 

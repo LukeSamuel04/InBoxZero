@@ -425,7 +425,7 @@ fun InboxSessionCard(
         latestRawText
     }
     val summaryDisplay = when {
-        isBaselineMode || session.isAnalyzing -> baseSummary
+        session.isAnalyzing -> baseSummary
         !isFoldedNoiseTier && (
             session.isPurePrivacyBlindBox ||
                 (session.hasUnreadPrivacyRedaction && session.isLatestMessagePrivacyRedacted)
@@ -734,6 +734,11 @@ fun InboxSessionCard(
                                     isInstantActive = isGoldenActive,
                                     isInstantExpired = isVisualInstantExpired,
                                     remainingSeconds = remainingSeconds
+                                )
+                            } else if (session.showPrivacyWarningBadge) {
+                                Text(
+                                    text = "⚠️",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
                                 )
                             }
                         }

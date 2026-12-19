@@ -10,6 +10,7 @@ import com.example.inboxzero.core.notificationlistening.parser.implementations.F
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.AiMetadata
+import com.example.inboxzero.data.local.messages.ArchiveMethodCode
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageDao
 import com.example.inboxzero.data.local.messages.MessageEntity
@@ -223,6 +224,7 @@ class MessageRepository(
         smartReplies: List<String> = emptyList(),
         isTimeSensitive: Boolean = false,
         expireAt: Long? = null,
+        isExpiredDemoted: Boolean = false,
         extractedCode: String? = null,
         resolvedCategoryCode: Int? = null
     ) {
@@ -244,6 +246,7 @@ class MessageRepository(
             smartRepliesRaw = serializedReplies,
             isTimeSensitive = isTimeSensitive,
             expireAt = expireAt,
+            isExpiredDemoted = isExpiredDemoted,
             extractedCode = extractedCode,
             resolvedCategoryCode = resolvedCategoryCode
         )
@@ -354,6 +357,25 @@ class MessageRepository(
 
     suspend fun getRecentSessionMessages(sessionId: String, limit: Int = 10): List<MessageEntity> {
         return messageDao.getRecentSessionMessages(sessionId, limit)
+    }
+
+    suspend fun getRecentArchivedSessionContext(
+        sessionId: String,
+        sinceMillis: Long,
+        beforeOrAtMillis: Long,
+        limit: Int
+    ): List<MessageEntity> {
+        if (limit <= 0) return emptyList()
+        return messageDao.getRecentArchivedSessionContext(
+            sessionId = sessionId,
+            sinceMillis = sinceMillis,
+            beforeOrAtMillis = beforeOrAtMillis,
+            limit = limit
+        )
+    }
+
+    suspend fun enqueueAllUnscoredActiveMessagesForAi(): Int {
+        return messageDao.enqueueAllUnscoredActiveMessagesForAi()
     }
 
     suspend fun countSessionMessagesSince(sessionId: String, sinceMillis: Long): Int {
@@ -635,6 +657,11 @@ class MessageRepository(
                     groupName = resolvedGroupName
                 )
 
+                val hasAnyEvaluatedScore = isInstantActive ||
+                    isCategory3PureBlindBox ||
+                    feedbackState == UserFeedbackState.CORRECTED ||
+                    chronologicalEntities.any { it.aiMetadata.urgencyScore != null }
+
                 InboxSession(
                     sessionId = sessionId,
                     packageName = latestEntity.packageName,
@@ -649,6 +676,7 @@ class MessageRepository(
                     senderId = latestEntity.senderInfo.senderId,
                     isAnalyzing = isPendingGroup,
                     isDegradedFallback = isDegradedFallback,
+                    hasEvaluatedScore = hasAnyEvaluatedScore,
                     urgencyScore = effectiveScore,
                     aiScore = effectiveAiScore,
                     spamConfidence = effectiveSpamConfidence,
@@ -746,33 +774,66 @@ class MessageRepository(
         messageDao.markPendingSessionAsRead(sessionId)
     }
 
-    suspend fun archiveSession(sessionId: String) {
-        messageDao.archiveSession(sessionId)
+    suspend fun archiveSession(
+        sessionId: String,
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    ) {
+        messageDao.archiveSession(sessionId = sessionId, archiveMethod = archiveMethod)
     }
 
-    suspend fun archiveEvaluatedSession(sessionId: String) {
-        messageDao.archiveEvaluatedSession(sessionId)
+    suspend fun archiveEvaluatedSession(
+        sessionId: String,
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    ) {
+        messageDao.archiveEvaluatedSession(sessionId = sessionId, archiveMethod = archiveMethod)
     }
 
-    suspend fun archivePendingSession(sessionId: String) {
-        messageDao.archivePendingSession(sessionId)
+    suspend fun archivePendingSession(
+        sessionId: String,
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    ) {
+        messageDao.archivePendingSession(sessionId = sessionId, archiveMethod = archiveMethod)
     }
 
-    suspend fun archiveSessions(sessionIds: List<String>) {
+    suspend fun archiveSessions(
+        sessionIds: List<String>,
+        archiveMethod: Int = ArchiveMethodCode.MANUAL_SWIPE
+    ) {
         if (sessionIds.isNotEmpty()) {
-            messageDao.archiveSessions(sessionIds)
+            messageDao.archiveSessions(sessionIds = sessionIds, archiveMethod = archiveMethod)
         }
     }
 
-    suspend fun archiveEvaluatedSessions(sessionIds: List<String>) {
+    suspend fun archiveEvaluatedSessions(
+        sessionIds: List<String>,
+        archiveMethod: Int = ArchiveMethodCode.VAULT_BATCH_CLEAR
+    ) {
         if (sessionIds.isNotEmpty()) {
-            messageDao.archiveEvaluatedSessions(sessionIds)
+            messageDao.archiveEvaluatedSessions(sessionIds = sessionIds, archiveMethod = archiveMethod)
         }
+    }
+
+    suspend fun countActiveUnarchivedSessions(): Int {
+        return messageDao.countActiveUnarchivedSessions()
+    }
+
+    /**
+     * 切换工作模式时的通用台面清场归档（与任何具体实验阶段命名解耦）：
+     * 将当前主看板全部未归档存量会话安全收进历史归档库并标记 `MODE_SWITCH_RESET`，确保新模式从干净台面起跑。
+     */
+    suspend fun archiveAllActiveSessionsForModeTransition(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        return messageDao.archiveAllActiveMessagesForModeSwitch(
+            archivedAt = nowMillis,
+            archiveMethod = ArchiveMethodCode.MODE_SWITCH_RESET
+        )
     }
 
     /**
      * 取消归档并将会话恢复回首页看板：
-     * 若恢复的消息此前在待处理态 (`aiProcessStatus == 0`) 就被提前归档，且当前处于 AI 开启模式，自动触发调度器补算。
+     * - 若恢复的消息此前在待处理态 (`aiProcessStatus == 0`) 就被提前归档，或是在无 AI 阶段入库的无分消息 (`urgencyScore == null`)，
+     *   且当前已开启 AI 分析，自动排入推理调度器补算真实评分与摘要，杜绝回流展示默认 50 分假徽章。
      */
     suspend fun restoreArchivedSession(sessionId: String) {
         val now = System.currentTimeMillis()
@@ -785,12 +846,26 @@ class MessageRepository(
 
         val isAiEnabled = userPreferenceSettings?.isAiEngineEnabled?.value ?: true
         if (isAiEnabled) {
-            val pendingAfterRestore = messageDao.getRecentSessionMessages(sessionId, limit = 5)
-                .firstOrNull { it.aiMetadata.aiProcessStatus == 0 }
+            val recentActive = messageDao.getRecentSessionMessages(sessionId, limit = 5)
+            val pendingAfterRestore = recentActive.firstOrNull { it.aiMetadata.aiProcessStatus == 0 }
             if (pendingAfterRestore != null) {
                 onPendingMessageInserted?.invoke(sessionId, mapToModel(pendingAfterRestore))
             } else {
-                onSessionRuleRefreshRequested?.invoke(sessionId)
+                val unscoredLatest = recentActive.firstOrNull()
+                    ?.takeIf { recentActive.none { row -> row.aiMetadata.urgencyScore != null } }
+                if (unscoredLatest != null) {
+                    messageDao.markUnscoredMessagePendingForAi(unscoredLatest.id)
+                    onPendingMessageInserted?.invoke(
+                        sessionId,
+                        mapToModel(
+                            unscoredLatest.copy(
+                                aiMetadata = unscoredLatest.aiMetadata.copy(aiProcessStatus = 0)
+                            )
+                        )
+                    )
+                } else {
+                    onSessionRuleRefreshRequested?.invoke(sessionId)
+                }
             }
         }
     }

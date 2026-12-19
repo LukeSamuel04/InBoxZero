@@ -218,7 +218,36 @@ data class PrefsAndDataStrings(
     val dialogClearMessage: String,
     val dialogConfirm: String,
     val dialogCancel: String,
-    val toastDbCleared: String
+    val toastDbCleared: String,
+    val sectionStudyStage: String,
+    val summaryStudyStageSub: String,
+    val stageBadgeA: String,
+    val stageBadgeB: String,
+    val stageBadgeC: String,
+    val stageBadgeCustom: String,
+    val stageTitleA: String,
+    val stageSubA: String,
+    val stageTitleB: String,
+    val stageSubB: String,
+    val stageTitleC: String,
+    val stageSubC: String,
+    val devRawSwitchesHeader: String,
+    val switchUsageTrackingTitle: String,
+    val switchUsageTrackingSub: String,
+    val switchMessageListeningTitle: String,
+    val switchMessageListeningSub: String,
+    val switchAiAnalysisTitle: String,
+    val switchAiAnalysisSub: String,
+    val dialogStageSwitchTitleTemplate: String,
+    val dialogStageSwitchBodyTemplate: String,
+    val dialogStageSwitchBodyCleanTemplate: String,
+    val dialogStageSwitchConfirm: String,
+    val dialogStageSwitchGoTriage: String,
+    val toastStageSwitchedTemplate: String,
+    val aiPreconfigStandbyNotice: String,
+    val aiSummaryLeftStandby: String,
+    val aiSummaryRightStandby: String,
+    val archiveVaultLockedWhenListeningOff: String
 )
 
 data class AnalyticsStrings(
@@ -232,6 +261,7 @@ data class AnalyticsStrings(
     val insightDonutSummaryLeft: List<String>,
     val insightDonutSummaryRight: List<String>,
     val insightCenterTitleCount: String,
+    val insightCenterTitleAggregated: String,
     val insightCenterTitleTime: String,
     val insightUnitCount: String,
     val insightUnitMin: String,
@@ -251,7 +281,10 @@ data class AnalyticsStrings(
     val insightBarAvgPrefix: String,
     val insightTodayShort: String,
     val insightEmptyHint: String,
-    val weekDaysShort: List<String>
+    val weekDaysShort: List<String>,
+    val insightListeningOffBadge: String,
+    val insightListeningOffTitle: String,
+    val insightListeningOffBody: String
 )
 
 data class InboxStrings(
@@ -300,7 +333,10 @@ data class InboxStrings(
     val inboxBtnLoadOlderViewportTemplate: String,
     val inboxLabelReachedEarliestTemplate: String,
     val inboxPrivacyHiddenPrompt: String,
-    val inboxPrivacyHiddenSuffix: String
+    val inboxPrivacyHiddenSuffix: String,
+    val inboxListeningOffBadge: String,
+    val inboxListeningOffTitle: String,
+    val inboxListeningOffBody: String
 )
 
 data class ArchiveStrings(
@@ -604,6 +640,35 @@ data class AppStrings(
     val dialogConfirm: String get() = prefsAndData.dialogConfirm
     val dialogCancel: String get() = prefsAndData.dialogCancel
     val toastDbCleared: String get() = prefsAndData.toastDbCleared
+    val sectionStudyStage: String get() = prefsAndData.sectionStudyStage
+    val summaryStudyStageSub: String get() = prefsAndData.summaryStudyStageSub
+    val stageBadgeA: String get() = prefsAndData.stageBadgeA
+    val stageBadgeB: String get() = prefsAndData.stageBadgeB
+    val stageBadgeC: String get() = prefsAndData.stageBadgeC
+    val stageBadgeCustom: String get() = prefsAndData.stageBadgeCustom
+    val stageTitleA: String get() = prefsAndData.stageTitleA
+    val stageSubA: String get() = prefsAndData.stageSubA
+    val stageTitleB: String get() = prefsAndData.stageTitleB
+    val stageSubB: String get() = prefsAndData.stageSubB
+    val stageTitleC: String get() = prefsAndData.stageTitleC
+    val stageSubC: String get() = prefsAndData.stageSubC
+    val devRawSwitchesHeader: String get() = prefsAndData.devRawSwitchesHeader
+    val switchUsageTrackingTitle: String get() = prefsAndData.switchUsageTrackingTitle
+    val switchUsageTrackingSub: String get() = prefsAndData.switchUsageTrackingSub
+    val switchMessageListeningTitle: String get() = prefsAndData.switchMessageListeningTitle
+    val switchMessageListeningSub: String get() = prefsAndData.switchMessageListeningSub
+    val switchAiAnalysisTitle: String get() = prefsAndData.switchAiAnalysisTitle
+    val switchAiAnalysisSub: String get() = prefsAndData.switchAiAnalysisSub
+    val dialogStageSwitchTitleTemplate: String get() = prefsAndData.dialogStageSwitchTitleTemplate
+    val dialogStageSwitchBodyTemplate: String get() = prefsAndData.dialogStageSwitchBodyTemplate
+    val dialogStageSwitchBodyCleanTemplate: String get() = prefsAndData.dialogStageSwitchBodyCleanTemplate
+    val dialogStageSwitchConfirm: String get() = prefsAndData.dialogStageSwitchConfirm
+    val dialogStageSwitchGoTriage: String get() = prefsAndData.dialogStageSwitchGoTriage
+    val toastStageSwitchedTemplate: String get() = prefsAndData.toastStageSwitchedTemplate
+    val aiPreconfigStandbyNotice: String get() = prefsAndData.aiPreconfigStandbyNotice
+    val aiSummaryLeftStandby: String get() = prefsAndData.aiSummaryLeftStandby
+    val aiSummaryRightStandby: String get() = prefsAndData.aiSummaryRightStandby
+    val archiveVaultLockedWhenListeningOff: String get() = prefsAndData.archiveVaultLockedWhenListeningOff
     val insightSectionBaseMetrics: String get() = analytics.insightSectionBaseMetrics
     val insightFoldRateTitle: String get() = analytics.insightFoldRateTitle
     val insightFoldRateSub: String get() = analytics.insightFoldRateSub
@@ -614,6 +679,7 @@ data class AppStrings(
     val insightDonutSummaryLeft: List<String> get() = analytics.insightDonutSummaryLeft
     val insightDonutSummaryRight: List<String> get() = analytics.insightDonutSummaryRight
     val insightCenterTitleCount: String get() = analytics.insightCenterTitleCount
+    val insightCenterTitleAggregated: String get() = analytics.insightCenterTitleAggregated
     val insightCenterTitleTime: String get() = analytics.insightCenterTitleTime
     val insightUnitCount: String get() = analytics.insightUnitCount
     val insightUnitMin: String get() = analytics.insightUnitMin
@@ -634,6 +700,9 @@ data class AppStrings(
     val insightTodayShort: String get() = analytics.insightTodayShort
     val insightEmptyHint: String get() = analytics.insightEmptyHint
     val weekDaysShort: List<String> get() = analytics.weekDaysShort
+    val insightListeningOffBadge: String get() = analytics.insightListeningOffBadge
+    val insightListeningOffTitle: String get() = analytics.insightListeningOffTitle
+    val insightListeningOffBody: String get() = analytics.insightListeningOffBody
     val inboxStatusAiActive: String get() = inbox.inboxStatusAiActive
     val inboxStatusBaseline: String get() = inbox.inboxStatusBaseline
     val inboxStatusThresholdPrefix: String get() = inbox.inboxStatusThresholdPrefix
@@ -680,6 +749,9 @@ data class AppStrings(
     val inboxLabelReachedEarliestTemplate: String get() = inbox.inboxLabelReachedEarliestTemplate
     val inboxPrivacyHiddenPrompt: String get() = inbox.inboxPrivacyHiddenPrompt
     val inboxPrivacyHiddenSuffix: String get() = inbox.inboxPrivacyHiddenSuffix
+    val inboxListeningOffBadge: String get() = inbox.inboxListeningOffBadge
+    val inboxListeningOffTitle: String get() = inbox.inboxListeningOffTitle
+    val inboxListeningOffBody: String get() = inbox.inboxListeningOffBody
     val inboxTopPillAiPrefix: String get() = archive.inboxTopPillAiPrefix
     val inboxTopPillArchiveTemplate: String get() = archive.inboxTopPillArchiveTemplate
     val inboxBtnOpenArchiveVault: String get() = archive.inboxBtnOpenArchiveVault
@@ -1011,7 +1083,36 @@ val ZhStrings = AppStrings(
         dialogClearMessage = "此操作将物理删除 messages 表中已收集的所有历史通知与 AI 评分记录，且无法恢复。\n\n在 User Study 实验进行期间请勿轻易执行。",
         dialogConfirm = "确认清空",
         dialogCancel = "取消",
-        toastDbCleared = "✅ 本地消息数据库已彻底清空"
+        toastDbCleared = "✅ 本地消息数据库已彻底清空",
+        sectionStudyStage = "实验阶段与功能模式",
+        summaryStudyStageSub = "按研究阶段一键同步采集、消息聚合与 AI 能力",
+        stageBadgeA = "阶段 A · 基线",
+        stageBadgeB = "阶段 B · 仅聚合",
+        stageBadgeC = "阶段 C · AI 智能",
+        stageBadgeCustom = "自定义组合",
+        stageTitleA = "阶段 A：日常习惯基线",
+        stageSubA = "仅记录应用使用统计，不监听与展示通知卡片（请照常使用手机系统通知栏）",
+        stageTitleB = "阶段 B：仅消息聚合",
+        stageSubB = "开启跨应用时间序会话聚合，不启用 AI 评分、摘要与低优折叠",
+        stageTitleC = "阶段 C：AI 智能减负",
+        stageSubC = "开启会话聚合 + 大模型紧急度分级、一句话冷静摘要与低优自动折叠",
+        devRawSwitchesHeader = "开发者底层独立能力开关（自由组合）",
+        switchUsageTrackingTitle = "1. 监听用户应用操作",
+        switchUsageTrackingSub = "记录屏幕解锁、各应用停留时长与看板交互行为",
+        switchMessageListeningTitle = "2. 监听系统通知消息",
+        switchMessageListeningSub = "拦截系统新通知并在看板中聚合成会话卡片",
+        switchAiAnalysisTitle = "3. 启用 AI 语义分析",
+        switchAiAnalysisSub = "调用大模型执行紧急度评分、冷静摘要与杂音收纳（需开启消息监听）",
+        dialogStageSwitchTitleTemplate = "切换至「%s」？",
+        dialogStageSwitchBodyTemplate = "%1\$s\n\n切换前建议您先回到看板，将已处理完的消息归档。当前看板保留的 %2\$d 个未归档会话不会丢失，确认切换后将由 AI 自动补充评分、总结与低优折叠。请仅在研究者通知切换阶段时执行。",
+        dialogStageSwitchBodyCleanTemplate = "%s\n\n系统将同步更新功能开关并在时间戳审计表中记录本次阶段切换（已有消息与评分记录完整保留）。请仅在研究者通知切换阶段时执行。",
+        dialogStageSwitchConfirm = "确认切换",
+        dialogStageSwitchGoTriage = "先去归档整理",
+        toastStageSwitchedTemplate = "✅ 已切换至 %s",
+        aiPreconfigStandbyNotice = "当前模式未启用实时 AI 评分；您仍可在此提前填写并测活云端 API 密钥，切入阶段 C 后即刻生效。",
+        aiSummaryLeftStandby = "实时评分未启用 · 可提前配置并测活密钥",
+        aiSummaryRightStandby = "待机预配",
+        archiveVaultLockedWhenListeningOff = "当前未开启通知消息监听，历史归档库已暂停访问"
     ),
     analytics = AnalyticsStrings(
         insightSectionBaseMetrics = "核心减负指标 (BASE METRICS)",
@@ -1032,6 +1133,7 @@ val ZhStrings = AppStrings(
             "%1\$s占 %2\$s"
         ),
         insightCenterTitleCount = "已评估通知",
+        insightCenterTitleAggregated = "已聚合通知",
         insightCenterTitleTime = "实测处理耗时",
         insightUnitCount = "条",
         insightUnitMin = "min",
@@ -1051,7 +1153,10 @@ val ZhStrings = AppStrings(
         insightBarAvgPrefix = "日均",
         insightTodayShort = "今日",
         insightEmptyHint = "暂无统计记录，接收并在看板浏览通知后实时生成",
-        weekDaysShort = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+        weekDaysShort = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日"),
+        insightListeningOffBadge = "● 通知消息监听未启用",
+        insightListeningOffTitle = "看板通知统计当前未启用",
+        insightListeningOffBody = "当前处于静默记录状态，系统不会拦截或统计通知消息卡片。开启通知监听后，此处将实时展示各来源通知构成与看板审阅时长趋势。"
     ),
     inbox = InboxStrings(
         inboxStatusAiActive = "● AI 降噪守护中",
@@ -1099,7 +1204,10 @@ val ZhStrings = AppStrings(
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · 点击加载更早消息",
         inboxLabelReachedEarliestTemplate = "— 已到最早记录 · 共 %d 条 —",
         inboxPrivacyHiddenPrompt = "该消息被系统隐藏，请前往查看",
-        inboxPrivacyHiddenSuffix = "（含被系统隐藏消息，请前往查看）"
+        inboxPrivacyHiddenSuffix = "（含被系统隐藏消息，请前往查看）",
+        inboxListeningOffBadge = "● 通知消息聚合未启用",
+        inboxListeningOffTitle = "当前仅记录日常屏幕使用习惯",
+        inboxListeningOffBody = "当前阶段未开启系统通知聚合，看板不会接收或展示任何通知卡片。请像平时一样直接使用手机系统自带通知栏与各软件，保持应用在后台运行即可。"
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI 降噪 ",
@@ -1431,7 +1539,36 @@ val EnStrings = AppStrings(
         dialogClearMessage = "This will permanently delete all intercepted notifications and AI scores in the 'messages' table. This action cannot be undone.\n\nPlease do not clear during an active User Study.",
         dialogConfirm = "Clear All",
         dialogCancel = "Cancel",
-        toastDbCleared = "✅ Local message database cleared"
+        toastDbCleared = "✅ Local message database cleared",
+        sectionStudyStage = "Study Stage & Operating Mode",
+        summaryStudyStageSub = "Sync usage logging, notification aggregation & AI triage",
+        stageBadgeA = "Stage A · Baseline",
+        stageBadgeB = "Stage B · Aggregation",
+        stageBadgeC = "Stage C · AI Triage",
+        stageBadgeCustom = "Custom Switches",
+        stageTitleA = "Stage A: Native Habit Baseline",
+        stageSubA = "Logs app usage stats only; notification listening & cards are disabled",
+        stageTitleB = "Stage B: Aggregation Only",
+        stageSubB = "Chronological cross-app session aggregation without AI scoring or folding",
+        stageTitleC = "Stage C: AI Semantic Triage",
+        stageSubC = "Session aggregation + LLM urgency scoring, calm summaries & noise folding",
+        devRawSwitchesHeader = "Developer Orthogonal Capability Switches",
+        switchUsageTrackingTitle = "1. Track App & UI Usage",
+        switchUsageTrackingSub = "Record screen unlocks, app foreground stays & inbox actions",
+        switchMessageListeningTitle = "2. Listen to Notifications",
+        switchMessageListeningSub = "Capture incoming OS notifications into aggregated inbox sessions",
+        switchAiAnalysisTitle = "3. Enable AI Semantic Analysis",
+        switchAiAnalysisSub = "Run LLM urgency scoring, calm summaries & noise vault (requires #2)",
+        dialogStageSwitchTitleTemplate = "Switch to \"%s\"?",
+        dialogStageSwitchBodyTemplate = "%1\$s\n\nBefore switching, please archive any completed items on your board. Your %2\$d remaining unarchived sessions will stay intact and automatically receive AI urgency scores, summaries, and noise folding.",
+        dialogStageSwitchBodyCleanTemplate = "%s\n\nCapability switches will update immediately and this transition timestamp will be recorded (existing messages and scores remain intact).",
+        dialogStageSwitchConfirm = "Confirm Switch",
+        dialogStageSwitchGoTriage = "Archive Completed First",
+        toastStageSwitchedTemplate = "✅ Switched to %s",
+        aiPreconfigStandbyNotice = "Real-time AI scoring is currently inactive; you can still pre-configure and verify your Cloud API key here in advance.",
+        aiSummaryLeftStandby = "Live AI inactive · Pre-configure & verify key",
+        aiSummaryRightStandby = "Standby",
+        archiveVaultLockedWhenListeningOff = "Archive Vault is paused while notification listening is disabled"
     ),
     analytics = AnalyticsStrings(
         insightSectionBaseMetrics = "BASE METRICS",
@@ -1452,6 +1589,7 @@ val EnStrings = AppStrings(
             "%1\$s %2\$s"
         ),
         insightCenterTitleCount = "Evaluated",
+        insightCenterTitleAggregated = "Aggregated",
         insightCenterTitleTime = "Measured Time",
         insightUnitCount = "msgs",
         insightUnitMin = "min",
@@ -1471,7 +1609,10 @@ val EnStrings = AppStrings(
         insightBarAvgPrefix = "Avg",
         insightTodayShort = "Today",
         insightEmptyHint = "No records yet; updates live as you triage notifications",
-        weekDaysShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        weekDaysShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+        insightListeningOffBadge = "● Notification Listening Off",
+        insightListeningOffTitle = "Notification Insights Paused",
+        insightListeningOffBody = "Notification capture is currently disabled. Once notification listening is enabled, source breakdown and inbox viewing trends will appear here."
     ),
     inbox = InboxStrings(
         inboxStatusAiActive = "● AI Shield Active",
@@ -1519,7 +1660,10 @@ val EnStrings = AppStrings(
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tap to load earlier",
         inboxLabelReachedEarliestTemplate = "— Earliest message · %d total —",
         inboxPrivacyHiddenPrompt = "Message hidden by system; open app to view",
-        inboxPrivacyHiddenSuffix = " (contains hidden message; open app to view)"
+        inboxPrivacyHiddenSuffix = " (contains hidden message; open app to view)",
+        inboxListeningOffBadge = "● Notification Aggregation Off",
+        inboxListeningOffTitle = "Recording Native Screen Habits Only",
+        inboxListeningOffBody = "Notification aggregation is turned off in this mode, so no cards are shown here. Please use your phone's native notification shade and apps as usual while keeping InboxZero running in the background."
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI Triage ",
@@ -1851,7 +1995,36 @@ val SvStrings = AppStrings(
         dialogClearMessage = "Detta raderar permanent alla sparade aviseringar och AI-poäng i tabellen 'messages'. Åtgärden kan inte ångras.\n\nRensa inte under pågående användarstudie.",
         dialogConfirm = "Rensa allt",
         dialogCancel = "Avbryt",
-        toastDbCleared = "✅ Den lokala databasen har rensats"
+        toastDbCleared = "✅ Den lokala databasen har rensats",
+        sectionStudyStage = "Studiefas & Driftläge",
+        summaryStudyStageSub = "Synkronisera användningslogg, aggregering & AI-analys",
+        stageBadgeA = "Fas A · Baslinje",
+        stageBadgeB = "Fas B · Aggregering",
+        stageBadgeC = "Fas C · AI-analys",
+        stageBadgeCustom = "Anpassat läge",
+        stageTitleA = "Fas A: Naturlig baslinje",
+        stageSubA = "Loggar endast appanvändning; ingen aviseringsinsamling eller kortvy",
+        stageTitleB = "Fas B: Endast aggregering",
+        stageSubB = "Kronologisk samtalsaggregering utan AI-poäng eller brusvikning",
+        stageTitleC = "Fas C: AI-driven prioritering",
+        stageSubC = "Samtalsaggregering + LLM-brådskepoäng, lugna sammanfattningar & brusfack",
+        devRawSwitchesHeader = "Fristående utvecklarreglage",
+        switchUsageTrackingTitle = "1. Logga appanvändning",
+        switchUsageTrackingSub = "Spela in skärmupplåsningar, apptider & interaktioner",
+        switchMessageListeningTitle = "2. Lyssna på aviseringar",
+        switchMessageListeningSub = "Fånga systemaviseringar och samla dem i inkorgen",
+        switchAiAnalysisTitle = "3. Aktivera AI-semantisk analys",
+        switchAiAnalysisSub = "Kör LLM-prioritering, sammanfattning & brusvikning (kräver #2)",
+        dialogStageSwitchTitleTemplate = "Byt till \"%s\"?",
+        dialogStageSwitchBodyTemplate = "%1\$s\n\nArkivera gärna färdiga ärenden i inkorgen före bytet. Dina %2\$d kvarvarande aktiva samtal behålls och får automatiskt AI-poäng, sammanfattningar och brusvikning.",
+        dialogStageSwitchBodyCleanTemplate = "%s\n\nFunktionsreglagen uppdateras direkt och tidsstämpeln sparas i loggtabellen (befintliga meddelanden och poäng behålls).",
+        dialogStageSwitchConfirm = "Bekräfta byte",
+        dialogStageSwitchGoTriage = "Ordna inkorg först",
+        toastStageSwitchedTemplate = "✅ Bytte till %s",
+        aiPreconfigStandbyNotice = "AI-poängsättning är inaktiv i nuvarande fas; du kan ändå förkonfigurera och testa din moln-API-nyckel här.",
+        aiSummaryLeftStandby = "Realtids-AI inaktiv · Förkonfigurera nyckel",
+        aiSummaryRightStandby = "Viloläge",
+        archiveVaultLockedWhenListeningOff = "Arkivet är pausat när aviseringslyssning är avstängd"
     ),
     analytics = AnalyticsStrings(
         insightSectionBaseMetrics = "BASMÅTT (BASE METRICS)",
@@ -1872,6 +2045,7 @@ val SvStrings = AppStrings(
             "%1\$s %2\$s"
         ),
         insightCenterTitleCount = "Utvärderade",
+        insightCenterTitleAggregated = "Samlade",
         insightCenterTitleTime = "Uppmätt tid",
         insightUnitCount = "st",
         insightUnitMin = "min",
@@ -1891,7 +2065,10 @@ val SvStrings = AppStrings(
         insightBarAvgPrefix = "Snitt",
         insightTodayShort = "Idag",
         insightEmptyHint = "Inga poster ännu; uppdateras i realtid vid användning",
-        weekDaysShort = listOf("Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön")
+        weekDaysShort = listOf("Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"),
+        insightListeningOffBadge = "● Aviseringslyssning av",
+        insightListeningOffTitle = "Aviseringsstatistik är pausad",
+        insightListeningOffBody = "Aviseringsinsamling är avstängd i det här läget. När aviseringslyssning aktiveras visas plattformsfördelning och tidstrender här."
     ),
     inbox = InboxStrings(
         inboxStatusAiActive = "● AI-skydd aktivt",
@@ -1939,7 +2116,10 @@ val SvStrings = AppStrings(
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tryck för äldre",
         inboxLabelReachedEarliestTemplate = "— Äldsta meddelandet · %d totalt —",
         inboxPrivacyHiddenPrompt = "Meddelandet döljs av systemet; öppna appen för att visa",
-        inboxPrivacyHiddenSuffix = " (innehåller dolt meddelande; öppna appen)"
+        inboxPrivacyHiddenSuffix = " (innehåller dolt meddelande; öppna appen)",
+        inboxListeningOffBadge = "● Aviseringsaggregering av",
+        inboxListeningOffTitle = "Loggar endast naturlig skärmanvändning",
+        inboxListeningOffBody = "Aviseringsaggregering är avstängd i denna fas och inga kort visas här. Använd telefonens vanliga aviseringsfält och appar som vanligt och låt InboxZero köra i bakgrunden."
     ),
     archive = ArchiveStrings(
         inboxTopPillAiPrefix = "AI-filter ",

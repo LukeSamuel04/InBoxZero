@@ -85,6 +85,7 @@ import com.example.inboxzero.ui.theme.MorandiBlue
 import com.example.inboxzero.ui.theme.MorandiGoldDeep
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiPurple
+import com.example.inboxzero.ui.theme.MorandiTeal
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -156,7 +157,10 @@ fun InboxScreen(
     val latestUiState by rememberUpdatedState(uiState)
     val latestExpiredExpanded by rememberUpdatedState(isExpiredAuthExpanded)
     val latestNoiseExpanded by rememberUpdatedState(isNoiseVaultExpanded)
-    val isTelemetryActive = isInboxVisible && isLifecycleResumed
+    val isTelemetryActive = isInboxVisible &&
+        isLifecycleResumed &&
+        uiState.isUsageTrackingEnabled &&
+        uiState.isMessageListeningEnabled
 
     fun sampleActiveDwellSlice() {
         val now = SystemClock.elapsedRealtime()
@@ -209,6 +213,10 @@ fun InboxScreen(
     }
 
     fun flushPendingDwellToDb(boostedSessionId: String? = null, minActionFloorMs: Long = 0L) {
+        if (!latestUiState.isUsageTrackingEnabled || !latestUiState.isMessageListeningEnabled) {
+            pendingDwellMap.clear()
+            return
+        }
         if (isTelemetryActive) {
             sampleActiveDwellSlice()
         }
@@ -248,7 +256,9 @@ fun InboxScreen(
     DisposableEffect(isTelemetryActive) {
         onDispose {
             if (pendingDwellMap.isNotEmpty()) {
-                viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+                if (latestUiState.isUsageTrackingEnabled && latestUiState.isMessageListeningEnabled) {
+                    viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+                }
                 pendingDwellMap.clear()
             }
         }
@@ -479,6 +489,56 @@ fun InboxScreen(
             val moreSuffix = if (uiState.foldedNoiseSessions.size > 3) "…" else ""
             "${strings.inboxVaultPeekPrefix}$topNames$moreSuffix"
         }
+    }
+
+    if (!uiState.isMessageListeningEnabled) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MorandiTeal.copy(alpha = 0.13f))
+                            .border(0.8.dp, MorandiTeal.copy(alpha = 0.42f), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 4.5.dp)
+                    ) {
+                        Text(
+                            text = strings.inboxListeningOffBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MorandiTeal
+                        )
+                    }
+
+                    Text(
+                        text = strings.inboxListeningOffTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = strings.inboxListeningOffBody,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.8.sp, lineHeight = 19.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+        return
     }
 
     Box(

@@ -860,8 +860,11 @@ class OpenAiCompatibleClient(
             latest.senderInfo.messageType != 2 &&
             distinctSenders.size <= 1
 
-        val strictlyUnread = effectiveMessages.filter { !it.interactionState.isRead }
-        val unreadOrLatest = strictlyUnread.ifEmpty { listOf(effectiveMessages.last()) }
+        // 仅从未归档活跃消息中计算未读信号与个人 @我 提权，杜绝跨归档只读滑动窗口中的历史未双击已归档 @我 泄漏到本轮新消息
+        val activeEffectiveMessages = effectiveMessages.filter { !it.interactionState.isArchived }
+            .ifEmpty { listOf(effectiveMessages.last()) }
+        val strictlyUnread = activeEffectiveMessages.filter { !it.interactionState.isRead }
+        val unreadOrLatest = strictlyUnread.ifEmpty { listOf(activeEffectiveMessages.last()) }
         val hasOsLowChannelSignal = !isEmailSession &&
             latest.senderInfo.messageType == 3 &&
             unreadOrLatest.all { FeedAndServiceParser.hasOsLowChannelMarker(it.senderInfo.senderId) }
@@ -885,7 +888,11 @@ class OpenAiCompatibleClient(
         }
 
         val timeline = effectiveMessages.joinToString("\n") { msg ->
-            val stateWord = if (msg.aiMetadata.aiProcessStatus == 0) "NEW" else "CONTEXT"
+            val stateWord = if (!msg.interactionState.isArchived && msg.aiMetadata.aiProcessStatus == 0) {
+                "NEW"
+            } else {
+                "CONTEXT"
+            }
             val timePart = formatPromptTimeIfValid(msg.postTime, zoneId)
             val tag = if (timePart != null) "[$stateWord $timePart]" else "[$stateWord]"
 

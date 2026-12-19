@@ -77,7 +77,7 @@ import com.example.inboxzero.ui.theme.MorandiTeal
 @Composable
 fun AiModelEndpointPanel(
     isAiEngineEnabled: Boolean,
-    onAiEngineEnabledChange: (Boolean) -> Unit,
+    onAiEngineEnabledChange: (Boolean) -> Unit = {},
     visibleChannels: List<AiEndpointChannel>,
     selectedChannel: AiEndpointChannel,
     onChannelSelected: (AiEndpointChannel) -> Unit,
@@ -152,25 +152,36 @@ fun AiModelEndpointPanel(
     )
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // 1. AI 引擎总闸开关
-        SettingSwitchItem(
-            title = strings.itemAiEngine,
-            subtitle = if (isAiEngineEnabled) strings.itemAiEngineSubOn else strings.itemAiEngineSubOff,
-            isChecked = isAiEngineEnabled,
-            onCheckedChange = onAiEngineEnabledChange,
-            usePrimarySwitch = true,
-            thumbIcon = Icons.Filled.AutoAwesome
-        )
-
-        // 2. 开启状态下平滑展开一体化算力与模型内聚子舱
+        // 1. 当实时 AI 分析尚未启用（如阶段 A / B）时，顶部提示可提前预填并测活云端 API 密钥，不再隐藏下方配置子舱
         AnimatedVisibility(
-            visible = isAiEngineEnabled,
+            visible = !isAiEngineEnabled,
             enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
             exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                SettingItemDivider()
-                Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MorandiTeal.copy(alpha = 0.11f))
+                    .border(
+                        width = 0.8.dp,
+                        color = MorandiTeal.copy(alpha = 0.38f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = strings.aiPreconfigStandbyNotice,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.8.sp, lineHeight = 16.5.sp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+                )
+            }
+        }
+
+        // 2. 常驻展示一体化算力与模型内聚子舱（支持首日阶段 A 提前配置并测活云端 API 密钥）
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier
@@ -605,7 +616,6 @@ fun AiModelEndpointPanel(
                     }
                 )
             }
-        }
     }
 }
 
