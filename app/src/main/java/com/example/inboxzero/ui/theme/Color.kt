@@ -62,6 +62,14 @@ val MorandiPurple = Color(0xFFB5A8C2) // 莫兰迪丁香紫：用于社交娱乐
 val MorandiTeal = Color(0xFF94B4B4)   // 莫兰迪雾霾青：用于系统通知、工具类平台或耗时对比序列
 val MorandiSlate = Color(0xFFB8C2CC)  // 莫兰迪暖岩灰：用于图表中的“其他 (Others)”汇总扇区或未选中态柱体
 
+// 暖燕麦亚麻色：专用于已过期的短效验证折叠区与退火卡片（流沙金褪去高饱和光泽后的温和亚麻灰褐）
+val MorandiOat = Color(0xFFC4B5A0)
+val MorandiOatDark = Color(0xFF8C7B65)
+
+// 莫兰迪雾蓝岩灰：专用于低优与广告收纳舱及 <20 分静默卡片（清透冷静的雾蓝灰，替代生硬工业死灰 Color.Gray）
+val MorandiSlateMuted = Color(0xFFA3B3C2)
+val MorandiSlateDark = Color(0xFF60768A)
+
 /**
  * 预设的多维图表标准取色队列 (按视觉辨识度与柔和度最优排序)
  * 在绘制多平台占比环形图时，可直接通过 MorandiChartPalette[index % size] 循环取色

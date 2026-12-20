@@ -27,13 +27,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,8 +54,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,9 +95,12 @@ import com.example.inboxzero.ui.components.shared.pillrows.SegmentedPillRow
 import com.example.inboxzero.ui.theme.LocalAppStrings
 import com.example.inboxzero.ui.theme.MorandiAmber
 import com.example.inboxzero.ui.theme.MorandiBlue
-import com.example.inboxzero.ui.theme.MorandiGoldDeep
 import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiOat
+import com.example.inboxzero.ui.theme.MorandiOatDark
 import com.example.inboxzero.ui.theme.MorandiPurple
+import com.example.inboxzero.ui.theme.MorandiSlateDark
+import com.example.inboxzero.ui.theme.MorandiSlateMuted
 import com.example.inboxzero.ui.theme.MorandiTeal
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -1056,7 +1071,7 @@ fun InboxScreen(
                     top = if (isFilterBarVisible) 4.dp else 10.dp,
                     bottom = 106.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.Top
             ) {
                 if (!uiState.isLoading) {
                     // 1. 顶部待 AI 处理新消息紧凑折叠块
@@ -1065,7 +1080,8 @@ fun InboxScreen(
                             InboxPendingProcessBox(
                                 pendingMessageCount = uiState.pendingMessageCount,
                                 isExpanded = isPendingBoxExpanded,
-                                onExpandChange = { isPendingBoxExpanded = it }
+                                onExpandChange = { isPendingBoxExpanded = it },
+                                modifier = Modifier.padding(bottom = 12.dp)
                             ) {
                                 uiState.pendingSessions.forEach { pendingSession ->
                                     ZoneSessionCardItem(
@@ -1084,29 +1100,44 @@ fun InboxScreen(
                         key = { "gold|${it.sessionId}" },
                         contentType = { "session_card" }
                     ) { goldenSession ->
-                        ZoneSessionCardItem(
-                            keyPrefix = "gold",
-                            session = goldenSession,
-                            zone = InboxCardZone.ACTIVE_GOLDEN
-                        )
+                        Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                            ZoneSessionCardItem(
+                                keyPrefix = "gold",
+                                session = goldenSession,
+                                zone = InboxCardZone.ACTIVE_GOLDEN
+                            )
+                        }
                     }
 
-                    // 3. 紧贴金卡正下方的“⏳ 已过期的登录验证”虚拟化折叠区
+                    // 3. 紧贴金卡正下方的“⏳ 已过期的登录验证”分段无缝虚拟化折叠区
                     if (uiState.isAiEnabled && uiState.expiredGoldenSessions.isNotEmpty()) {
+                        val expiredCount = uiState.expiredGoldenSessions.size
+                        val showExpiredBody = isExpiredAuthExpanded && expiredCount > 0
                         item(key = "header_expired_auth", contentType = "vault_header") {
                             VirtualizedVaultHeaderCard(
                                 summaryLeftText = strings.inboxExpiredAuthTitle,
-                                summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.expiredGoldenSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
+                                collapsedRightHighlight = "${strings.inboxVaultFoldedPrefix} $expiredCount ${strings.inboxVaultFoldedSuffix}".trim(),
+                                expandedRightHighlight = String.format(
+                                    java.util.Locale.getDefault(),
+                                    strings.inboxVaultCollapseCountTemplate,
+                                    expiredCount
+                                ),
                                 summarySubtitle = null,
-                                highlightColor = MorandiGoldDeep,
-                                isExpanded = isExpiredAuthExpanded,
+                                expandedHintText = String.format(
+                                    java.util.Locale.getDefault(),
+                                    strings.inboxExpiredAuthExpandedHintTemplate,
+                                    expiredCount
+                                ),
+                                trayTintColor = MorandiOat,
+                                accentTextColor = MorandiOatDark,
+                                hasExpandedBody = showExpiredBody,
                                 onExpandToggle = {
                                     val nextExpanded = !isExpiredAuthExpanded
                                     isExpiredAuthExpanded = nextExpanded
                                     ExperimentTelemetry.recordCardAction(
                                         visitId = clockHolder.currentVisitId.ifBlank { null },
                                         action = if (nextExpanded) "EXPIRED_AUTH_EXPAND" else "EXPIRED_AUTH_COLLAPSE",
-                                        batchAffectedCount = uiState.expiredGoldenSessions.size
+                                        batchAffectedCount = expiredCount
                                     )
                                 },
                                 clearActionLabel = strings.inboxExpiredAuthBtnClear,
@@ -1115,7 +1146,7 @@ fun InboxScreen(
                                     ExperimentTelemetry.recordCardAction(
                                         visitId = clockHolder.currentVisitId.ifBlank { null },
                                         action = "EXPIRED_AUTH_CLEAR_ALL",
-                                        batchAffectedCount = uiState.expiredGoldenSessions.size
+                                        batchAffectedCount = expiredCount
                                     )
                                     viewModel.clearAllExpiredGolden()
                                     isExpiredAuthExpanded = false
@@ -1123,17 +1154,23 @@ fun InboxScreen(
                             )
                         }
 
-                        if (isExpiredAuthExpanded) {
-                            items(
+                        if (showExpiredBody) {
+                            itemsIndexed(
                                 items = uiState.expiredGoldenSessions,
-                                key = { "expired_gold|${it.sessionId}" },
-                                contentType = { "session_card" }
-                            ) { expiredSession ->
-                                ZoneSessionCardItem(
-                                    keyPrefix = "expired_gold",
-                                    session = expiredSession,
-                                    zone = InboxCardZone.EXPIRED_GOLDEN
-                                )
+                                key = { _, it -> "expired_gold|${it.sessionId}" },
+                                contentType = { _, _ -> "session_card" }
+                            ) { index, expiredSession ->
+                                VirtualizedVaultBodySlice(
+                                    isFirst = index == 0,
+                                    isLast = index == uiState.expiredGoldenSessions.lastIndex,
+                                    trayTintColor = MorandiOat
+                                ) {
+                                    ZoneSessionCardItem(
+                                        keyPrefix = "expired_gold",
+                                        session = expiredSession,
+                                        zone = InboxCardZone.EXPIRED_GOLDEN
+                                    )
+                                }
                             }
                         }
                     }
@@ -1146,7 +1183,11 @@ fun InboxScreen(
                         uiState.pendingMessageCount == 0
                     ) {
                         item(key = "section_empty_inbox", contentType = "empty_state") {
-                            SecondaryContainer(modifier = Modifier.fillMaxWidth()) {
+                            SecondaryContainer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                            ) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1174,30 +1215,45 @@ fun InboxScreen(
                             key = { "eval|${it.sessionId}" },
                             contentType = { "session_card" }
                         ) { session ->
-                            ZoneSessionCardItem(
-                                keyPrefix = "eval",
-                                session = session,
-                                zone = InboxCardZone.FOCUS
-                            )
+                            Box(modifier = Modifier.padding(bottom = 12.dp)) {
+                                ZoneSessionCardItem(
+                                    keyPrefix = "eval",
+                                    session = session,
+                                    zone = InboxCardZone.FOCUS
+                                )
+                            }
                         }
                     }
 
-                    // 5. 底部“📦 低优与广告收纳舱”（展开后内部卡片同样 100% 虚拟化按需加载）
+                    // 5. 底部“📦 低优与广告收纳舱”（分段无缝包裹，展开后内部卡片同样 100% 虚拟化按需加载）
                     if (uiState.foldedNoiseSessions.isNotEmpty()) {
+                        val noiseCount = uiState.foldedNoiseSessions.size
+                        val showNoiseBody = isNoiseVaultExpanded && noiseCount > 0
                         item(key = "header_noise_vault", contentType = "vault_header") {
                             VirtualizedVaultHeaderCard(
                                 summaryLeftText = strings.inboxVaultTitle,
-                                summaryRightHighlight = "${strings.inboxVaultFoldedPrefix} ${uiState.foldedNoiseSessions.size} ${strings.inboxVaultFoldedSuffix}".trim(),
+                                collapsedRightHighlight = "${strings.inboxVaultFoldedPrefix} $noiseCount ${strings.inboxVaultFoldedSuffix}".trim(),
+                                expandedRightHighlight = String.format(
+                                    java.util.Locale.getDefault(),
+                                    strings.inboxVaultCollapseCountTemplate,
+                                    noiseCount
+                                ),
                                 summarySubtitle = safetyPeekNames.ifBlank { null },
-                                highlightColor = MorandiGreen,
-                                isExpanded = isNoiseVaultExpanded,
+                                expandedHintText = String.format(
+                                    java.util.Locale.getDefault(),
+                                    strings.inboxVaultExpandedHintTemplate,
+                                    noiseCount
+                                ),
+                                trayTintColor = MorandiSlateMuted,
+                                accentTextColor = MorandiSlateDark,
+                                hasExpandedBody = showNoiseBody,
                                 onExpandToggle = {
                                     val nextExpanded = !isNoiseVaultExpanded
                                     isNoiseVaultExpanded = nextExpanded
                                     ExperimentTelemetry.recordCardAction(
                                         visitId = clockHolder.currentVisitId.ifBlank { null },
                                         action = if (nextExpanded) "VAULT_EXPAND" else "VAULT_COLLAPSE",
-                                        batchAffectedCount = uiState.foldedNoiseSessions.size
+                                        batchAffectedCount = noiseCount
                                     )
                                 },
                                 clearActionLabel = strings.inboxVaultBtnClearAll,
@@ -1206,7 +1262,7 @@ fun InboxScreen(
                                     ExperimentTelemetry.recordCardAction(
                                         visitId = clockHolder.currentVisitId.ifBlank { null },
                                         action = "VAULT_CLEAR_ALL",
-                                        batchAffectedCount = uiState.foldedNoiseSessions.size
+                                        batchAffectedCount = noiseCount
                                     )
                                     viewModel.clearAllFoldedNoise()
                                     isNoiseVaultExpanded = false
@@ -1214,17 +1270,23 @@ fun InboxScreen(
                             )
                         }
 
-                        if (isNoiseVaultExpanded) {
-                            items(
+                        if (showNoiseBody) {
+                            itemsIndexed(
                                 items = uiState.foldedNoiseSessions,
-                                key = { "noise|${it.sessionId}" },
-                                contentType = { "session_card" }
-                            ) { noiseSession ->
-                                ZoneSessionCardItem(
-                                    keyPrefix = "noise",
-                                    session = noiseSession,
-                                    zone = InboxCardZone.NOISE_VAULT
-                                )
+                                key = { _, it -> "noise|${it.sessionId}" },
+                                contentType = { _, _ -> "session_card" }
+                            ) { index, noiseSession ->
+                                VirtualizedVaultBodySlice(
+                                    isFirst = index == 0,
+                                    isLast = index == uiState.foldedNoiseSessions.lastIndex,
+                                    trayTintColor = MorandiSlateMuted
+                                ) {
+                                    ZoneSessionCardItem(
+                                        keyPrefix = "noise",
+                                        session = noiseSession,
+                                        zone = InboxCardZone.NOISE_VAULT
+                                    )
+                                }
                             }
                         }
                     }
@@ -1287,124 +1349,291 @@ fun InboxScreen(
 }
 
 /**
- * 适配 `LazyColumn` 扁平虚拟化的折叠区头部卡片（保持与原 `CollapsibleContainer` 完全一致的视觉外观，
- * 同时让展开后的几十张被折叠卡片作为独立 `LazyColumn` 子项按需虚拟化渲染，点开瞬间 0 掉帧）。
+ * 适配 `LazyColumn` 扁平虚拟化的分段无缝折叠区头部卡片：
+ * - 收起态：四边闭合圆角紧凑卡片，展示安全预览小字与 `已折叠 N 个 ▾`；
+ * - 展开态：仅绘制上圆角与上/左/右三边连续边框（底边不封口），隐藏冗余的 `包含：...` 行，
+ *   右上角切换为 `收起 (N) ▴`，并在分割线下方呈现左右均衡的紧凑工具行，
+ *   与紧随其后的 [VirtualizedVaultBodySlice] 拼合成浑然一体的收纳舱抽屉容器。
  */
 @Composable
 private fun VirtualizedVaultHeaderCard(
     summaryLeftText: String,
-    summaryRightHighlight: String,
+    collapsedRightHighlight: String,
+    expandedRightHighlight: String,
     summarySubtitle: String?,
-    highlightColor: Color,
-    isExpanded: Boolean,
+    expandedHintText: String,
+    trayTintColor: Color,
+    accentTextColor: Color,
+    hasExpandedBody: Boolean,
     onExpandToggle: () -> Unit,
     clearActionLabel: String,
     onClearAction: () -> Unit
 ) {
     val arrowRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (hasExpandedBody) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "VaultArrowRotation"
     )
+    val baseSurface = MaterialTheme.colorScheme.surface
+    val isDark = baseSurface.luminance() < 0.5f
+    val effectiveAccentText = if (isDark) trayTintColor else accentTextColor
+    val cornerRadius = 12.dp
 
-    CompactContainer(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 12.dp,
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onExpandToggle
+    val containerBg = if (hasExpandedBody) {
+        trayTintColor.copy(alpha = if (isDark) 0.07f else 0.055f).compositeOver(baseSurface)
+    } else {
+        trayTintColor.copy(alpha = if (isDark) 0.09f else 0.075f).compositeOver(baseSurface)
+    }
+    val borderColor = if (hasExpandedBody) {
+        trayTintColor.copy(alpha = if (isDark) 0.32f else 0.42f)
+    } else {
+        trayTintColor.copy(alpha = if (isDark) 0.30f else 0.38f)
+    }
+    val shape = if (hasExpandedBody) {
+        RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+    } else {
+        RoundedCornerShape(cornerRadius)
+    }
+
+    val outerModifier = if (hasExpandedBody) {
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(containerBg)
+            .drawWithContent {
+                drawContent()
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val r = cornerRadius.toPx()
+                val w = size.width
+                val h = size.height
+                val path = Path().apply {
+                    moveTo(half, h)
+                    lineTo(half, r)
+                    arcTo(
+                        rect = Rect(half, half, 2f * r - half, 2f * r - half),
+                        startAngleDegrees = 180f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false
                     )
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = summaryLeftText,
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
-                        fontWeight = if (summarySubtitle != null) FontWeight.Bold else FontWeight.Medium,
-                        color = if (summarySubtitle != null) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                    lineTo(w - r, half)
+                    arcTo(
+                        rect = Rect(w - 2f * r + half, half, w - half, 2f * r - half),
+                        startAngleDegrees = 270f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false
                     )
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = summaryRightHighlight,
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = highlightColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "▸",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.rotate(arrowRotation)
-                        )
-                    }
+                    lineTo(w - half, h)
                 }
+                drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+            }
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(shape)
+            .background(containerBg)
+            .border(width = 1.dp, color = borderColor, shape = shape)
+    }
 
-                if (!summarySubtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+    Column(modifier = outerModifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onExpandToggle
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = summaryLeftText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = summarySubtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        text = if (hasExpandedBody) expandedRightHighlight else collapsedRightHighlight,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = effectiveAccentText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = effectiveAccentText.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(arrowRotation)
+                    )
                 }
             }
 
-            if (isExpanded) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+            if (!hasExpandedBody && !summarySubtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = summarySubtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Row(
+            }
+        }
+
+        if (hasExpandedBody) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                thickness = 0.5.dp,
+                color = trayTintColor.copy(alpha = 0.24f)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = expandedHintText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.2.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(highlightColor.copy(alpha = 0.14f))
-                            .border(0.8.dp, highlightColor.copy(alpha = 0.40f), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onClearAction)
-                            .padding(horizontal = 11.dp, vertical = 5.5.dp)
-                    ) {
-                        Text(
-                            text = clearActionLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            trayTintColor
+                                .copy(alpha = if (isDark) 0.20f else 0.16f)
+                                .compositeOver(baseSurface)
                         )
-                    }
+                        .border(0.8.dp, effectiveAccentText.copy(alpha = 0.34f), RoundedCornerShape(8.dp))
+                        .clickable(onClick = onClearAction)
+                        .padding(horizontal = 10.dp, vertical = 4.5.dp)
+                ) {
+                    Text(
+                        text = clearActionLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDark) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                        } else {
+                            effectiveAccentText
+                        },
+                        maxLines = 1
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * 适配 `LazyColumn` 扁平虚拟化的收纳舱子卡片托盘切片：
+ * 在保持每张子卡为独立 `itemsIndexed` 虚拟化项（及精确视口遥测 key）的前提下，
+ * 续接微着色背景、左右连续细边框与 `10.dp` 内部缩进，并在末项完成下圆角封口。
+ */
+@Composable
+private fun VirtualizedVaultBodySlice(
+    isFirst: Boolean,
+    isLast: Boolean,
+    trayTintColor: Color,
+    content: @Composable () -> Unit
+) {
+    val baseSurface = MaterialTheme.colorScheme.surface
+    val isDark = baseSurface.luminance() < 0.5f
+    val cornerRadius = 12.dp
+    val containerBg = trayTintColor.copy(alpha = if (isDark) 0.07f else 0.055f).compositeOver(baseSurface)
+    val borderColor = trayTintColor.copy(alpha = if (isDark) 0.32f else 0.42f)
+
+    val containerModifier = if (isLast) {
+        val bottomShape = RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(bottomShape)
+            .background(containerBg)
+            .drawWithContent {
+                drawContent()
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val r = cornerRadius.toPx()
+                val w = size.width
+                val h = size.height
+                val path = Path().apply {
+                    moveTo(half, 0f)
+                    lineTo(half, h - r)
+                    arcTo(
+                        rect = Rect(half, h - 2f * r + half, 2f * r - half, h - half),
+                        startAngleDegrees = 180f,
+                        sweepAngleDegrees = -90f,
+                        forceMoveTo = false
+                    )
+                    lineTo(w - r, h - half)
+                    arcTo(
+                        rect = Rect(w - 2f * r + half, h - 2f * r + half, w - half, h - half),
+                        startAngleDegrees = 90f,
+                        sweepAngleDegrees = -90f,
+                        forceMoveTo = false
+                    )
+                    lineTo(w - half, 0f)
+                }
+                drawPath(path = path, color = borderColor, style = Stroke(width = strokePx))
+            }
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .background(containerBg)
+            .drawWithContent {
+                drawContent()
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val w = size.width
+                val h = size.height
+                drawLine(
+                    color = borderColor,
+                    start = Offset(half, 0f),
+                    end = Offset(half, h),
+                    strokeWidth = strokePx
+                )
+                drawLine(
+                    color = borderColor,
+                    start = Offset(w - half, 0f),
+                    end = Offset(w - half, h),
+                    strokeWidth = strokePx
+                )
+            }
+    }
+
+    Box(
+        modifier = containerModifier.padding(
+            start = 10.dp,
+            end = 10.dp,
+            top = if (isFirst) 8.dp else 9.dp,
+            bottom = if (isLast) 11.dp else 0.dp
+        )
+    ) {
+        content()
     }
 }
 
