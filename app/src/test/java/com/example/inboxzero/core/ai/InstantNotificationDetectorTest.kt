@@ -1,6 +1,7 @@
 package com.example.inboxzero.core.ai
 
 import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
+import com.example.inboxzero.ui.components.inbox.formatInstantCountdownMmSs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -66,5 +67,26 @@ class InstantNotificationDetectorTest {
 
         assertFalse(hasAuth)
         assertNull(pickup)
+    }
+
+    @Test
+    fun smsCarrierShortcodeTitle_doesNotShadowBodyOtp() {
+        val otp = InstantNotificationDetector.extractNumericOtpFromTitleAndBody(
+            title = "10698000",
+            content = "【BTH实验平台】您的登录验证码为 839201，5分钟内有效，请勿泄露。"
+        )
+        assertEquals("839201", otp)
+    }
+
+    @Test
+    fun formatInstantCountdownMmSs_formatsTwoFiftyNineDownToZeroZeroOne() {
+        assertEquals("2:59", formatInstantCountdownMmSs(179))
+        assertEquals("2:00", formatInstantCountdownMmSs(120))
+        assertEquals("1:05", formatInstantCountdownMmSs(65))
+        assertEquals("1:00", formatInstantCountdownMmSs(60))
+        assertEquals("0:59", formatInstantCountdownMmSs(59))
+        assertEquals("0:09", formatInstantCountdownMmSs(9))
+        assertEquals("0:01", formatInstantCountdownMmSs(1))
+        assertEquals("0:01", formatInstantCountdownMmSs(0))
     }
 }

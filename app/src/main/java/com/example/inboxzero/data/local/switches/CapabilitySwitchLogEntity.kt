@@ -73,4 +73,46 @@ object CapabilityTimelineResolver {
         }
         return if (matchedIdx >= 0) sortedLogsAsc[matchedIdx] else null
     }
+
+    /**
+     * 校验一条系统通知是否允许写入看板业务表 (`messages`)：
+     * - 严格拦截阶段 A（`messageListeningEnabled == false`）期间收到、但在切入阶段 B / C 后因第三方应用（如 QQ 邮箱、网易邮箱、钉钉）
+     *   冷启动本地重刷旧未读而再次广播进状态栏的历史旧通知，确保阶段 A 消息绝对不在看板或归档处任何位置出现；
+     * - 保留紧邻开启监听切换点 `boundaryGraceMs`（默认 3 秒）内的实时非重刷通知容差，兼容切阶段瞬间的网络传输在途消息。
+     */
+    fun shouldDeliverToProductInbox(
+        sortedLogsAsc: List<CapabilitySwitchLogEntity>,
+        postTimeMs: Long,
+        receivedWallMs: Long,
+        isLocalResync: Boolean,
+        isSimulatedKey: Boolean,
+        currentListeningEnabled: Boolean,
+        boundaryGraceMs: Long = 3_000L
+    ): Boolean {
+        if (!currentListeningEnabled) return false
+        if (isSimulatedKey) return true
+        if (sortedLogsAsc.isEmpty() || postTimeMs <= 0L) return true
+
+        val firstSeg = sortedLogsAsc.first()
+        if (postTimeMs < firstSeg.switchedAt) {
+            if (!firstSeg.messageListeningEnabled) return false
+            if (isLocalResync && (receivedWallMs - postTimeMs) > 60_000L) return false
+            return true
+        }
+
+        val matchedSeg = findActiveSegmentAt(sortedLogsAsc, postTimeMs) ?: return true
+        if (matchedSeg.messageListeningEnabled) return true
+
+        val nextListeningSeg = sortedLogsAsc.firstOrNull {
+            it.switchedAt > matchedSeg.switchedAt && it.messageListeningEnabled
+        }
+        if (!isLocalResync &&
+            nextListeningSeg != null &&
+            (nextListeningSeg.switchedAt - postTimeMs) in 0L..boundaryGraceMs &&
+            kotlin.math.abs(receivedWallMs - nextListeningSeg.switchedAt) <= boundaryGraceMs * 2
+        ) {
+            return true
+        }
+        return false
+    }
 }

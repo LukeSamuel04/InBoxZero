@@ -66,6 +66,12 @@ object InstantNotificationDetector {
         RegexOption.IGNORE_CASE
     )
 
+    // 紧跟“验证码/动态码/校验码/口令/code/otp”标签的高置信数字验证码（优先于无标签裸数字，防误抓 1069xxxx / 95588 短信号码）
+    private val LABELED_OTP_REGEX = Regex(
+        """(?:验证码|动态码|校验码|安全码|授权码|动态口令|动态密码|verification\s*code|security\s*code|login\s*code|auth\s*code|otp|pin)[^\d]{0,12}(\d{4,8})(?![\d-])""",
+        RegexOption.IGNORE_CASE
+    )
+
     // 4~8 位独立数字验证码（排除紧跟“分钟/秒/小时/元/折/点/年/月/日/人/名/错误”的普通数量词或状态码）
     private val NUMERIC_OTP_REGEX = Regex(
         """(?<![\d-])(\d{4,8})(?![\d-]|分钟|秒|小时|元|折|点|年|月|日|人|名|错误)"""
@@ -105,10 +111,18 @@ object InstantNotificationDetector {
     }
 
     /**
-     * 精确提取 4~8 位短效数字验证码
+     * 精确提取 4~8 位短效数字验证码（优先从正文中匹配带“验证码/code”前导语义词的数字，杜绝将标题中的 95588 / 10698000 服务号误提取为验证码）
      */
     fun extractNumericOtpCode(text: String): String? {
+        LABELED_OTP_REGEX.find(text)?.groupValues?.getOrNull(1)?.let { return it }
         return NUMERIC_OTP_REGEX.find(text)?.groupValues?.getOrNull(1)
+    }
+
+    fun extractNumericOtpFromTitleAndBody(title: String, content: String): String? {
+        LABELED_OTP_REGEX.find(content)?.groupValues?.getOrNull(1)?.let { return it }
+        LABELED_OTP_REGEX.find(title)?.groupValues?.getOrNull(1)?.let { return it }
+        extractNumericOtpCode(content)?.let { return it }
+        return extractNumericOtpCode(title)
     }
 
     /**

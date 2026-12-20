@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService
+import com.example.inboxzero.experiment.ExperimentTelemetry
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
 import com.example.inboxzero.ui.screens.analytics.AnalyticsViewModel
@@ -91,6 +92,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         NotificationInterceptService.ensureBoundIfPermitted(this)
         (application as InboxZeroApplication).aiAnalysisCoordinator.onAppForegrounded()
+        ExperimentTelemetry.recordHealthEvent("APP_FOREGROUND")
+        ExperimentTelemetry.triggerPiggybackUsageSync("activity_resume")
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ExperimentTelemetry.triggerPiggybackUsageSync("activity_stop")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -185,15 +193,30 @@ class MainActivity : ComponentActivity() {
                             analyticsPageContent = {
                                 AnalyticsScreen(viewModel = analyticsViewModel)
                             },
-                            settingsPageContent = {
+                            settingsPageContent = { navigateToInbox ->
                                 SettingsScreen(
                                     viewModel = settingsViewModel,
                                     userPreferenceSettings = userPreferenceSettings,
                                     isDarkModeEffective = isDarkModeEffective,
                                     archivedSessionCount = archivedSessionCount,
-                                    onOpenArchiveVault = { isArchiveVaultOpen = true },
-                                    onOpenRuleManage = { isRuleManageOpen = true },
-                                    onOpenCloudConsole = { isCloudConsoleOpen = true }
+                                    onOpenArchiveVault = {
+                                        ExperimentTelemetry.recordCardAction(
+                                            visitId = null,
+                                            action = "OPEN_ARCHIVE_VAULT",
+                                            extraTag = "FROM_SETTINGS"
+                                        )
+                                        isArchiveVaultOpen = true
+                                    },
+                                    onOpenRuleManage = {
+                                        ExperimentTelemetry.recordCardAction(
+                                            visitId = null,
+                                            action = "OPEN_RULE_MANAGE",
+                                            extraTag = "FROM_SETTINGS"
+                                        )
+                                        isRuleManageOpen = true
+                                    },
+                                    onOpenCloudConsole = { isCloudConsoleOpen = true },
+                                    onNavigateToInbox = navigateToInbox
                                 )
                             }
                         )

@@ -91,6 +91,7 @@ import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.FeedbackRatingTier
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.InboxSession
+import com.example.inboxzero.experiment.ExperimentTelemetry
 import com.example.inboxzero.ui.components.inbox.BoundedSessionMessageViewport
 import com.example.inboxzero.ui.components.inbox.InboxFeedbackBar
 import com.example.inboxzero.ui.components.inbox.InboxSessionOpenBar
@@ -163,6 +164,13 @@ fun ArchiveVaultScreen(
         if (revealedRestoreSessionId == session.sessionId) {
             revealedRestoreSessionId = null
         }
+        ExperimentTelemetry.recordCardAction(
+            visitId = null,
+            action = "ARCHIVE_RESTORE",
+            sessionId = session.sessionId,
+            packageName = session.packageName,
+            messageCount = session.messages.size
+        )
         val title = session.resolveLocalizedTitle(strings)
         viewModel.restoreSessionToInbox(session.sessionId)
         Toast.makeText(
@@ -174,6 +182,10 @@ fun ArchiveVaultScreen(
 
     fun handleCopyCode(code: String) {
         triggerHaptic()
+        ExperimentTelemetry.recordCardAction(
+            visitId = null,
+            action = "ARCHIVE_COPY_CODE"
+        )
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("InboxZeroArchivedCode", code))
         Toast.makeText(
@@ -185,7 +197,16 @@ fun ArchiveVaultScreen(
 
     fun handleOpenTargetWindow(session: InboxSession) {
         triggerHaptic()
-        when (NotificationIntentCache.launchTargetWindow(context = context, session = session)) {
+        val outcome = NotificationIntentCache.launchTargetWindow(context = context, session = session)
+        ExperimentTelemetry.recordCardAction(
+            visitId = null,
+            action = "ARCHIVE_JUMP_WINDOW",
+            sessionId = session.sessionId,
+            packageName = session.packageName,
+            messageCount = session.messages.size,
+            extraTag = outcome.name
+        )
+        when (outcome) {
             WindowLaunchOutcome.OPENED_TARGET_WINDOW -> Unit
             WindowLaunchOutcome.FELL_BACK_TO_APP_HOME -> {
                 Toast.makeText(context, strings.inboxToastWindowFallbackApp, Toast.LENGTH_SHORT).show()
@@ -201,6 +222,14 @@ fun ArchiveVaultScreen(
         val launched = NotificationIntentCache.launchAppHome(
             context = context,
             packageName = session.packageName
+        )
+        ExperimentTelemetry.recordCardAction(
+            visitId = null,
+            action = "ARCHIVE_JUMP_APP",
+            sessionId = session.sessionId,
+            packageName = session.packageName,
+            messageCount = session.messages.size,
+            extraTag = if (launched) "LAUNCHED" else "APP_UNAVAILABLE"
         )
         if (!launched) {
             Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
@@ -933,7 +962,7 @@ private fun ArchivedSessionCard(
                             )
                         }
 
-                        if (!session.extractedCode.isNullOrBlank()) {
+                        if (showAiEvaluation && !session.extractedCode.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),

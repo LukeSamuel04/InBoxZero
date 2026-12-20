@@ -44,10 +44,29 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE isArchived = 0 ORDER BY postTime DESC")
     fun getAllActiveMessages(): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE isArchived = 1 ORDER BY COALESCE(archivedAt, postTime) DESC, postTime DESC")
+    @Query(
+        """
+        SELECT * FROM messages m
+        WHERE m.isArchived = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM messages active
+              WHERE active.sessionId = m.sessionId AND active.isArchived = 0
+          )
+        ORDER BY COALESCE(m.archivedAt, m.postTime) DESC, m.postTime DESC
+        """
+    )
     fun getAllArchivedMessages(): Flow<List<MessageEntity>>
 
-    @Query("SELECT COUNT(DISTINCT sessionId) FROM messages WHERE isArchived = 1")
+    @Query(
+        """
+        SELECT COUNT(DISTINCT m.sessionId) FROM messages m
+        WHERE m.isArchived = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM messages active
+              WHERE active.sessionId = m.sessionId AND active.isArchived = 0
+          )
+        """
+    )
     fun getArchivedSessionCount(): Flow<Int>
 
     @Query("SELECT * FROM messages WHERE sessionId = :sessionId AND isArchived = 0 ORDER BY postTime ASC")
@@ -105,16 +124,16 @@ interface MessageDao {
     suspend fun hasConfirmedPrivateSession(convSessionId: String): Boolean
 
     /**
-     * 当应用在后台离线走厂商推送（`shortcutId == null`）时，桥接回前台已建立的同窗口标题 `pkg|sc|<shortcutId>` 活跃会话
+     * 当应用在后台离线走厂商推送（`shortcutId == null`）时，桥接回已建立的同窗口标题 `pkg|sc|<shortcutId>` 会话
+     * （同时覆盖未归档与已归档历史会话，确保从归档复活时 100% 沿用原 sessionId 不断链）
      */
     @Query(
         """
         SELECT sessionId FROM messages
         WHERE packageName = :packageName
-          AND isArchived = 0
           AND sessionId LIKE (:packageName || '|sc|%')
           AND (groupName = :canonicalTitle OR title = :canonicalTitle)
-        ORDER BY postTime DESC
+        ORDER BY isArchived ASC, postTime DESC
         LIMIT 1
         """
     )
@@ -124,14 +143,15 @@ interface MessageDao {
     ): String?
 
     /**
-     * 按前缀查找同包名下的活跃 `conv` 会话（供动态群人数后缀 `研发群` <-> `研发群(38)` 查库对齐，零通配符碰撞）
+     * 按前缀查找同包名下的 `conv` 会话（供动态群人数后缀 `研发群` <-> `研发群(38)` 查库对齐，支持已归档群复活对齐）
      */
     @Query(
         """
-        SELECT DISTINCT sessionId FROM messages
+        SELECT sessionId FROM messages
         WHERE packageName = :packageName
-          AND isArchived = 0
           AND sessionId LIKE (:sessionPrefix || '%')
+        GROUP BY sessionId
+        ORDER BY MIN(isArchived) ASC, MAX(postTime) DESC
         LIMIT 8
         """
     )
@@ -200,39 +220,41 @@ interface MessageDao {
     ): MessageEntity?
 
     /**
-     * 精确匹配未归档邮件回复链：当收到携带 `Re:/回复：/答复：` 的回复邮件时，查找同客户端+同收件箱+同发件人+同纯主题的最近活跃会话
+     * 精确匹配邮件回复链（覆盖未归档与近窗已归档记录，确保阶段 B 已归档邮件收到 Re: 回复复活时沿用同一 sessionId）：
      */
     @Query(
         """
         SELECT sessionId FROM messages
         WHERE packageName = :packageName
-          AND isArchived = 0
+          AND postTime >= :sinceMillis
           AND (senderId = :rootMarker OR senderId = :replyMarker)
-        ORDER BY postTime DESC
+        ORDER BY isArchived ASC, postTime DESC
         LIMIT 1
         """
     )
     suspend fun findLatestActiveMailChainSessionId(
         packageName: String,
         rootMarker: String,
-        replyMarker: String
+        replyMarker: String,
+        sinceMillis: Long = 0L
     ): String?
 
     /**
-     * 读取指定邮箱包名下当前未归档的邮件回复链轻量候选集（供跨省电状态 `default_mailbox` 两级回退匹配，零 SQL 通配符注入风险）
+     * 读取指定邮箱包名下的邮件回复链轻量候选集（覆盖未归档与已归档记录，供跨省电状态 `default_mailbox` 回退匹配与归档复活）
      */
     @Query(
         """
         SELECT sessionId, senderId FROM messages
         WHERE packageName = :packageName
-          AND isArchived = 0
+          AND postTime >= :sinceMillis
           AND senderId IS NOT NULL
-        ORDER BY postTime DESC
-        LIMIT 100
+        ORDER BY isArchived ASC, postTime DESC
+        LIMIT 120
         """
     )
     suspend fun getActiveMailChainCandidates(
-        packageName: String
+        packageName: String,
+        sinceMillis: Long = 0L
     ): List<ActiveMailChainProjection>
 
     /**
@@ -386,7 +408,7 @@ interface MessageDao {
     suspend fun restoreArchivedSession(
         sessionId: String,
         now: Long = System.currentTimeMillis(),
-        freshInstantExpireAt: Long = now + 30_000L,
+        freshInstantExpireAt: Long = now + 180_000L,
         expiredDemotedScore: Int = 15
     )
 
@@ -710,6 +732,20 @@ interface MessageDao {
         sinceMillis: Long,
         beforeOrAtMillis: Long,
         limit: Int
+    ): List<MessageEntity>
+
+    @Query(
+        """
+        SELECT * FROM messages
+        WHERE sessionId IN (:sessionIds)
+          AND isArchived = 1
+          AND postTime >= :sinceMillis
+        ORDER BY postTime ASC
+        """
+    )
+    suspend fun getArchivedContextForSessionsSince(
+        sessionIds: List<String>,
+        sinceMillis: Long
     ): List<MessageEntity>
 
     /**

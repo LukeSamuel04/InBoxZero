@@ -5,18 +5,23 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
+import com.example.inboxzero.experiment.ExperimentTelemetry
 
 class NotificationInterceptService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         isListenerConnected = true
+        activeInstance = this
         Log.i(TAG, "✅ 通知拦截服务已成功连接，前台门卫就绪！")
+        ExperimentTelemetry.recordHealthEvent("LISTENER_CONNECTED")
+        ExperimentTelemetry.triggerPiggybackUsageSync("listener_connected")
         if (!isMessageListeningActive()) return
         prewarmActiveIntentsInternal()
     }
@@ -43,10 +48,21 @@ class NotificationInterceptService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         isListenerConnected = false
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        ExperimentTelemetry.recordHealthEvent("LISTENER_DISCONNECTED")
         Log.w(TAG, "⚠️ 通知拦截服务被系统解绑，正在请求自动重连 (requestRebind)...")
         runCatching {
             requestRebind(ComponentName(applicationContext, NotificationInterceptService::class.java))
         }
+    }
+
+    override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -57,19 +73,34 @@ class NotificationInterceptService : NotificationListenerService() {
         handlePostedNotification(sbn = sbn, rankingMap = rankingMap)
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (!isMessageListeningActive()) return
+    override fun onNotificationRemoved(
+        sbn: StatusBarNotification?,
+        rankingMap: RankingMap?,
+        reason: Int
+    ) {
+        ExperimentTelemetry.triggerPiggybackUsageSync("notif_removed")
         val removed = sbn ?: return
         val pkg = removed.packageName
         if (pkg == "android" || pkg == "com.android.systemui" || pkg == packageName) return
-        NotificationProcessScheduler.onSystemNotificationRemoved(
+
+        ExperimentTelemetry.recordNotificationRemoved(
             packageName = pkg,
-            systemKey = removed.key
+            systemKey = removed.key,
+            rawOsReason = reason,
+            notifPostTimeMs = removed.postTime
         )
+        if (isMessageListeningActive()) {
+            NotificationProcessScheduler.onSystemNotificationRemoved(
+                packageName = pkg,
+                systemKey = removed.key
+            )
+        }
     }
 
     private fun handlePostedNotification(sbn: StatusBarNotification, rankingMap: RankingMap?) {
-        if (!isMessageListeningActive()) return
+        // 零耗电捎带唤醒：哪怕在阶段 A 收件箱休眠期，亦依托通知回调按 3 小时冷却同步一次 UsageStats
+        ExperimentTelemetry.triggerPiggybackUsageSync("notif_posted")
+
         val pkg = sbn.packageName
         // 1. 过滤系统底层无用通知与本应用自身通知，杜绝自激死循环
         if (pkg == "android" || pkg == "com.android.systemui" || pkg == packageName) return
@@ -79,32 +110,90 @@ class NotificationInterceptService : NotificationListenerService() {
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (sbn.isOngoing || (flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
-        val hasOsSensitiveFlag = if (Build.VERSION.SDK_INT >= 35 && rankingMap != null) {
+        val deliverToInbox = isMessageListeningActive()
+        val captureTelemetry = ExperimentTelemetry.isTelemetryEnabled
+        val captureRawLog = ExperimentTelemetry.shouldCaptureRawColdLog
+        if (!deliverToInbox && !captureTelemetry && !captureRawLog) return
+
+        var osChannelImportance = -1
+        val hasOsSensitiveFlag = if (rankingMap != null) {
             runCatching {
                 val ranking = Ranking()
-                rankingMap.getRanking(sbn.key, ranking) && invokeHasSensitiveContent(ranking)
+                val found = rankingMap.getRanking(sbn.key, ranking)
+                if (found) {
+                    osChannelImportance = ranking.importance
+                }
+                found && Build.VERSION.SDK_INT >= 35 && invokeHasSensitiveContent(ranking)
             }.getOrDefault(false)
         } else {
             false
         }
 
-        // 缓存原通知点击跳转句柄，供卡片展开态「打开对应窗口」与金色即时卡一键直达目标界面
-        NotificationIntentCache.record(
-            systemKey = sbn.key,
-            packageName = pkg,
-            postTime = sbn.postTime,
-            contentIntent = sbn.notification.contentIntent
-        )
+        val isScreenOnAtArrival = runCatching {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive == true
+        }.getOrDefault(false)
 
-        // 3. 门卫将有效通知异步交由后台调度中心处理，零阻塞主线程
+        // 仅当产品收件箱启用时，缓存原通知点击跳转句柄
+        if (deliverToInbox) {
+            NotificationIntentCache.record(
+                systemKey = sbn.key,
+                packageName = pkg,
+                postTime = sbn.postTime,
+                contentIntent = sbn.notification.contentIntent
+            )
+        }
+
+        val receivedWallMs = System.currentTimeMillis()
+        // 3. 一次解析、双路分发：实验黑匣子/冷表记录 与 产品收件箱入库严格物理分离
         NotificationProcessScheduler.processNotification(
             sbn = sbn,
-            hasOsSensitiveRankingFlag = hasOsSensitiveFlag
+            hasOsSensitiveRankingFlag = hasOsSensitiveFlag,
+            isScreenOnAtArrival = isScreenOnAtArrival,
+            osChannelImportance = osChannelImportance,
+            deliverToProductInbox = deliverToInbox,
+            captureExperimentTelemetry = captureTelemetry,
+            captureRawColdLog = captureRawLog,
+            receivedWallMs = receivedWallMs
         )
     }
 
     companion object {
         private const val TAG = "InboxZero_Service"
+
+        @Volatile
+        private var activeInstance: NotificationInterceptService? = null
+
+        /**
+         * 阶段 C（AI + 自动折叠开启时）静默消除已确认折叠进底部收纳舱的系统状态栏低优杂音通知：
+         * - 二次校验系统实时存活通知非常驻服务通知 (`!isOngoing`)；
+         * - 调用 `cancelNotification` 前预先登记防自激标记，确保回调 `onNotificationRemoved` 精确记为 `osRemoveReason = 100`。
+         */
+        fun dismissFoldedNoiseFromShadeIfPresent(systemKeys: Collection<String>) {
+            if (!ExperimentTelemetry.shouldAutoDismissFoldedShadeSpam) return
+            val targetKeys = systemKeys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            if (targetKeys.isEmpty()) return
+            val service = activeInstance ?: return
+
+            runCatching {
+                val currentActive = service.activeNotifications ?: return
+                for (sbn in currentActive) {
+                    val key = sbn.key ?: continue
+                    if (key !in targetKeys) continue
+                    val flags = sbn.notification.flags
+                    if (sbn.isOngoing ||
+                        (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+                        (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0 ||
+                        (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+                    ) {
+                        continue
+                    }
+                    ExperimentTelemetry.markSystemKeyAutoSuppressed(key)
+                    service.cancelNotification(key)
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "自动清理状态栏已折叠杂音跳过: ${err.message}")
+            }
+        }
 
         private val hasSensitiveContentMethod by lazy {
             runCatching {

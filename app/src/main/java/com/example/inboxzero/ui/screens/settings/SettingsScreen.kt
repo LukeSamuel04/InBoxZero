@@ -67,6 +67,8 @@ import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.export.ExperimentDataExporter
 import com.example.inboxzero.core.system.BackgroundKeepAliveHelper
 import com.example.inboxzero.data.local.UserPreferenceSettings
+import com.example.inboxzero.experiment.ExperimentTelemetry
+import com.example.inboxzero.experiment.UsageStatsCollector
 import com.example.inboxzero.ui.components.settings.AiModelEndpointPanel
 import com.example.inboxzero.ui.components.settings.SettingActionItem
 import com.example.inboxzero.ui.components.settings.SettingCollapsibleCard
@@ -104,6 +106,7 @@ fun SettingsScreen(
     onOpenArchiveVault: () -> Unit = {},
     onOpenRuleManage: () -> Unit = {},
     onOpenCloudConsole: () -> Unit = {},
+    onNavigateToInbox: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -123,9 +126,12 @@ fun SettingsScreen(
     val isKeepAliveConfirmed by userPreferenceSettings.isKeepAliveGuideConfirmed.collectAsState()
     val isDebugAllChannels = aiUiState.isShowAllChannelsDebug
 
-    // 2. 系统通知监听权限与后台无限制耗电状态实时检测
+    // 2. 系统通知监听权限、屏幕使用时间统计权限与后台无限制耗电状态实时检测
     var isNotificationListenerEnabled by remember {
         mutableStateOf(checkNotificationListenerPermission(context))
+    }
+    var isUsageStatsGranted by remember {
+        mutableStateOf(UsageStatsCollector.hasUsageStatsPermission(context))
     }
     var isBatteryUnrestricted by remember {
         mutableStateOf(BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(context))
@@ -135,6 +141,12 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isNotificationListenerEnabled = checkNotificationListenerPermission(context)
+                val nowUsageGranted = UsageStatsCollector.hasUsageStatsPermission(context)
+                val newlyGrantedUsage = !isUsageStatsGranted && nowUsageGranted
+                isUsageStatsGranted = nowUsageGranted
+                if (newlyGrantedUsage) {
+                    ExperimentTelemetry.onUsagePermissionGranted()
+                }
                 isBatteryUnrestricted = BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(context)
             }
         }
@@ -248,22 +260,23 @@ fun SettingsScreen(
         }
 
         // =====================================================================
-        // 模块一：服务与权限（通知监听 + 后台无限制耗电 + 自启动/卡片锁定指引 + 开发者模式）
+        // 模块一：服务与权限（通知监听 + 屏幕使用时间统计 + 后台无限制耗电 + 自启动/卡片锁定指引 + 开发者模式）
         // =====================================================================
+        val isCorePermissionsGranted = isNotificationListenerEnabled && isUsageStatsGranted
         val isAllKeepAliveReady = isBatteryUnrestricted && isKeepAliveConfirmed
         val serviceIconAccent = when {
-            !isNotificationListenerEnabled -> MorandiRed
+            !isCorePermissionsGranted -> MorandiRed
             !isAllKeepAliveReady -> MorandiAmber
             else -> MorandiGreen
         }
         val serviceBadgeText = when {
-            !isNotificationListenerEnabled -> strings.statusUnauthorized
+            !isCorePermissionsGranted -> strings.statusUnauthorized
             !isAllKeepAliveReady -> strings.statusKeepAlivePending
             isDebugAllChannels -> strings.statusRunningDev
             else -> strings.statusRunning
         }
         val serviceBadgeColor = when {
-            !isNotificationListenerEnabled -> MorandiRed
+            !isCorePermissionsGranted -> MorandiRed
             !isAllKeepAliveReady -> MorandiAmber
             isDebugAllChannels -> MorandiPurple
             else -> MorandiGreen
@@ -302,7 +315,31 @@ fun SettingsScreen(
 
                 SettingItemDivider()
 
-                // 2. 后台无限制耗电（未开显示橙底「去设置 ▸」弹原生确认框，已开显示极简绿勾 ✓）
+                // 2. 屏幕使用时间统计权限（核心必选：授权瞬间自动触发入组前历史基线回填）
+                SettingItemBase(
+                    title = strings.itemUsageStatsPermission,
+                    subtitle = if (isUsageStatsGranted) {
+                        strings.itemUsageStatsPermissionSubOn
+                    } else {
+                        strings.itemUsageStatsPermissionSubOff
+                    },
+                    onClick = {
+                        runCatching {
+                            context.startActivity(UsageStatsCollector.buildUsageAccessSettingsIntent(context))
+                        }
+                    },
+                    trailingContent = {
+                        PermissionChecklistTrailing(
+                            isReady = isUsageStatsGranted,
+                            pendingAccent = MorandiRed,
+                            actionLabel = strings.btnGoSetup
+                        )
+                    }
+                )
+
+                SettingItemDivider()
+
+                // 3. 后台无限制耗电（未开显示橙底「去设置 ▸」弹原生确认框，已开显示极简绿勾 ✓）
                 SettingItemBase(
                     title = strings.itemBatteryUnrestricted,
                     subtitle = if (isBatteryUnrestricted) {
@@ -394,7 +431,7 @@ fun SettingsScreen(
                 onSelectStagePreset = { targetPreset ->
                     coroutineScope.launch {
                         val app = context.applicationContext as? InboxZeroApplication
-                        val unarchivedCount = if (targetPreset.aiEnabled) {
+                        val unarchivedCount = if (isMessageListeningEnabled && targetPreset.messageListening) {
                             app?.repository?.countActiveUnarchivedSessions() ?: 0
                         } else {
                             0
@@ -876,16 +913,21 @@ fun SettingsScreen(
     pendingStageSwitch?.let { (targetPreset, unarchivedCount) ->
         val stageTitle = targetPreset.resolveTitle(strings)
         val stageDesc = targetPreset.resolveSubtitle(strings)
-        val promptTriageFirst = targetPreset.aiEnabled && unarchivedCount > 0
-        val bodyText = if (promptTriageFirst) {
-            String.format(
+        val promptTriageFirst = targetPreset.messageListening && unarchivedCount > 0
+        val bodyText = when {
+            promptTriageFirst && targetPreset.aiEnabled -> String.format(
                 java.util.Locale.getDefault(),
                 strings.dialogStageSwitchBodyTemplate,
                 stageDesc,
                 unarchivedCount
             )
-        } else {
-            String.format(
+            promptTriageFirst && !targetPreset.aiEnabled -> String.format(
+                java.util.Locale.getDefault(),
+                strings.dialogStageSwitchToBaselineBodyTemplate,
+                stageDesc,
+                unarchivedCount
+            )
+            else -> String.format(
                 java.util.Locale.getDefault(),
                 strings.dialogStageSwitchBodyCleanTemplate,
                 stageDesc
@@ -941,7 +983,15 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingStageSwitch = null }) {
+                TextButton(
+                    onClick = {
+                        val shouldGoTriageOnBoard = promptTriageFirst
+                        pendingStageSwitch = null
+                        if (shouldGoTriageOnBoard) {
+                            onNavigateToInbox()
+                        }
+                    }
+                ) {
                     Text(
                         text = if (promptTriageFirst) {
                             strings.dialogStageSwitchGoTriage

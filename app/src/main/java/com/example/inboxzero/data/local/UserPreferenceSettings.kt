@@ -183,11 +183,11 @@ class UserPreferenceSettings(context: Context) {
         usageTracking: Boolean,
         messageListening: Boolean,
         aiEnabled: Boolean,
-        trigger: String = "PRESET_SWITCH"
+        trigger: String = "PRESET_SWITCH",
+        nowMillis: Long = System.currentTimeMillis()
     ) {
         val effectiveMessage = messageListening
         val effectiveAi = effectiveMessage && aiEnabled
-        val nowMillis = System.currentTimeMillis()
 
         val changed = (_isUsageTrackingEnabled.value != usageTracking) ||
             (_isMessageListeningEnabled.value != effectiveMessage) ||
@@ -231,6 +231,40 @@ class UserPreferenceSettings(context: Context) {
         return parseSwitchHistoryEntries(
             prefs.getString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, null)
         )
+    }
+
+    /**
+     * 供开发者/自动化验收重置实验时间轴起点（重新从干净初始阶段起跑）
+     */
+    @Synchronized
+    fun resetCapabilityTimelineToSingleStage(
+        switchedAtMs: Long,
+        usageTracking: Boolean,
+        messageListening: Boolean,
+        aiEnabled: Boolean,
+        trigger: String = "INITIAL_STATE"
+    ) {
+        val effectiveMessage = messageListening
+        val effectiveAi = effectiveMessage && aiEnabled
+        _isUsageTrackingEnabled.value = usageTracking
+        _isMessageListeningEnabled.value = effectiveMessage
+        _isAiEngineEnabled.value = effectiveAi
+
+        val resetHistoryJson = buildAppendedSwitchHistoryJson(
+            existingRawJson = null,
+            usageTracking = usageTracking,
+            messageListening = effectiveMessage,
+            aiEnabled = effectiveAi,
+            trigger = trigger,
+            nowMillis = switchedAtMs,
+            onlyIfChanged = false
+        )
+        prefs.edit()
+            .putBoolean(KEY_USAGE_TRACKING_ENABLED, usageTracking)
+            .putBoolean(KEY_MESSAGE_LISTENING_ENABLED, effectiveMessage)
+            .putBoolean(KEY_AI_ENGINE, effectiveAi)
+            .putString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, resetHistoryJson)
+            .apply()
     }
 
     fun getCapabilitySwitchHistoryJsonArray(): JSONArray {

@@ -209,7 +209,7 @@ fun InboxSessionCard(
         else -> session.isInstantExpired
     }
 
-    // 强时效金色卡片专属本地帧级倒计时（若用户在展开态刚手动拨到“即时”档，暂停保持满额 30s 预览，合上卡片瞬间正式开跑）
+    // 强时效金色卡片专属本地帧级倒计时（若用户在展开态刚手动拨到“即时”档，暂停保持满额预览，合上卡片瞬间正式开跑）
     var remainingMillis by remember(session.expireAtMillis, isGoldenActive, isPinnedManualInstant) {
         val initial = when {
             !isGoldenActive -> 0L
@@ -233,8 +233,11 @@ fun InboxSessionCard(
         }
     }
 
+    val maxDisplaySeconds = remember {
+        ((InstantCardConstants.DEFAULT_TTL_MILLIS / 1000L).toInt() - 1).coerceAtLeast(1)
+    }
     val remainingSeconds = if (isGoldenActive) {
-        ((remainingMillis + 999L) / 1000L).toInt().coerceIn(0, 30)
+        ((remainingMillis + 999L) / 1000L).toInt().coerceIn(1, maxDisplaySeconds)
     } else null
 
     val countdownFraction = if (isGoldenActive) {
@@ -371,18 +374,20 @@ fun InboxSessionCard(
     }
 
     val titleFontSize = when {
+        isBaselineMode -> 14.2.sp
         isGoldenActive || score >= 70 -> 15.5.sp
         score >= 45 -> 14.2.sp
         else -> 13.2.sp
     }
 
     val summaryFontSize = when {
+        isBaselineMode -> 12.5.sp
         isGoldenActive || score >= 70 -> 13.2.sp
         score >= 45 -> 12.5.sp
         else -> 11.8.sp
     }
 
-    val collapsedMaxLines = if (isGoldenActive || score >= 70) 2 else 1
+    val collapsedMaxLines = if (!isBaselineMode && (isGoldenActive || score >= 70)) 2 else 1
 
     val latestRawText = remember(
         session.sessionId,
@@ -621,7 +626,7 @@ fun InboxSessionCard(
                 NotificationAppLogo(
                     packageName = session.packageName,
                     tint = Color.White.copy(alpha = if (session.isRead) 0.86f else 1.0f),
-                    size = if (isGoldenActive || score >= 70) 22.dp else 19.dp,
+                    size = if (!isBaselineMode && (isGoldenActive || score >= 70)) 22.dp else 19.dp,
                     forceSecurityShield = isGoldenActive || isVisualInstantExpired
                 )
             }
@@ -744,7 +749,7 @@ fun InboxSessionCard(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(if (isGoldenActive || score >= 70) 6.dp else 4.dp))
+                    Spacer(modifier = Modifier.height(if (!isBaselineMode && (isGoldenActive || score >= 70)) 6.dp else 4.dp))
 
                     Text(
                         text = summaryDisplay,
@@ -754,6 +759,7 @@ fun InboxSessionCard(
                         ),
                         color = when {
                             session.isRead -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
+                            isBaselineMode -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                             isGoldenActive || score >= 45 -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         },
@@ -824,7 +830,7 @@ fun InboxSessionCard(
                     }
                 }
 
-                // 强时效金色卡片底部 30s 流沙衰减进度条
+                // 强时效金色卡片底部流沙衰减进度条
                 if (isGoldenActive) {
                     Box(
                         modifier = Modifier

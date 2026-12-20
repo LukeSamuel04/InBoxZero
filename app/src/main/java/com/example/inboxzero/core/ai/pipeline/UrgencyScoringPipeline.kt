@@ -16,6 +16,7 @@ import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionD
 import com.example.inboxzero.core.notificationlistening.parser.implementations.EmailParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
+import com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.model.AppCategory
@@ -100,6 +101,17 @@ class UrgencyScoringPipeline(
                 poissonScore = localEval.poissonScore,
                 smartReplies = emptyList()
             )
+            val safeToAutoDismiss = chronologicalContext.none { row ->
+                row.senderInfo.isMentioned ||
+                    PrivacyRedactionDetector.isRedactedEntity(row) ||
+                    row.interactionState.isUserPromoted ||
+                    row.feedbackRecord.userFeedbackState == 2
+            }
+            if (safeToAutoDismiss) {
+                NotificationInterceptService.dismissFoldedNoiseFromShadeIfPresent(
+                    chronologicalContext.map { it.systemKey }
+                )
+            }
             return
         }
 
@@ -268,7 +280,7 @@ class UrgencyScoringPipeline(
                 }
 
                 val numericOtp = chronologicalContext.asReversed().firstNotNullOfOrNull { msg ->
-                    InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
+                    InstantNotificationDetector.extractNumericOtpFromTitleAndBody(msg.title, msg.content)
                 }
 
                 val isDedicatedAuthApp = InstantNotificationDetector.isDedicatedAuthenticatorApp(
@@ -301,19 +313,19 @@ class UrgencyScoringPipeline(
                     spamFoldThreshold = currentSpamCutoff
                 )
                 val nowMillis = System.currentTimeMillis()
-                val isStaleHistoricalAuth = isGoldenAuth &&
-                    (nowMillis - latestEntity.postTime) > STALE_AUTH_BACKFILL_THRESHOLD_MILLIS
+                val authExpireAt = if (isGoldenAuth) {
+                    latestEntity.postTime + InstantCardConstants.DEFAULT_TTL_MILLIS
+                } else {
+                    null
+                }
+                val isStaleHistoricalAuth = authExpireAt != null && nowMillis >= authExpireAt
                 val finalScore = if (isStaleHistoricalAuth && !freshRuleMatch.hasExplicitWhitelistHit) {
                     InstantCardConstants.EXPIRED_DEMOTED_SCORE
                 } else {
                     finalDecision.finalScore
                 }
 
-                val expireAt = when {
-                    !isGoldenAuth -> null
-                    isStaleHistoricalAuth -> latestEntity.postTime + InstantCardConstants.DEFAULT_TTL_MILLIS
-                    else -> nowMillis + InstantCardConstants.DEFAULT_TTL_MILLIS
-                }
+                val expireAt = authExpireAt
 
                 val extractedCode = when {
                     isGoldenAuth -> numericOtp
@@ -379,6 +391,23 @@ class UrgencyScoringPipeline(
                     extractedCode = extractedCode,
                     resolvedCategoryCode = resolvedCategory.code
                 )
+
+                val safeToAutoDismissShadeNoise = !isGoldenAuth &&
+                    !hasAuthSignal &&
+                    extractedCode.isNullOrBlank() &&
+                    !freshRuleMatch.hasExplicitWhitelistHit &&
+                    finalScore < RuleEngineEvaluator.NOISE_VAULT_SCORE_CEILING &&
+                    chronologicalContext.none { row ->
+                        row.senderInfo.isMentioned ||
+                            PrivacyRedactionDetector.isRedactedEntity(row) ||
+                            row.interactionState.isUserPromoted ||
+                            row.feedbackRecord.userFeedbackState == 2
+                    }
+                if (safeToAutoDismissShadeNoise) {
+                    NotificationInterceptService.dismissFoldedNoiseFromShadeIfPresent(
+                        chronologicalContext.map { it.systemKey }
+                    )
+                }
             },
             onFailure = { error ->
                 endpoint.cloudProfileId?.let { profileId ->
@@ -537,6 +566,5 @@ class UrgencyScoringPipeline(
         private const val TAG = "InboxZero_Pipeline"
         internal const val SLIDING_WINDOW_MAX_MESSAGES = 8
         internal const val ARCHIVED_CONTEXT_LOOKBACK_MILLIS = 24L * 3_600_000L
-        internal const val STALE_AUTH_BACKFILL_THRESHOLD_MILLIS = 3L * 60_000L
     }
 }
