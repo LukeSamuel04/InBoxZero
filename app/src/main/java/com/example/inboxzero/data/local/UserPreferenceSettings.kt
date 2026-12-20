@@ -105,6 +105,11 @@ class UserPreferenceSettings(context: Context) {
     private val _isAiEngineEnabled = MutableStateFlow(initialCapabilities.third)
     val isAiEngineEnabled: StateFlow<Boolean> = _isAiEngineEnabled.asStateFlow()
 
+    private val _currentSegmentStartMs = MutableStateFlow(
+        getParsedSwitchHistoryEntries().lastOrNull()?.timestampMs ?: System.currentTimeMillis()
+    )
+    val currentSegmentStartMs: StateFlow<Long> = _currentSegmentStartMs.asStateFlow()
+
     private fun initAndPersistCapabilities(context: Context): Triple<Boolean, Boolean, Boolean> {
         val hasUsageKey = prefs.contains(KEY_USAGE_TRACKING_ENABLED)
         val hasMessageKey = prefs.contains(KEY_MESSAGE_LISTENING_ENABLED)
@@ -213,6 +218,7 @@ class UserPreferenceSettings(context: Context) {
                 onlyIfChanged = true
             )
             editor.putString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, nextHistoryJson)
+            _currentSegmentStartMs.value = nowMillis
         }
         editor.apply()
 
@@ -265,6 +271,7 @@ class UserPreferenceSettings(context: Context) {
             .putBoolean(KEY_AI_ENGINE, effectiveAi)
             .putString(KEY_CAPABILITY_SWITCH_HISTORY_JSON, resetHistoryJson)
             .apply()
+        _currentSegmentStartMs.value = switchedAtMs
     }
 
     fun getCapabilitySwitchHistoryJsonArray(): JSONArray {

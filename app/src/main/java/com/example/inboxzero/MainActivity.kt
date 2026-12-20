@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import com.example.inboxzero.core.ai.config.AiEndpointChannel
 import com.example.inboxzero.core.ai.config.AiEndpointConfig
 import com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService
+import com.example.inboxzero.experiment.ExperimentDatabase
 import com.example.inboxzero.experiment.ExperimentTelemetry
 import com.example.inboxzero.ui.navigation.MainScaffold
 import com.example.inboxzero.ui.screens.analytics.AnalyticsScreen
@@ -57,7 +58,9 @@ class MainActivity : ComponentActivity() {
     private val analyticsViewModel: AnalyticsViewModel by viewModels {
         val app = application as InboxZeroApplication
         AnalyticsViewModel.provideFactory(
+            appContext = app,
             repository = app.repository,
+            experimentEventDao = ExperimentDatabase.getDatabase(app).experimentEventDao(),
             userPreferenceSettings = app.userPreferenceSettings
         )
     }
@@ -190,8 +193,14 @@ class MainActivity : ComponentActivity() {
                                     onOpenArchiveVault = { isArchiveVaultOpen = true }
                                 )
                             },
-                            analyticsPageContent = {
-                                AnalyticsScreen(viewModel = analyticsViewModel)
+                            analyticsPageContent = { isAnalyticsPageCurrent ->
+                                AnalyticsScreen(
+                                    viewModel = analyticsViewModel,
+                                    isAnalyticsVisible = isAnalyticsPageCurrent &&
+                                        !isCloudConsoleOpen &&
+                                        !isArchiveVaultOpen &&
+                                        !isRuleManageOpen
+                                )
                             },
                             settingsPageContent = { navigateToInbox ->
                                 SettingsScreen(

@@ -31,7 +31,7 @@ fun MainScaffold(
     inboxPageContent: @Composable (isInboxPageCurrent: Boolean) -> Unit = {
         PlaceholderPage(title = LocalAppStrings.current.navInbox)
     },
-    analyticsPageContent: @Composable () -> Unit = {
+    analyticsPageContent: @Composable (isAnalyticsPageCurrent: Boolean) -> Unit = {
         PlaceholderPage(title = LocalAppStrings.current.navInsights)
     },
     settingsPageContent: @Composable (navigateToInbox: () -> Unit) -> Unit = {
@@ -59,7 +59,7 @@ fun MainScaffold(
         ) { pageIndex ->
             when (AppDestination.fromPageIndex(pageIndex)) {
                 AppDestination.INBOX -> inboxPageContent(currentDestination == AppDestination.INBOX)
-                AppDestination.ANALYTICS -> analyticsPageContent()
+                AppDestination.ANALYTICS -> analyticsPageContent(currentDestination == AppDestination.ANALYTICS)
                 AppDestination.SETTINGS -> settingsPageContent {
                     coroutineScope.launch {
                         pagerState.animateScrollToPage(AppDestination.INBOX.pageIndex)

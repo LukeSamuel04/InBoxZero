@@ -21,6 +21,7 @@ import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
+import com.example.inboxzero.core.notificationlistening.parser.implementations.FeedAndServiceParser
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -560,7 +561,9 @@ object UsageStatsCollector {
 
                 val label = runCatching {
                     appInfo?.let { pm.getApplicationLabel(it)?.toString()?.trim() }
-                }.getOrNull().takeUnless { it.isNullOrEmpty() } ?: pkg
+                }.getOrNull()
+                    ?.takeIf { it.isNotEmpty() && !it.equals(pkg, ignoreCase = true) }
+                    ?: FeedAndServiceParser.resolveFallbackAppDisplayName(pkg)
 
                 val osCat = appInfo?.category ?: ApplicationInfo.CATEGORY_UNDEFINED
                 val flags = appInfo?.flags ?: 0

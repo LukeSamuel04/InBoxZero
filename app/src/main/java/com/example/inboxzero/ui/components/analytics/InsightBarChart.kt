@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,16 +28,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.inboxzero.ui.theme.MorandiBlue
+import com.example.inboxzero.ui.theme.MorandiBlueDark
+import com.example.inboxzero.ui.theme.MorandiYellow
+import com.example.inboxzero.ui.theme.MorandiYellowDark
 
 /**
  * 每日趋势柱状图单根柱子的数据契约
@@ -43,6 +54,371 @@ data class DailyBarData(
     val value: Float,           // 数值（分钟数或消息条数）
     val topValueText: String    // 柱顶展示的简短文本（如："32m" 或 "45"）
 )
+
+/**
+ * 双色并排分层比例尺每日趋势柱状图单日数据契约
+ * - 蓝柱（外部应用）：按 `0%..100%` 归一化；
+ * - 黄柱（看板处理）：独立按 `0%..62%` 归一化，兼顾分钟级波动清晰度与视觉主次诚实感。
+ */
+data class PairedDailyBarData(
+    val dayLabel: String,
+    val isBeforeStageStart: Boolean,
+    val externalValue: Float,
+    val externalTopText: String,
+    val externalDetailText: String,
+    val boardValue: Float,
+    val boardTopText: String,
+    val boardDetailText: String
+)
+
+private const val BOARD_MAX_VISUAL_RATIO = 0.62f
+
+/**
+ * 每天并排蓝黄双胶囊柱状图（分层独立比例尺）
+ */
+@Composable
+fun InsightPairedDualBarChart(
+    bars: List<PairedDailyBarData>,
+    selectedBarIndex: Int?,
+    onBarSelected: (Int?) -> Unit,
+    externalLegendLabel: String,
+    boardLegendLabel: String,
+    selectedDayCalloutText: String,
+    externalAvgLabel: String?,
+    boardAvgLabel: String?,
+    externalAverageValue: Float? = null,
+    boardAverageValue: Float? = null,
+    modifier: Modifier = Modifier,
+    chartHeight: Dp = 180.dp
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val blueTextColor = if (isDark) MorandiBlue else MorandiBlueDark
+    val yellowTextColor = if (isDark) MorandiYellow else MorandiYellowDark
+    val trackBackgroundColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f)
+
+    val maxExternal = remember(bars) {
+        (bars.maxOfOrNull { it.externalValue } ?: 1f).coerceAtLeast(1f) * 1.12f
+    }
+    val maxBoard = remember(bars) {
+        (bars.maxOfOrNull { it.boardValue } ?: 1f).coerceAtLeast(1f) * 1.12f
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. 双色图例行
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MorandiBlue)
+                )
+                Text(
+                    text = externalLegendLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MorandiYellow)
+                )
+                Text(
+                    text = boardLegendLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // 2. 选中日精确数值摘要条（默认锚定「今日」）
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(9.dp))
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f))
+                .padding(horizontal = 10.dp, vertical = 6.5.dp)
+        ) {
+            Text(
+                text = selectedDayCalloutText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // 3. 主绘图区：蓝/黄双日均虚线 + 7 天并排双胶囊柱
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartHeight)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val topReservedPx = 30.dp.toPx()
+                val availableHeight = (size.height - topReservedPx).coerceAtLeast(1f)
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+
+                if (externalAverageValue != null && externalAverageValue > 0.4f) {
+                    val ratio = (externalAverageValue / maxExternal).coerceIn(0.04f, 1f)
+                    val y = topReservedPx + availableHeight * (1f - ratio)
+                    drawLine(
+                        color = MorandiBlue.copy(alpha = 0.65f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.2.dp.toPx(),
+                        pathEffect = dashEffect
+                    )
+                }
+
+                if (boardAverageValue != null && boardAverageValue > 0.4f) {
+                    val ratio = ((boardAverageValue / maxBoard) * BOARD_MAX_VISUAL_RATIO)
+                        .coerceIn(0.04f, BOARD_MAX_VISUAL_RATIO)
+                    val y = topReservedPx + availableHeight * (1f - ratio)
+                    drawLine(
+                        color = MorandiYellowDark.copy(alpha = 0.60f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.2.dp.toPx(),
+                        pathEffect = dashEffect
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                bars.forEachIndexed { index, bar ->
+                    val isSelected = (selectedBarIndex == index)
+                    val extTargetRatio = when {
+                        bar.isBeforeStageStart -> 0f
+                        bar.externalValue > 0.4f -> (bar.externalValue / maxExternal).coerceIn(0.06f, 1f)
+                        else -> 0.04f
+                    }
+                    val boardTargetRatio = when {
+                        bar.isBeforeStageStart -> 0f
+                        bar.boardValue > 0.4f -> ((bar.boardValue / maxBoard) * BOARD_MAX_VISUAL_RATIO)
+                            .coerceIn(0.06f, BOARD_MAX_VISUAL_RATIO)
+                        else -> 0.04f
+                    }
+
+                    val extAnimRatio by animateFloatAsState(
+                        targetValue = extTargetRatio,
+                        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                        label = "DualBarExt_$index"
+                    )
+                    val boardAnimRatio by animateFloatAsState(
+                        targetValue = boardTargetRatio,
+                        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                        label = "DualBarBoard_$index"
+                    )
+
+                    val dimAlpha = if (selectedBarIndex != null && !isSelected) 0.45f else 1f
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    onBarSelected(if (isSelected) null else index)
+                                }
+                            )
+                    ) {
+                        // 顶部上下双行微字（窄屏 7 天绝不撞车）
+                        Box(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            if (bar.isBeforeStageStart) {
+                                Text(
+                                    text = "—",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+                                    maxLines = 1
+                                )
+                            } else {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                                ) {
+                                    Text(
+                                        text = bar.externalTopText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = blueTextColor.copy(alpha = if (isSelected) 1f else 0.78f),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = bar.boardTopText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = yellowTextColor.copy(alpha = if (isSelected) 1f else 0.80f),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // 并排双胶囊轨道槽（左蓝 10dp + 3dp 间距 + 右黄 10dp）
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .width(10.dp)
+                                    .fillMaxHeight()
+                            ) {
+                                val radius = CornerRadius(size.width / 2f, size.width / 2f)
+                                drawRoundRect(
+                                    color = trackBackgroundColor,
+                                    topLeft = Offset.Zero,
+                                    size = size,
+                                    cornerRadius = radius
+                                )
+                                if (extAnimRatio > 0.005f) {
+                                    val barH = size.height * extAnimRatio
+                                    drawRoundRect(
+                                        color = MorandiBlue.copy(alpha = dimAlpha),
+                                        topLeft = Offset(0f, size.height - barH),
+                                        size = Size(size.width, barH),
+                                        cornerRadius = radius
+                                    )
+                                }
+                            }
+
+                            Canvas(
+                                modifier = Modifier
+                                    .width(10.dp)
+                                    .fillMaxHeight()
+                            ) {
+                                val radius = CornerRadius(size.width / 2f, size.width / 2f)
+                                drawRoundRect(
+                                    color = trackBackgroundColor,
+                                    topLeft = Offset.Zero,
+                                    size = size,
+                                    cornerRadius = radius
+                                )
+                                if (boardAnimRatio > 0.005f) {
+                                    val barH = size.height * boardAnimRatio
+                                    drawRoundRect(
+                                        color = MorandiYellow.copy(alpha = dimAlpha),
+                                        topLeft = Offset(0f, size.height - barH),
+                                        size = Size(size.width, barH),
+                                        cornerRadius = radius
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. 横轴星期标签行
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            bars.forEachIndexed { index, bar ->
+                val isSelected = (selectedBarIndex == index)
+                Text(
+                    text = bar.dayLabel,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.8.sp),
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // 5. 底部双日均虚线图例微说明
+        if (!externalAvgLabel.isNullOrBlank() || !boardAvgLabel.isNullOrBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!externalAvgLabel.isNullOrBlank()) {
+                    Text(
+                        text = "--- $externalAvgLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.6.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = blueTextColor
+                    )
+                }
+                if (!boardAvgLabel.isNullOrBlank()) {
+                    Text(
+                        text = "--- $boardAvgLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.6.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = yellowTextColor
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * InboxZero 极简圆角趋势柱状图 (Insight Bar Chart)
