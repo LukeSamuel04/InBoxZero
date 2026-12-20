@@ -182,6 +182,16 @@ interface ExperimentEventDao {
     @Query("SELECT DISTINCT packageName FROM experiment_events WHERE packageName IS NOT NULL AND packageName != ''")
     suspend fun getDistinctPackagesInEvents(): List<String>
 
+    @Query(
+        """
+        SELECT * FROM experiment_events
+        WHERE timestampMs >= :sinceMillis
+          AND eventType IN ('USAGE_EVENT', 'INBOX_VISIT_CLOSE', 'CARD_ACTION', 'NOTIF_REMOVED')
+        ORDER BY timestampMs ASC, id ASC
+        """
+    )
+    fun observeAnalyticsEventsSince(sinceMillis: Long): kotlinx.coroutines.flow.Flow<List<ExperimentEventEntity>>
+
     @Query("DELETE FROM experiment_events")
     suspend fun clearAllExperimentEvents()
 }

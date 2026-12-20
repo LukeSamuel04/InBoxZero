@@ -255,15 +255,58 @@ data class PrefsAndDataStrings(
 )
 
 data class AnalyticsStrings(
+    val insightStageScopeTemplate: String,
+    val insightUsagePermBadge: String,
+    val insightUsagePermTitle: String,
+    val insightUsagePermBody: String,
+    val insightUsagePermBtn: String,
+    val insightSectionPhoneOverview: String,
+    val insightTodayAppTimeTitle: String,
+    val insightTodayAppTimeSubTemplate: String,
+    val insightTodayActiveAppsTitle: String,
+    val insightActiveAppsCountTemplate: String,
+    val insightTopAppSubTemplate: String,
+    val insightStageActiveAppsFallbackSubTemplate: String,
+    val insightSectionTimeOverview: String,
+    val insightTodayBoardTimeTitle: String,
+    val insightTodayBoardTimeSubTemplate: String,
+    val insightTodayExternalTimeTitle: String,
+    val insightTodayExternalTimeSubTemplate: String,
     val insightSectionBaseMetrics: String,
     val insightFoldRateTitle: String,
     val insightFoldRateSub: String,
-    val insightTimeSavedTitle: String,
-    val insightTimeSavedSub: String,
+    val insightFoldRateSubWithDismiss: String,
+    val insightInPlaceTitle: String,
+    val insightInPlaceValueTemplate: String,
+    val insightInPlaceSubTemplate: String,
+    val insightInPlaceEmptySub: String,
+    val insightSectionAppRank: String,
+    val insightAppRankScopeOptions: List<String>,
+    val insightAppRankSummaryLeftToday: String,
+    val insightAppRankSummaryLeftStage: String,
+    val insightAppRankSummaryRightEmpty: String,
+    val insightAppRankLinkageSub: String,
+    val insightAppRankExpandMore: String,
+    val insightAppRankCollapse: String,
+    val insightAppRankEmptyHint: String,
+    val insightSourceExternalLabel: String,
+    val insightSourceBoardLabel: String,
+    val insightExternalActiveSub: String,
+    val insightBoardVisitsSub: String,
+    val insightStageAPhoneTotalLabel: String,
+    val insightStageAPhoneSub: String,
+    val insightBoardRankEmptyHint: String,
     val insightSectionComposition: String,
+    val insightSectionCompositionAi: String,
+    val insightAiFoldSummaryLeft: String,
+    val insightAiFoldSummaryRight: String,
+    val insightStageBCountSummaryLeft: String,
     val insightTabOptions: List<String>,
+    val insightCountTabOptions: List<String>,
     val insightDonutSummaryLeft: List<String>,
     val insightDonutSummaryRight: List<String>,
+    val insightCountDonutSummaryLeft: List<String>,
+    val insightCountDonutSummaryRight: List<String>,
     val insightCenterTitleCount: String,
     val insightCenterTitleAggregated: String,
     val insightCenterTitleTime: String,
@@ -280,8 +323,17 @@ data class AnalyticsStrings(
     val sliceTimeMail: String,
     val sliceTimeOther: String,
     val insightSectionDailyTrend: String,
-    val insightBarSummaryLeft: String,
+    val insightTrendModeOptions: List<String>,
+    val insightBarSummaryLeftStage: String,
     val insightBarSummaryRight: String,
+    val insightDualBarSummaryLeft: String,
+    val insightDualBarSummaryRight: String,
+    val insightDualLegendExternal: String,
+    val insightDualLegendBoard: String,
+    val insightDualSelectedDayTemplate: String,
+    val insightDualPreStageHint: String,
+    val insightDualAvgExternalPrefix: String,
+    val insightDualAvgBoardPrefix: String,
     val insightBarAvgPrefix: String,
     val insightTodayShort: String,
     val insightEmptyHint: String,
@@ -677,15 +729,58 @@ data class AppStrings(
     val aiSummaryLeftStandby: String get() = prefsAndData.aiSummaryLeftStandby
     val aiSummaryRightStandby: String get() = prefsAndData.aiSummaryRightStandby
     val archiveVaultLockedWhenListeningOff: String get() = prefsAndData.archiveVaultLockedWhenListeningOff
+    val insightStageScopeTemplate: String get() = analytics.insightStageScopeTemplate
+    val insightUsagePermBadge: String get() = analytics.insightUsagePermBadge
+    val insightUsagePermTitle: String get() = analytics.insightUsagePermTitle
+    val insightUsagePermBody: String get() = analytics.insightUsagePermBody
+    val insightUsagePermBtn: String get() = analytics.insightUsagePermBtn
+    val insightSectionPhoneOverview: String get() = analytics.insightSectionPhoneOverview
+    val insightTodayAppTimeTitle: String get() = analytics.insightTodayAppTimeTitle
+    val insightTodayAppTimeSubTemplate: String get() = analytics.insightTodayAppTimeSubTemplate
+    val insightTodayActiveAppsTitle: String get() = analytics.insightTodayActiveAppsTitle
+    val insightActiveAppsCountTemplate: String get() = analytics.insightActiveAppsCountTemplate
+    val insightTopAppSubTemplate: String get() = analytics.insightTopAppSubTemplate
+    val insightStageActiveAppsFallbackSubTemplate: String get() = analytics.insightStageActiveAppsFallbackSubTemplate
+    val insightSectionTimeOverview: String get() = analytics.insightSectionTimeOverview
+    val insightTodayBoardTimeTitle: String get() = analytics.insightTodayBoardTimeTitle
+    val insightTodayBoardTimeSubTemplate: String get() = analytics.insightTodayBoardTimeSubTemplate
+    val insightTodayExternalTimeTitle: String get() = analytics.insightTodayExternalTimeTitle
+    val insightTodayExternalTimeSubTemplate: String get() = analytics.insightTodayExternalTimeSubTemplate
     val insightSectionBaseMetrics: String get() = analytics.insightSectionBaseMetrics
     val insightFoldRateTitle: String get() = analytics.insightFoldRateTitle
     val insightFoldRateSub: String get() = analytics.insightFoldRateSub
-    val insightTimeSavedTitle: String get() = analytics.insightTimeSavedTitle
-    val insightTimeSavedSub: String get() = analytics.insightTimeSavedSub
+    val insightFoldRateSubWithDismiss: String get() = analytics.insightFoldRateSubWithDismiss
+    val insightInPlaceTitle: String get() = analytics.insightInPlaceTitle
+    val insightInPlaceValueTemplate: String get() = analytics.insightInPlaceValueTemplate
+    val insightInPlaceSubTemplate: String get() = analytics.insightInPlaceSubTemplate
+    val insightInPlaceEmptySub: String get() = analytics.insightInPlaceEmptySub
+    val insightSectionAppRank: String get() = analytics.insightSectionAppRank
+    val insightAppRankScopeOptions: List<String> get() = analytics.insightAppRankScopeOptions
+    val insightAppRankSummaryLeftToday: String get() = analytics.insightAppRankSummaryLeftToday
+    val insightAppRankSummaryLeftStage: String get() = analytics.insightAppRankSummaryLeftStage
+    val insightAppRankSummaryRightEmpty: String get() = analytics.insightAppRankSummaryRightEmpty
+    val insightAppRankLinkageSub: String get() = analytics.insightAppRankLinkageSub
+    val insightAppRankExpandMore: String get() = analytics.insightAppRankExpandMore
+    val insightAppRankCollapse: String get() = analytics.insightAppRankCollapse
+    val insightAppRankEmptyHint: String get() = analytics.insightAppRankEmptyHint
+    val insightSourceExternalLabel: String get() = analytics.insightSourceExternalLabel
+    val insightSourceBoardLabel: String get() = analytics.insightSourceBoardLabel
+    val insightExternalActiveSub: String get() = analytics.insightExternalActiveSub
+    val insightBoardVisitsSub: String get() = analytics.insightBoardVisitsSub
+    val insightStageAPhoneTotalLabel: String get() = analytics.insightStageAPhoneTotalLabel
+    val insightStageAPhoneSub: String get() = analytics.insightStageAPhoneSub
+    val insightBoardRankEmptyHint: String get() = analytics.insightBoardRankEmptyHint
     val insightSectionComposition: String get() = analytics.insightSectionComposition
+    val insightSectionCompositionAi: String get() = analytics.insightSectionCompositionAi
+    val insightAiFoldSummaryLeft: String get() = analytics.insightAiFoldSummaryLeft
+    val insightAiFoldSummaryRight: String get() = analytics.insightAiFoldSummaryRight
+    val insightStageBCountSummaryLeft: String get() = analytics.insightStageBCountSummaryLeft
     val insightTabOptions: List<String> get() = analytics.insightTabOptions
+    val insightCountTabOptions: List<String> get() = analytics.insightCountTabOptions
     val insightDonutSummaryLeft: List<String> get() = analytics.insightDonutSummaryLeft
     val insightDonutSummaryRight: List<String> get() = analytics.insightDonutSummaryRight
+    val insightCountDonutSummaryLeft: List<String> get() = analytics.insightCountDonutSummaryLeft
+    val insightCountDonutSummaryRight: List<String> get() = analytics.insightCountDonutSummaryRight
     val insightCenterTitleCount: String get() = analytics.insightCenterTitleCount
     val insightCenterTitleAggregated: String get() = analytics.insightCenterTitleAggregated
     val insightCenterTitleTime: String get() = analytics.insightCenterTitleTime
@@ -702,8 +797,17 @@ data class AppStrings(
     val sliceTimeMail: String get() = analytics.sliceTimeMail
     val sliceTimeOther: String get() = analytics.sliceTimeOther
     val insightSectionDailyTrend: String get() = analytics.insightSectionDailyTrend
-    val insightBarSummaryLeft: String get() = analytics.insightBarSummaryLeft
+    val insightTrendModeOptions: List<String> get() = analytics.insightTrendModeOptions
+    val insightBarSummaryLeftStage: String get() = analytics.insightBarSummaryLeftStage
     val insightBarSummaryRight: String get() = analytics.insightBarSummaryRight
+    val insightDualBarSummaryLeft: String get() = analytics.insightDualBarSummaryLeft
+    val insightDualBarSummaryRight: String get() = analytics.insightDualBarSummaryRight
+    val insightDualLegendExternal: String get() = analytics.insightDualLegendExternal
+    val insightDualLegendBoard: String get() = analytics.insightDualLegendBoard
+    val insightDualSelectedDayTemplate: String get() = analytics.insightDualSelectedDayTemplate
+    val insightDualPreStageHint: String get() = analytics.insightDualPreStageHint
+    val insightDualAvgExternalPrefix: String get() = analytics.insightDualAvgExternalPrefix
+    val insightDualAvgBoardPrefix: String get() = analytics.insightDualAvgBoardPrefix
     val insightBarAvgPrefix: String get() = analytics.insightBarAvgPrefix
     val insightTodayShort: String get() = analytics.insightTodayShort
     val insightEmptyHint: String get() = analytics.insightEmptyHint
@@ -1127,26 +1231,75 @@ val ZhStrings = AppStrings(
         archiveVaultLockedWhenListeningOff = "当前未开启通知消息监听，历史归档库已暂停访问"
     ),
     analytics = AnalyticsStrings(
-        insightSectionBaseMetrics = "核心减负指标 (BASE METRICS)",
-        insightFoldRateTitle = "杂音折叠率",
-        insightFoldRateSub = "已静默收纳 %d 条低优通知",
-        insightTimeSavedTitle = "节省专注时长",
-        insightTimeSavedSub = "避免约 %d 次注意力打断",
-        insightSectionComposition = "多维消息构成洞察",
-        insightTabOptions = listOf("按紧急度", "按来源平台", "按耗时分布"),
+        insightStageScopeTemplate = "当前统计范围：本阶段累计（自 %1\$s 起 · 第 %2\$d 天）",
+        insightUsagePermBadge = "● 待开启使用记录权限",
+        insightUsagePermTitle = "需开启「屏幕使用时间统计」",
+        insightUsagePermBody = "授权后即可实时统计你在各外部应用的前台使用时长，所有数据仅保存在本机。",
+        insightUsagePermBtn = "去开启",
+        insightSectionPhoneOverview = "手机应用总览",
+        insightTodayAppTimeTitle = "今日应用时长",
+        insightTodayAppTimeSubTemplate = "本阶段累计 %1\$s · 日均 %2\$s",
+        insightTodayActiveAppsTitle = "今日活跃应用",
+        insightActiveAppsCountTemplate = "%d 个",
+        insightTopAppSubTemplate = "最常使用：%1\$s (%2\$s)",
+        insightStageActiveAppsFallbackSubTemplate = "本阶段共活跃 %d 个应用",
+        insightSectionTimeOverview = "看板与手机耗时总览",
+        insightTodayBoardTimeTitle = "今日看板耗时",
+        insightTodayBoardTimeSubTemplate = "打开看板 %1\$d 次 · 已归档 %2\$d 项",
+        insightTodayExternalTimeTitle = "今日外部应用",
+        insightTodayExternalTimeSubTemplate = "活跃 %1\$d 个应用 · 看板跳转 %2\$d 次",
+        insightSectionBaseMetrics = "AI 降噪与原位闭环",
+        insightFoldRateTitle = "AI 低优杂音收折",
+        insightFoldRateSub = "已静默折叠收纳 %d 条低优杂音",
+        insightFoldRateSubWithDismiss = "收纳 %1\$d 条 · 状态栏消除 %2\$d 条",
+        insightInPlaceTitle = "看板原位闭环",
+        insightInPlaceValueTemplate = "%d 项",
+        insightInPlaceSubTemplate = "免跳转直接归档 · 占已处理 %d%%",
+        insightInPlaceEmptySub = "读摘要或提码后原位归档会话数",
+        insightSectionAppRank = "应用耗时总览与明细",
+        insightAppRankScopeOptions = listOf("今日", "本阶段累计"),
+        insightAppRankSummaryLeftToday = "今日活跃 %d 个应用",
+        insightAppRankSummaryLeftStage = "本阶段活跃 %d 个应用",
+        insightAppRankSummaryRightEmpty = "暂无记录",
+        insightAppRankLinkageSub = "收到 %1\$d 条通知 · 看板跳转 %2\$d 次",
+        insightAppRankExpandMore = "展开其余 %d 个应用 ▾",
+        insightAppRankCollapse = "收起应用列表 ▴",
+        insightAppRankEmptyHint = "暂无外部应用前台使用记录，正常使用手机后自动更新",
+        insightSourceExternalLabel = "外部应用",
+        insightSourceBoardLabel = "看板处理",
+        insightExternalActiveSub = "活跃 %d 个应用",
+        insightBoardVisitsSub = "打开 %1\$d 次 · 归档 %2\$d 项",
+        insightStageAPhoneTotalLabel = "手机应用总用时",
+        insightStageAPhoneSub = "活跃 %1\$d 个应用 · 日均 %2\$s",
+        insightBoardRankEmptyHint = "暂无看板卡片审阅耗时，浏览或展开通知卡片后自动统计",
+        insightSectionComposition = "通知数量构成",
+        insightSectionCompositionAi = "通知构成与 AI 降噪",
+        insightAiFoldSummaryLeft = "共评估 %d 条通知",
+        insightAiFoldSummaryRight = "AI 杂音收折 %s",
+        insightStageBCountSummaryLeft = "已聚合 %1\$d 条 (%2\$d 类来源)",
+        insightTabOptions = listOf("按紧急度", "按通知来源", "按看板耗时"),
+        insightCountTabOptions = listOf("按紧急度", "按通知来源"),
         insightDonutSummaryLeft = listOf(
             "按紧急度统计 (共 %d 条)",
-            "按来源平台统计 (共 %d 类)",
-            "按实测耗时统计 (共 %s)"
+            "按通知来源统计 (共 %d 类)",
+            "按看板耗时统计 (共 %s)"
         ),
         insightDonutSummaryRight = listOf(
             "低优杂音占 %s",
             "%1\$s占 %2\$s",
             "%1\$s占 %2\$s"
         ),
+        insightCountDonutSummaryLeft = listOf(
+            "按紧急度统计 (共 %d 条)",
+            "按通知来源统计 (共 %d 类)"
+        ),
+        insightCountDonutSummaryRight = listOf(
+            "低优杂音占 %s",
+            "%1\$s占 %2\$s"
+        ),
         insightCenterTitleCount = "已评估通知",
         insightCenterTitleAggregated = "已聚合通知",
-        insightCenterTitleTime = "实测处理耗时",
+        insightCenterTitleTime = "看板审阅",
         insightUnitCount = "条",
         insightUnitMin = "min",
         sliceHighUrgency = "高优核心",
@@ -1159,16 +1312,25 @@ val ZhStrings = AppStrings(
         sliceTimeWeChat = "聊天通讯",
         sliceTimeMail = "办公学业",
         sliceTimeOther = "服务与动态",
-        insightSectionDailyTrend = "每日耗时趋势 (近 7 天)",
-        insightBarSummaryLeft = "近7天实测耗时 %s",
+        insightSectionDailyTrend = "每日耗时趋势 (本阶段)",
+        insightTrendModeOptions = listOf("手机应用时长", "看板审阅时长"),
+        insightBarSummaryLeftStage = "本阶段累计 %s",
         insightBarSummaryRight = "日均 %1\$s · 今日 %2\$s",
+        insightDualBarSummaryLeft = "外部 %1\$s · 看板 %2\$s",
+        insightDualBarSummaryRight = "日均 %1\$s / %2\$s",
+        insightDualLegendExternal = "外部应用",
+        insightDualLegendBoard = "看板处理 (独立比例)",
+        insightDualSelectedDayTemplate = "%1\$s：外部 %2\$s · 看板 %3\$s",
+        insightDualPreStageHint = "%s：本阶段尚未开始",
+        insightDualAvgExternalPrefix = "外部日均",
+        insightDualAvgBoardPrefix = "看板日均",
         insightBarAvgPrefix = "日均",
         insightTodayShort = "今日",
         insightEmptyHint = "暂无统计记录，接收并在看板浏览通知后实时生成",
         weekDaysShort = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日"),
-        insightListeningOffBadge = "● 通知消息监听未启用",
-        insightListeningOffTitle = "看板通知统计当前未启用",
-        insightListeningOffBody = "当前处于静默记录状态，系统不会拦截或统计通知消息卡片。开启通知监听后，此处将实时展示各来源通知构成与看板审阅时长趋势。"
+        insightListeningOffBadge = "● 统计功能未启用",
+        insightListeningOffTitle = "统计当前未启用",
+        insightListeningOffBody = "当前未开启屏幕使用记录与通知监听。前往设置开启任意一项后，此处将实时展示对应统计数据。"
     ),
     inbox = InboxStrings(
         inboxStatusAiActive = "● AI 降噪守护中",
@@ -1587,26 +1749,75 @@ val EnStrings = AppStrings(
         archiveVaultLockedWhenListeningOff = "Archive Vault is paused while notification listening is disabled"
     ),
     analytics = AnalyticsStrings(
-        insightSectionBaseMetrics = "BASE METRICS",
-        insightFoldRateTitle = "Noise Folded",
-        insightFoldRateSub = "%d low-priority msgs silenced",
-        insightTimeSavedTitle = "Focus Saved",
-        insightTimeSavedSub = "%d context switches avoided",
-        insightSectionComposition = "MESSAGE COMPOSITION",
-        insightTabOptions = listOf("By Urgency", "By Platform", "By Time"),
+        insightStageScopeTemplate = "Scope: Current stage (since %1\$s · Day %2\$d)",
+        insightUsagePermBadge = "● Usage Access Required",
+        insightUsagePermTitle = "Enable Usage Access",
+        insightUsagePermBody = "Grant usage access to measure foreground time across external apps locally on this device.",
+        insightUsagePermBtn = "Enable",
+        insightSectionPhoneOverview = "PHONE APP OVERVIEW",
+        insightTodayAppTimeTitle = "Today's App Time",
+        insightTodayAppTimeSubTemplate = "Stage total %1\$s · Avg %2\$s",
+        insightTodayActiveAppsTitle = "Active Apps Today",
+        insightActiveAppsCountTemplate = "%d apps",
+        insightTopAppSubTemplate = "Top app: %1\$s (%2\$s)",
+        insightStageActiveAppsFallbackSubTemplate = "%d active apps this stage",
+        insightSectionTimeOverview = "BOARD VS EXTERNAL TIME",
+        insightTodayBoardTimeTitle = "Today's Inbox Time",
+        insightTodayBoardTimeSubTemplate = "%1\$d visits · %2\$d archived",
+        insightTodayExternalTimeTitle = "Today's App Time",
+        insightTodayExternalTimeSubTemplate = "%1\$d apps · %2\$d board jumps",
+        insightSectionBaseMetrics = "AI NOISE REDUCTION & TRIAGE",
+        insightFoldRateTitle = "AI Noise Folded",
+        insightFoldRateSub = "%d low-priority items folded",
+        insightFoldRateSubWithDismiss = "%1\$d folded · %2\$d shade-dismissed",
+        insightInPlaceTitle = "In-Place Closed",
+        insightInPlaceValueTemplate = "%d sessions",
+        insightInPlaceSubTemplate = "Closed without jumping · %d%%",
+        insightInPlaceEmptySub = "Focus sessions closed via summary or OTP",
+        insightSectionAppRank = "APP TIME OVERVIEW & BREAKDOWN",
+        insightAppRankScopeOptions = listOf("Today", "This Stage"),
+        insightAppRankSummaryLeftToday = "%d active apps today",
+        insightAppRankSummaryLeftStage = "%d active apps this stage",
+        insightAppRankSummaryRightEmpty = "No data",
+        insightAppRankLinkageSub = "%1\$d notifs · %2\$d board jumps",
+        insightAppRankExpandMore = "Show %d more apps ▾",
+        insightAppRankCollapse = "Collapse list ▴",
+        insightAppRankEmptyHint = "No external foreground app usage recorded yet",
+        insightSourceExternalLabel = "External Apps",
+        insightSourceBoardLabel = "Inbox Board",
+        insightExternalActiveSub = "%d active apps",
+        insightBoardVisitsSub = "%1\$d visits · %2\$d archived",
+        insightStageAPhoneTotalLabel = "Total App Time",
+        insightStageAPhoneSub = "%1\$d apps · Avg %2\$s",
+        insightBoardRankEmptyHint = "No card dwell recorded yet; browse or expand notifications to populate",
+        insightSectionComposition = "NOTIFICATION COUNT BREAKDOWN",
+        insightSectionCompositionAi = "COMPOSITION & AI NOISE FOLDING",
+        insightAiFoldSummaryLeft = "%d evaluated notifications",
+        insightAiFoldSummaryRight = "AI folded %s",
+        insightStageBCountSummaryLeft = "%1\$d aggregated (%2\$d sources)",
+        insightTabOptions = listOf("By Urgency", "By Source", "By Dwell"),
+        insightCountTabOptions = listOf("By Urgency", "By Source"),
         insightDonutSummaryLeft = listOf(
             "By Urgency (%d msgs)",
-            "By Platform (%d types)",
-            "By Measured Time (%s)"
+            "By Source (%d types)",
+            "By Board Dwell (%s)"
         ),
         insightDonutSummaryRight = listOf(
             "Low noise %s",
             "%1\$s %2\$s",
             "%1\$s %2\$s"
         ),
+        insightCountDonutSummaryLeft = listOf(
+            "By Urgency (%d msgs)",
+            "By Source (%d types)"
+        ),
+        insightCountDonutSummaryRight = listOf(
+            "Low noise %s",
+            "%1\$s %2\$s"
+        ),
         insightCenterTitleCount = "Evaluated",
         insightCenterTitleAggregated = "Aggregated",
-        insightCenterTitleTime = "Measured Time",
+        insightCenterTitleTime = "Board Dwell",
         insightUnitCount = "msgs",
         insightUnitMin = "min",
         sliceHighUrgency = "High Priority",
@@ -1619,16 +1830,25 @@ val EnStrings = AppStrings(
         sliceTimeWeChat = "Chat",
         sliceTimeMail = "Work & Study",
         sliceTimeOther = "Services & Feed",
-        insightSectionDailyTrend = "DAILY TIME TREND (7 DAYS)",
-        insightBarSummaryLeft = "7-day measured %s",
+        insightSectionDailyTrend = "DAILY TREND (CURRENT STAGE)",
+        insightTrendModeOptions = listOf("App Time", "Inbox Time"),
+        insightBarSummaryLeftStage = "Stage total %s",
         insightBarSummaryRight = "Avg %1\$s · Today %2\$s",
+        insightDualBarSummaryLeft = "Apps %1\$s · Inbox %2\$s",
+        insightDualBarSummaryRight = "Avg %1\$s / %2\$s",
+        insightDualLegendExternal = "External Apps",
+        insightDualLegendBoard = "Inbox Board (scaled)",
+        insightDualSelectedDayTemplate = "%1\$s: Apps %2\$s · Inbox %3\$s",
+        insightDualPreStageHint = "%s: Stage not started yet",
+        insightDualAvgExternalPrefix = "Apps avg",
+        insightDualAvgBoardPrefix = "Inbox avg",
         insightBarAvgPrefix = "Avg",
         insightTodayShort = "Today",
         insightEmptyHint = "No records yet; updates live as you triage notifications",
         weekDaysShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-        insightListeningOffBadge = "● Notification Listening Off",
-        insightListeningOffTitle = "Notification Insights Paused",
-        insightListeningOffBody = "Notification capture is currently disabled. Once notification listening is enabled, source breakdown and inbox viewing trends will appear here."
+        insightListeningOffBadge = "● Insights Disabled",
+        insightListeningOffTitle = "Statistics Currently Paused",
+        insightListeningOffBody = "Both usage tracking and notification listening are turned off. Enable either switch in Settings to view live statistics here."
     ),
     inbox = InboxStrings(
         inboxStatusAiActive = "● AI Shield Active",
@@ -2047,26 +2267,75 @@ val SvStrings = AppStrings(
         archiveVaultLockedWhenListeningOff = "Arkivet är pausat när aviseringslyssning är avstängd"
     ),
     analytics = AnalyticsStrings(
-        insightSectionBaseMetrics = "BASMÅTT (BASE METRICS)",
-        insightFoldRateTitle = "Brus filtrerat",
-        insightFoldRateSub = "%d lågprio-notiser tystade",
-        insightTimeSavedTitle = "Sparad fokustid",
-        insightTimeSavedSub = "%d avbrott undvikna",
-        insightSectionComposition = "MEDDELANDESAMMANSÄTTNING",
-        insightTabOptions = listOf("Brådska", "Plattform", "Tidsåtgång"),
+        insightStageScopeTemplate = "Omfång: Nuvarande fas (sedan %1\$s · Dag %2\$d)",
+        insightUsagePermBadge = "● Behörighet saknas",
+        insightUsagePermTitle = "Aktivera användningsåtkomst",
+        insightUsagePermBody = "Ge åtkomst för att mäta skärmtid i externa appar lokalt på enheten.",
+        insightUsagePermBtn = "Aktivera",
+        insightSectionPhoneOverview = "APPÖVERSIKT",
+        insightTodayAppTimeTitle = "Apptid idag",
+        insightTodayAppTimeSubTemplate = "Fas totalt %1\$s · Snitt %2\$s",
+        insightTodayActiveAppsTitle = "Aktiva appar idag",
+        insightActiveAppsCountTemplate = "%d st",
+        insightTopAppSubTemplate = "Mest använd: %1\$s (%2\$s)",
+        insightStageActiveAppsFallbackSubTemplate = "%d aktiva appar denna fas",
+        insightSectionTimeOverview = "INKORG VS EXTERN TID",
+        insightTodayBoardTimeTitle = "Inkorgstid idag",
+        insightTodayBoardTimeSubTemplate = "%1\$d besök · %2\$d arkiverade",
+        insightTodayExternalTimeTitle = "Apptid idag",
+        insightTodayExternalTimeSubTemplate = "%1\$d appar · %2\$d app-hopp",
+        insightSectionBaseMetrics = "AI-BRUSREDUKTION & AVSLUT",
+        insightFoldRateTitle = "AI-brus filtrerat",
+        insightFoldRateSub = "%d lågprio-notiser undanlagda",
+        insightFoldRateSubWithDismiss = "%1\$d vikta · %2\$d bortrensade",
+        insightInPlaceTitle = "Direkt avslutade",
+        insightInPlaceValueTemplate = "%d st",
+        insightInPlaceSubTemplate = "Arkiverade utan hopp · %d%%",
+        insightInPlaceEmptySub = "Sessioner avslutade via sammanfattning/kod",
+        insightSectionAppRank = "APPTID ÖVERSIKT & FÖRDELNING",
+        insightAppRankScopeOptions = listOf("Idag", "Denna fas"),
+        insightAppRankSummaryLeftToday = "%d aktiva appar idag",
+        insightAppRankSummaryLeftStage = "%d aktiva appar i fasen",
+        insightAppRankSummaryRightEmpty = "Inga data",
+        insightAppRankLinkageSub = "%1\$d notiser · %2\$d inkorgshopp",
+        insightAppRankExpandMore = "Visa %d fler appar ▾",
+        insightAppRankCollapse = "Fäll ihop ▴",
+        insightAppRankEmptyHint = "Ingen extern appanvändning registrerad ännu",
+        insightSourceExternalLabel = "Externa appar",
+        insightSourceBoardLabel = "Inkorg",
+        insightExternalActiveSub = "%d aktiva appar",
+        insightBoardVisitsSub = "%1\$d besök · %2\$d arkiverade",
+        insightStageAPhoneTotalLabel = "Total apptid",
+        insightStageAPhoneSub = "%1\$d appar · Snitt %2\$s",
+        insightBoardRankEmptyHint = "Ingen korttid registrerad ännu; bläddra eller öppna notiser",
+        insightSectionComposition = "NOTISANTAL PER KATEGORI",
+        insightSectionCompositionAi = "FÖRDELNING & AI-BRUSFILTER",
+        insightAiFoldSummaryLeft = "%d utvärderade notiser",
+        insightAiFoldSummaryRight = "AI-filtrerat %s",
+        insightStageBCountSummaryLeft = "%1\$d samlade (%2\$d källor)",
+        insightTabOptions = listOf("Brådska", "Källa", "Tid"),
+        insightCountTabOptions = listOf("Brådska", "Källa"),
         insightDonutSummaryLeft = listOf(
             "Efter brådska (%d st)",
-            "Efter plattform (%d typer)",
-            "Efter uppmätt tid (%s)"
+            "Efter källa (%d typer)",
+            "Efter inkorgstid (%s)"
         ),
         insightDonutSummaryRight = listOf(
             "Lågprio %s",
             "%1\$s %2\$s",
             "%1\$s %2\$s"
         ),
+        insightCountDonutSummaryLeft = listOf(
+            "Efter brådska (%d st)",
+            "Efter källa (%d typer)"
+        ),
+        insightCountDonutSummaryRight = listOf(
+            "Lågprio %s",
+            "%1\$s %2\$s"
+        ),
         insightCenterTitleCount = "Utvärderade",
         insightCenterTitleAggregated = "Samlade",
-        insightCenterTitleTime = "Uppmätt tid",
+        insightCenterTitleTime = "Inkorgstid",
         insightUnitCount = "st",
         insightUnitMin = "min",
         sliceHighUrgency = "Hög prioritet",
@@ -2079,16 +2348,25 @@ val SvStrings = AppStrings(
         sliceTimeWeChat = "Chatt",
         sliceTimeMail = "Jobb & Studier",
         sliceTimeOther = "Tjänster & Flöde",
-        insightSectionDailyTrend = "DAGLIG TIDSTREND (7 DAGAR)",
-        insightBarSummaryLeft = "Uppmätt tid 7d %s",
+        insightSectionDailyTrend = "DAGLIG TREND (DENNA FAS)",
+        insightTrendModeOptions = listOf("Apptid", "Inkorgstid"),
+        insightBarSummaryLeftStage = "Fas totalt %s",
         insightBarSummaryRight = "Snitt %1\$s · Idag %2\$s",
+        insightDualBarSummaryLeft = "Appar %1\$s · Inkorg %2\$s",
+        insightDualBarSummaryRight = "Snitt %1\$s / %2\$s",
+        insightDualLegendExternal = "Externa appar",
+        insightDualLegendBoard = "Inkorg (separat skala)",
+        insightDualSelectedDayTemplate = "%1\$s: Appar %2\$s · Inkorg %3\$s",
+        insightDualPreStageHint = "%s: Fasen har inte startat ännu",
+        insightDualAvgExternalPrefix = "Appar snitt",
+        insightDualAvgBoardPrefix = "Inkorg snitt",
         insightBarAvgPrefix = "Snitt",
         insightTodayShort = "Idag",
         insightEmptyHint = "Inga poster ännu; uppdateras i realtid vid användning",
         weekDaysShort = listOf("Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"),
-        insightListeningOffBadge = "● Aviseringslyssning av",
-        insightListeningOffTitle = "Aviseringsstatistik är pausad",
-        insightListeningOffBody = "Aviseringsinsamling är avstängd i det här läget. När aviseringslyssning aktiveras visas plattformsfördelning och tidstrender här."
+        insightListeningOffBadge = "● Statistik avstängd",
+        insightListeningOffTitle = "Statistik är pausad",
+        insightListeningOffBody = "Både användningsspårning och aviseringslyssning är avstängda. Aktivera valfri växel i Inställningar för att visa statistik."
     ),
     inbox = InboxStrings(
         inboxStatusAiActive = "● AI-skydd aktivt",

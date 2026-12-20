@@ -690,6 +690,9 @@ object FeedAndServiceParser {
             pkg.contains("steam") -> "Steam"
             pkg.contains("authenticator") -> "Authenticator"
             pkg.contains("github") -> "GitHub"
+            pkg.contains("bluetooth") -> "蓝牙"
+            pkg.contains(".nfc") || pkg.endsWith("nfc") -> "NFC"
+            pkg.contains("deskclock", ignoreCase = true) || pkg.contains("clock") -> "时钟"
             pkg.contains("android") -> "系统"
             else -> packageName.substringAfterLast('.').replaceFirstChar { it.uppercase() }
         }

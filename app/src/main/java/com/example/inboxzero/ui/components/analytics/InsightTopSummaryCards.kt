@@ -92,6 +92,30 @@ fun StatSummaryRow(
     }
 }
 
+/**
+ * 单列通栏变形指标卡（无外置分组标题，整行统一作为可收起/展开热区）
+ */
+@Composable
+fun SingleStatMorphingCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    isExpanded: Boolean,
+    onExpandChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = MaterialTheme.colorScheme.primary
+) {
+    MorphingMetricCard(
+        title = title,
+        value = value,
+        subtitle = subtitle,
+        accentColor = accentColor,
+        isExpanded = isExpanded,
+        onClick = { onExpandChange(!isExpanded) },
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
 @Composable
 private fun MorphingMetricCard(
     title: String,
