@@ -384,6 +384,9 @@ data class InboxStrings(
     val inboxVaultFoldedSuffix: String,
     val inboxVaultPeekPrefix: String,
     val inboxVaultBtnClearAll: String,
+    val inboxVaultCollapseCountTemplate: String,
+    val inboxVaultExpandedHintTemplate: String,
+    val inboxExpiredAuthExpandedHintTemplate: String,
     val inboxEmptyTitle: String,
     val inboxEmptySubtitle: String,
     val inboxBtnLoadOlderViewportTemplate: String,
@@ -855,6 +858,9 @@ data class AppStrings(
     val inboxVaultFoldedSuffix: String get() = inbox.inboxVaultFoldedSuffix
     val inboxVaultPeekPrefix: String get() = inbox.inboxVaultPeekPrefix
     val inboxVaultBtnClearAll: String get() = inbox.inboxVaultBtnClearAll
+    val inboxVaultCollapseCountTemplate: String get() = inbox.inboxVaultCollapseCountTemplate
+    val inboxVaultExpandedHintTemplate: String get() = inbox.inboxVaultExpandedHintTemplate
+    val inboxExpiredAuthExpandedHintTemplate: String get() = inbox.inboxExpiredAuthExpandedHintTemplate
     val inboxEmptyTitle: String get() = inbox.inboxEmptyTitle
     val inboxEmptySubtitle: String get() = inbox.inboxEmptySubtitle
     val inboxBtnLoadOlderViewportTemplate: String get() = inbox.inboxBtnLoadOlderViewportTemplate
@@ -1373,6 +1379,9 @@ val ZhStrings = AppStrings(
         inboxVaultFoldedSuffix = "个",
         inboxVaultPeekPrefix = "包含：",
         inboxVaultBtnClearAll = "🧹 一键清空杂音",
+        inboxVaultCollapseCountTemplate = "收起 (%d)",
+        inboxVaultExpandedHintTemplate = "共 %d 项 · 可逐条审阅或批量归档",
+        inboxExpiredAuthExpandedHintTemplate = "共 %d 项过期验证 · 可一键清理",
         inboxEmptyTitle = "🎉 收件箱已清零 (Inbox Zero)",
         inboxEmptySubtitle = "当前没有任何待处理的高优打断，享受专注时光吧",
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · 点击加载更早消息",
@@ -1891,6 +1900,9 @@ val EnStrings = AppStrings(
         inboxVaultFoldedSuffix = "",
         inboxVaultPeekPrefix = "Includes: ",
         inboxVaultBtnClearAll = "🧹 Clear All Noise",
+        inboxVaultCollapseCountTemplate = "Collapse (%d)",
+        inboxVaultExpandedHintTemplate = "%d items · Review below or clear all",
+        inboxExpiredAuthExpandedHintTemplate = "%d expired codes · Clear in one tap",
         inboxEmptyTitle = "🎉 You've reached Inbox Zero",
         inboxEmptySubtitle = "No high-priority interruptions pending. Enjoy your focus time!",
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tap to load earlier",
@@ -2409,6 +2421,9 @@ val SvStrings = AppStrings(
         inboxVaultFoldedSuffix = "st",
         inboxVaultPeekPrefix = "Innehåller: ",
         inboxVaultBtnClearAll = "🧹 Rensa allt brus",
+        inboxVaultCollapseCountTemplate = "Dölj (%d)",
+        inboxVaultExpandedHintTemplate = "%d objekt · Granska eller rensa alla",
+        inboxExpiredAuthExpandedHintTemplate = "%d utgångna koder · Rensa direkt",
         inboxEmptyTitle = "🎉 Inkorgen är tom (Inbox Zero)",
         inboxEmptySubtitle = "Inga brådskande avbrott just nu. Njut av din fokustid!",
         inboxBtnLoadOlderViewportTemplate = "↑ %1\$d / %2\$d · Tryck för äldre",

@@ -32,7 +32,11 @@ import com.example.inboxzero.ui.theme.MorandiGold
 import com.example.inboxzero.ui.theme.MorandiGoldDeep
 import com.example.inboxzero.ui.theme.MorandiGoldHighlight
 import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiOat
+import com.example.inboxzero.ui.theme.MorandiOatDark
 import com.example.inboxzero.ui.theme.MorandiRed
+import com.example.inboxzero.ui.theme.MorandiSlateDark
+import com.example.inboxzero.ui.theme.MorandiSlateMuted
 import com.example.inboxzero.ui.theme.MorandiTeal
 import java.util.Locale
 
@@ -137,18 +141,20 @@ fun InboxUrgencyBadge(
     }
 
     if (isInstantExpired) {
+        val expiredBorderColor = (if (isDark) MorandiOat else MorandiOatDark).copy(alpha = 0.34f)
         Box(
             contentAlignment = Alignment.Center,
             modifier = modifier
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.11f))
+                .background(MorandiOat.copy(alpha = if (isDark) 0.22f else 0.24f))
+                .border(0.75.dp, expiredBorderColor, CircleShape)
                 .padding(horizontal = 7.5.dp, vertical = 2.dp)
         ) {
             Text(
                 text = strings.badgeInstantExpired,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
+                fontWeight = FontWeight.SemiBold,
+                color = if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f) else MorandiOatDark
             )
         }
         return
@@ -193,7 +199,7 @@ fun InboxUrgencyBadge(
                 score >= 70 -> MorandiRed
                 score >= 45 -> MorandiAmber
                 score >= 20 -> MorandiGreen
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MorandiSlateMuted
             }
 
             val scoreLabel = when {
@@ -204,12 +210,12 @@ fun InboxUrgencyBadge(
 
             if (isRead) {
                 val frostedBg = if (score < 20) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.09f)
+                    MorandiSlateMuted.copy(alpha = 0.14f)
                 } else {
                     tierAccentColor.copy(alpha = if (isDark) 0.22f else 0.24f)
                 }
                 val frostedBorder = if (score < 20) {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
+                    MorandiSlateMuted.copy(alpha = 0.30f)
                 } else {
                     tierAccentColor.copy(alpha = 0.42f)
                 }
@@ -233,13 +239,17 @@ fun InboxUrgencyBadge(
                 }
             } else {
                 val bgColor = when {
-                    score < 20 -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+                    score < 20 -> MorandiSlateMuted.copy(alpha = if (isDark) 0.22f else 0.25f)
                     score >= 70 -> tierAccentColor.copy(alpha = 0.94f)
                     else -> tierAccentColor.copy(alpha = 0.88f)
                 }
 
                 val textColor = when {
-                    score < 20 -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                    score < 20 -> if (isDark) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
+                    } else {
+                        MorandiSlateDark
+                    }
                     else -> Color.White
                 }
 

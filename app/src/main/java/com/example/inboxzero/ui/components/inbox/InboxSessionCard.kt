@@ -99,8 +99,12 @@ import com.example.inboxzero.ui.theme.MorandiGold
 import com.example.inboxzero.ui.theme.MorandiGoldDeep
 import com.example.inboxzero.ui.theme.MorandiGoldHighlight
 import com.example.inboxzero.ui.theme.MorandiGreen
+import com.example.inboxzero.ui.theme.MorandiOat
+import com.example.inboxzero.ui.theme.MorandiOatDark
 import com.example.inboxzero.ui.theme.MorandiPurple
 import com.example.inboxzero.ui.theme.MorandiRed
+import com.example.inboxzero.ui.theme.MorandiSlateDark
+import com.example.inboxzero.ui.theme.MorandiSlateMuted
 import com.example.inboxzero.ui.theme.MorandiTeal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -272,12 +276,13 @@ fun InboxSessionCard(
     ) {
         when {
             isBaselineMode -> MorandiTeal
-            isGoldenActive || isVisualInstantExpired -> MorandiGold
+            isGoldenActive -> MorandiGold
+            isVisualInstantExpired -> MorandiOat
             session.isAnalyzing -> MorandiTeal
             score >= 70 -> MorandiRed
             score >= 45 -> MorandiAmber
             score >= 20 -> MorandiGreen
-            else -> Color.Gray
+            else -> MorandiSlateMuted
         }
     }
 
@@ -300,10 +305,10 @@ fun InboxSessionCard(
                 if (session.isRead) MorandiGold.copy(alpha = 0.72f) else Color(0xFFE5B224),
                 MorandiGold.copy(alpha = if (session.isRead) 0.14f else 0.22f).compositeOver(baseSurface)
             )
-            // 已过期的验证卡片（位于专属过期折叠栏内）：清透浅黄香槟色
+            // 已过期的验证卡片（位于专属过期折叠栏内）：暖燕麦亚麻微雾态，温柔退火不抢焦点
             isVisualInstantExpired -> Pair(
-                MorandiGold.copy(alpha = 0.52f),
-                MorandiGold.copy(alpha = 0.10f).compositeOver(baseSurface)
+                MorandiOat.copy(alpha = if (session.isRead) 0.52f else 0.78f),
+                MorandiOat.copy(alpha = if (session.isRead) 0.09f else 0.14f).compositeOver(baseSurface)
             )
             session.isAnalyzing -> Pair(
                 MorandiTeal.copy(alpha = 0.85f),
@@ -322,8 +327,8 @@ fun InboxSessionCard(
                 MorandiGreen.copy(alpha = if (session.isRead) 0.14f else 0.19f).compositeOver(baseSurface)
             )
             else -> Pair(
-                Color.Gray.copy(alpha = if (session.isRead) 0.26f else 0.40f),
-                baseSurface
+                MorandiSlateMuted.copy(alpha = if (session.isRead) 0.52f else 0.78f),
+                MorandiSlateMuted.copy(alpha = if (session.isRead) 0.09f else 0.14f).compositeOver(baseSurface)
             )
         }
     }
@@ -340,9 +345,12 @@ fun InboxSessionCard(
         label = "FrostedMatteProgress"
     )
 
+    val isMutedVaultCard = isVisualInstantExpired || (!isBaselineMode && !isGoldenActive && score < 20)
+
     val targetElevation = when {
         session.isRead || isBaselineMode -> 0.dp
         isGoldenActive -> 6.dp
+        isMutedVaultCard -> 0.8.dp
         score >= 70 -> 5.5.dp
         score >= 45 -> 4.dp
         score >= 20 -> 2.5.dp
@@ -368,6 +376,7 @@ fun InboxSessionCard(
     val verticalPad = when {
         isBaselineMode -> 13.dp
         isGoldenActive -> 16.dp
+        isVisualInstantExpired -> 9.dp
         score >= 70 -> 18.dp
         score >= 45 -> 13.dp
         else -> 9.dp
@@ -375,19 +384,23 @@ fun InboxSessionCard(
 
     val titleFontSize = when {
         isBaselineMode -> 14.2.sp
-        isGoldenActive || score >= 70 -> 15.5.sp
+        isGoldenActive -> 15.5.sp
+        isVisualInstantExpired -> 13.2.sp
+        score >= 70 -> 15.5.sp
         score >= 45 -> 14.2.sp
         else -> 13.2.sp
     }
 
     val summaryFontSize = when {
         isBaselineMode -> 12.5.sp
-        isGoldenActive || score >= 70 -> 13.2.sp
+        isGoldenActive -> 13.2.sp
+        isVisualInstantExpired -> 11.8.sp
+        score >= 70 -> 13.2.sp
         score >= 45 -> 12.5.sp
         else -> 11.8.sp
     }
 
-    val collapsedMaxLines = if (!isBaselineMode && (isGoldenActive || score >= 70)) 2 else 1
+    val collapsedMaxLines = if (!isBaselineMode && !isVisualInstantExpired && (isGoldenActive || score >= 70)) 2 else 1
 
     val latestRawText = remember(
         session.sessionId,
@@ -525,15 +538,26 @@ fun InboxSessionCard(
                         end = Offset(size.width * 0.85f, size.height)
                     )
 
-                    val unread3DBevelBorder = Brush.linearGradient(
-                        0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.52f else 0.96f) * glossStrength)
-                            .compositeOver(tierHueColor.copy(alpha = 0.60f)),
-                        0.45f to tierHueColor.copy(alpha = 0.50f),
-                        1.0f to Color.Black.copy(alpha = 0.16f * glossStrength)
-                            .compositeOver(tierHueColor.copy(alpha = 0.72f)),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height)
-                    )
+                    val unread3DBevelBorder = if (isMutedVaultCard) {
+                        Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.28f else 0.72f) * glossStrength)
+                                .compositeOver(tierHueColor.copy(alpha = 0.42f)),
+                            0.5f to tierHueColor.copy(alpha = if (isDarkTheme) 0.36f else 0.44f),
+                            1.0f to tierHueColor.copy(alpha = if (isDarkTheme) 0.44f else 0.52f),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height)
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            0.0f to Color.White.copy(alpha = (if (isDarkTheme) 0.52f else 0.96f) * glossStrength)
+                                .compositeOver(tierHueColor.copy(alpha = 0.60f)),
+                            0.45f to tierHueColor.copy(alpha = 0.50f),
+                            1.0f to Color.Black.copy(alpha = 0.16f * glossStrength)
+                                .compositeOver(tierHueColor.copy(alpha = 0.72f)),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height)
+                        )
+                    }
 
                     val frostedDiffuserVeil = Brush.linearGradient(
                         colors = listOf(
@@ -549,7 +573,11 @@ fun InboxSessionCard(
                     val frostedInnerHalo = Color.White.copy(
                         alpha = (if (isDarkTheme) 0.07f else 0.52f) * frostStrength
                     )
-                    val bevelStrokePx = if (isGoldenActive) 1.55.dp.toPx() else 1.4.dp.toPx()
+                    val bevelStrokePx = when {
+                        isGoldenActive -> 1.55.dp.toPx()
+                        isMutedVaultCard -> 1.0.dp.toPx()
+                        else -> 1.4.dp.toPx()
+                    }
                     val matteStrokePx = 1.dp.toPx()
 
                     onDrawWithContent {
@@ -823,7 +851,11 @@ fun InboxSessionCard(
                             GoldenQuickChip(
                                 text = "${strings.inboxBtnCopyCode} $code",
                                 isPrimary = false,
-                                accentColor = if (session.isInstantExpired) MorandiGoldDeep else tierHueColor,
+                                accentColor = if (isVisualInstantExpired || session.isInstantExpired) {
+                                    if (isDarkTheme) MorandiOat else MorandiOatDark
+                                } else {
+                                    tierHueColor
+                                },
                                 onClick = { onCopyInstantCode(code) }
                             )
                         }
