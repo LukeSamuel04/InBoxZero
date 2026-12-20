@@ -29,7 +29,7 @@ import java.util.Locale
         InterceptRuleEntity::class,
         CapabilitySwitchLogEntity::class
     ],
-    version = 12, // v12：新增正交能力开关变更时间戳审计表 capability_switch_logs
+    version = 13, // v13：冷表 notification_raw_logs 升级为独立自增主键 rawLogId（支持收件箱休眠期全量独立抓包与 30 天留存）
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -523,6 +523,41 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notification_raw_logs_new` (
+                        `rawLogId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `messageId` INTEGER,
+                        `packageName` TEXT NOT NULL,
+                        `postTime` INTEGER NOT NULL,
+                        `rawDataLog` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `notification_raw_logs_new` (`messageId`, `packageName`, `postTime`, `rawDataLog`)
+                    SELECT `messageId`, `packageName`, `postTime`, `rawDataLog`
+                    FROM `notification_raw_logs`
+                    ORDER BY `postTime` ASC, `messageId` ASC
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `notification_raw_logs`")
+                db.execSQL("ALTER TABLE `notification_raw_logs_new` RENAME TO `notification_raw_logs`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notification_raw_logs_messageId` ON `notification_raw_logs` (`messageId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notification_raw_logs_postTime` ON `notification_raw_logs` (`postTime`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notification_raw_logs_packageName_postTime` ON `notification_raw_logs` (`packageName`, `postTime`)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             val appContext = context.applicationContext
             return INSTANCE ?: synchronized(this) {
@@ -537,7 +572,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

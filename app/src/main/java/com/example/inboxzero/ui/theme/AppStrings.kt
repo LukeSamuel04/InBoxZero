@@ -29,6 +29,9 @@ data class SettingsBaseStrings(
     val itemNotificationService: String,
     val itemNotificationServiceSubOff: String,
     val itemNotificationServiceSubOn: String,
+    val itemUsageStatsPermission: String,
+    val itemUsageStatsPermissionSubOff: String,
+    val itemUsageStatsPermissionSubOn: String,
     val statusRunning: String,
     val statusRunningDev: String,
     val statusKeepAlivePending: String,
@@ -240,6 +243,7 @@ data class PrefsAndDataStrings(
     val switchAiAnalysisSub: String,
     val dialogStageSwitchTitleTemplate: String,
     val dialogStageSwitchBodyTemplate: String,
+    val dialogStageSwitchToBaselineBodyTemplate: String,
     val dialogStageSwitchBodyCleanTemplate: String,
     val dialogStageSwitchConfirm: String,
     val dialogStageSwitchGoTriage: String,
@@ -456,6 +460,9 @@ data class AppStrings(
     val itemNotificationService: String get() = settingsBase.itemNotificationService
     val itemNotificationServiceSubOff: String get() = settingsBase.itemNotificationServiceSubOff
     val itemNotificationServiceSubOn: String get() = settingsBase.itemNotificationServiceSubOn
+    val itemUsageStatsPermission: String get() = settingsBase.itemUsageStatsPermission
+    val itemUsageStatsPermissionSubOff: String get() = settingsBase.itemUsageStatsPermissionSubOff
+    val itemUsageStatsPermissionSubOn: String get() = settingsBase.itemUsageStatsPermissionSubOn
     val statusRunning: String get() = settingsBase.statusRunning
     val statusRunningDev: String get() = settingsBase.statusRunningDev
     val statusKeepAlivePending: String get() = settingsBase.statusKeepAlivePending
@@ -661,6 +668,7 @@ data class AppStrings(
     val switchAiAnalysisSub: String get() = prefsAndData.switchAiAnalysisSub
     val dialogStageSwitchTitleTemplate: String get() = prefsAndData.dialogStageSwitchTitleTemplate
     val dialogStageSwitchBodyTemplate: String get() = prefsAndData.dialogStageSwitchBodyTemplate
+    val dialogStageSwitchToBaselineBodyTemplate: String get() = prefsAndData.dialogStageSwitchToBaselineBodyTemplate
     val dialogStageSwitchBodyCleanTemplate: String get() = prefsAndData.dialogStageSwitchBodyCleanTemplate
     val dialogStageSwitchConfirm: String get() = prefsAndData.dialogStageSwitchConfirm
     val dialogStageSwitchGoTriage: String get() = prefsAndData.dialogStageSwitchGoTriage
@@ -860,6 +868,9 @@ val ZhStrings = AppStrings(
         itemNotificationService = "通知监听服务",
         itemNotificationServiceSubOff = "需授权读取系统通知，以在本地生成摘要与优先级",
         itemNotificationServiceSubOn = "已开启实时通知监听，数据仅写入本机安全库",
+        itemUsageStatsPermission = "屏幕使用时间统计",
+        itemUsageStatsPermissionSubOff = "需开启使用情况访问权限，用于记录实验期间应用切换与驻留时长",
+        itemUsageStatsPermissionSubOn = "已授权使用情况统计，低频增量同步本机前台应用使用时长",
         statusRunning = "● 运行中",
         statusRunningDev = "● 运行中 · 开发者",
         statusKeepAlivePending = "● 保活待设",
@@ -1091,7 +1102,7 @@ val ZhStrings = AppStrings(
         stageBadgeC = "阶段 C · AI 智能",
         stageBadgeCustom = "自定义组合",
         stageTitleA = "阶段 A：日常习惯基线",
-        stageSubA = "仅记录应用使用统计，不监听与展示通知卡片（请照常使用手机系统通知栏）",
+        stageSubA = "后台静默记录屏幕使用与通知到达节奏，看板不聚合展示卡片（请照常使用系统通知栏）",
         stageTitleB = "阶段 B：仅消息聚合",
         stageSubB = "开启跨应用时间序会话聚合，不启用 AI 评分、摘要与低优折叠",
         stageTitleC = "阶段 C：AI 智能减负",
@@ -1104,7 +1115,8 @@ val ZhStrings = AppStrings(
         switchAiAnalysisTitle = "3. 启用 AI 语义分析",
         switchAiAnalysisSub = "调用大模型执行紧急度评分、冷静摘要与杂音收纳（需开启消息监听）",
         dialogStageSwitchTitleTemplate = "切换至「%s」？",
-        dialogStageSwitchBodyTemplate = "%1\$s\n\n切换前建议您先回到看板，将已处理完的消息归档。当前看板保留的 %2\$d 个未归档会话不会丢失，确认切换后将由 AI 自动补充评分、总结与低优折叠。请仅在研究者通知切换阶段时执行。",
+        dialogStageSwitchBodyTemplate = "%1\$s\n\n切换前建议您先回到看板，将已处理完的消息手动归档。当前看板保留的 %2\$d 个未归档会话不会丢失，确认切换后将由 AI 自动补充评分、概括与低优折叠。请仅在研究者通知切换阶段时执行。",
+        dialogStageSwitchToBaselineBodyTemplate = "%1\$s\n\n切换前建议您先回到看板，将目前已处理完的消息手动归档。当前看板保留的 %2\$d 个未归档会话不会丢失，确认切换后将统一退回纯时间顺序展示（不显示 AI 评分、概括与折叠）。请仅在研究者通知切换阶段时执行。",
         dialogStageSwitchBodyCleanTemplate = "%s\n\n系统将同步更新功能开关并在时间戳审计表中记录本次阶段切换（已有消息与评分记录完整保留）。请仅在研究者通知切换阶段时执行。",
         dialogStageSwitchConfirm = "确认切换",
         dialogStageSwitchGoTriage = "先去归档整理",
@@ -1316,6 +1328,9 @@ val EnStrings = AppStrings(
         itemNotificationService = "Notification Listener",
         itemNotificationServiceSubOff = "Grant notification access for local triage & summaries",
         itemNotificationServiceSubOn = "Live listener active; data stays in local secure database",
+        itemUsageStatsPermission = "Screen Time & Usage Access",
+        itemUsageStatsPermissionSubOff = "Grant Usage Access to log foreground app switches & dwell durations",
+        itemUsageStatsPermissionSubOn = "Usage Access granted; syncing foreground app transitions locally",
         statusRunning = "● Active",
         statusRunningDev = "● Active · Dev",
         statusKeepAlivePending = "● Setup Needed",
@@ -1547,7 +1562,7 @@ val EnStrings = AppStrings(
         stageBadgeC = "Stage C · AI Triage",
         stageBadgeCustom = "Custom Switches",
         stageTitleA = "Stage A: Native Habit Baseline",
-        stageSubA = "Logs app usage stats only; notification listening & cards are disabled",
+        stageSubA = "Silently logs app usage & notification rhythm; inbox cards remain hidden",
         stageTitleB = "Stage B: Aggregation Only",
         stageSubB = "Chronological cross-app session aggregation without AI scoring or folding",
         stageTitleC = "Stage C: AI Semantic Triage",
@@ -1561,6 +1576,7 @@ val EnStrings = AppStrings(
         switchAiAnalysisSub = "Run LLM urgency scoring, calm summaries & noise vault (requires #2)",
         dialogStageSwitchTitleTemplate = "Switch to \"%s\"?",
         dialogStageSwitchBodyTemplate = "%1\$s\n\nBefore switching, please archive any completed items on your board. Your %2\$d remaining unarchived sessions will stay intact and automatically receive AI urgency scores, summaries, and noise folding.",
+        dialogStageSwitchToBaselineBodyTemplate = "%1\$s\n\nBefore switching, please archive any completed items on your board. Your %2\$d remaining unarchived sessions will stay intact and revert to pure chronological display without AI scores, summaries, or folding.",
         dialogStageSwitchBodyCleanTemplate = "%s\n\nCapability switches will update immediately and this transition timestamp will be recorded (existing messages and scores remain intact).",
         dialogStageSwitchConfirm = "Confirm Switch",
         dialogStageSwitchGoTriage = "Archive Completed First",
@@ -1772,6 +1788,9 @@ val SvStrings = AppStrings(
         itemNotificationService = "Aviseringstjänst",
         itemNotificationServiceSubOff = "Tillåt aviseringsåtkomst för lokal prioritering & sammanfattning",
         itemNotificationServiceSubOn = "Realtidslyssnare aktiv; data sparas endast lokalt",
+        itemUsageStatsPermission = "Skärmtid & Användningsåtkomst",
+        itemUsageStatsPermissionSubOff = "Tillåt användningsåtkomst för att logga appbyten & skärmtid",
+        itemUsageStatsPermissionSubOn = "Användningsåtkomst aktiv; synkar appanvändning lokalt",
         statusRunning = "● Aktiv",
         statusRunningDev = "● Aktiv · Utv.",
         statusKeepAlivePending = "● Skydd saknas",
@@ -2003,7 +2022,7 @@ val SvStrings = AppStrings(
         stageBadgeC = "Fas C · AI-analys",
         stageBadgeCustom = "Anpassat läge",
         stageTitleA = "Fas A: Naturlig baslinje",
-        stageSubA = "Loggar endast appanvändning; ingen aviseringsinsamling eller kortvy",
+        stageSubA = "Loggar appanvändning & aviseringsrytm tyst; inkorgskort är dolda",
         stageTitleB = "Fas B: Endast aggregering",
         stageSubB = "Kronologisk samtalsaggregering utan AI-poäng eller brusvikning",
         stageTitleC = "Fas C: AI-driven prioritering",
@@ -2017,6 +2036,7 @@ val SvStrings = AppStrings(
         switchAiAnalysisSub = "Kör LLM-prioritering, sammanfattning & brusvikning (kräver #2)",
         dialogStageSwitchTitleTemplate = "Byt till \"%s\"?",
         dialogStageSwitchBodyTemplate = "%1\$s\n\nArkivera gärna färdiga ärenden i inkorgen före bytet. Dina %2\$d kvarvarande aktiva samtal behålls och får automatiskt AI-poäng, sammanfattningar och brusvikning.",
+        dialogStageSwitchToBaselineBodyTemplate = "%1\$s\n\nArkivera gärna färdiga ärenden i inkorgen före bytet. Dina %2\$d kvarvarande aktiva samtal behålls och visas i ren kronologisk ordning utan AI-poäng eller sammanfattning.",
         dialogStageSwitchBodyCleanTemplate = "%s\n\nFunktionsreglagen uppdateras direkt och tidsstämpeln sparas i loggtabellen (befintliga meddelanden och poäng behålls).",
         dialogStageSwitchConfirm = "Bekräfta byte",
         dialogStageSwitchGoTriage = "Ordna inkorg först",

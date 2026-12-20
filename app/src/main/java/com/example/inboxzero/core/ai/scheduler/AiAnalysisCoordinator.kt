@@ -13,6 +13,7 @@ import com.example.inboxzero.core.ai.rules.InstantNotificationDetector
 import com.example.inboxzero.core.ai.rules.LocalRuleScoringEngine
 import com.example.inboxzero.core.ai.rules.RuleEngineEvaluator
 import com.example.inboxzero.core.notificationlistening.parser.PrivacyRedactionDetector
+import com.example.inboxzero.core.notificationlistening.service.NotificationInterceptService
 import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
@@ -281,6 +282,17 @@ class AiAnalysisCoordinator(
                             score = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
                             poissonScore = 0
                         )
+                        val safeToDismiss = recentChrono.none { row ->
+                            row.senderInfo.isMentioned ||
+                                PrivacyRedactionDetector.isRedactedEntity(row) ||
+                                row.interactionState.isUserPromoted ||
+                                row.feedbackRecord.userFeedbackState == 2
+                        }
+                        if (safeToDismiss) {
+                            NotificationInterceptService.dismissFoldedNoiseFromShadeIfPresent(
+                                recentChrono.map { it.systemKey }
+                            )
+                        }
                         Log.i(
                             TAG,
                             "🛑 [0ms 硬黑名单前置短路] 会话 [$sessionId] 命中来源静默规则，免调大模型直通 10 分"
@@ -469,6 +481,17 @@ class AiAnalysisCoordinator(
                         score = RuleEngineEvaluator.HARD_BLACKLIST_SCORE,
                         poissonScore = 0
                     )
+                    val safeToDismiss = chronological.none { row ->
+                        row.senderInfo.isMentioned ||
+                            PrivacyRedactionDetector.isRedactedEntity(row) ||
+                            row.interactionState.isUserPromoted ||
+                            row.feedbackRecord.userFeedbackState == 2
+                    }
+                    if (safeToDismiss) {
+                        NotificationInterceptService.dismissFoldedNoiseFromShadeIfPresent(
+                            chronological.map { it.systemKey }
+                        )
+                    }
                     return@forEach
                 }
             }

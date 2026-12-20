@@ -34,11 +34,22 @@ import com.example.inboxzero.ui.theme.MorandiGoldHighlight
 import com.example.inboxzero.ui.theme.MorandiGreen
 import com.example.inboxzero.ui.theme.MorandiRed
 import com.example.inboxzero.ui.theme.MorandiTeal
+import java.util.Locale
+
+/**
+ * 将强时效剩余秒数格式化为 `M:SS`（例如 `2:59` → `0:01`）
+ */
+internal fun formatInstantCountdownMmSs(remainingSeconds: Int): String {
+    val safeSeconds = remainingSeconds.coerceAtLeast(1)
+    val minutes = safeSeconds / 60
+    val seconds = safeSeconds % 60
+    return String.format(Locale.US, "%d:%02d", minutes, seconds)
+}
 
 /**
  * AI 紧急度与强时效倒计时角标
  * - 常规卡片：支持 3D 清透高光未读态 vs 同色系磨砂雾面已读态；
- * - 强时效金色卡片：动态展示 `⏳ 28s` 倒计时（已读态展示磨砂金 `✓ 28s`），过期降级后展示 `已过期`。
+ * - 强时效金色卡片：动态展示 `⏳ 2:59` → `⏳ 0:01` 倒计时（已读态展示磨砂金 `✓ 2:59`），过期降级后展示 `已过期`。
  */
 @Composable
 fun InboxUrgencyBadge(
@@ -76,6 +87,7 @@ fun InboxUrgencyBadge(
     }
 
     if (isInstantActive && remainingSeconds != null) {
+        val formattedCountdown = formatInstantCountdownMmSs(remainingSeconds)
         if (isRead) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -86,8 +98,11 @@ fun InboxUrgencyBadge(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "✓ ${remainingSeconds}s",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    text = "✓ $formattedCountdown",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
                 )
@@ -108,8 +123,11 @@ fun InboxUrgencyBadge(
                     .padding(horizontal = 8.5.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "⏳ ${remainingSeconds}s",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.2.sp),
+                    text = "⏳ $formattedCountdown",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.2.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White
                 )

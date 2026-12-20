@@ -11,6 +11,7 @@ import com.example.inboxzero.data.local.UserPreferenceSettings
 import com.example.inboxzero.data.local.switches.CapabilitySwitchLogEntity
 import com.example.inboxzero.data.repository.MessageRepository
 import com.example.inboxzero.data.repository.RuleRepository
+import com.example.inboxzero.experiment.ExperimentTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +52,7 @@ class InboxZeroApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ExperimentTelemetry.initialize(this)
 
         repository.onPendingMessageInserted = { sessionId, message ->
             aiAnalysisCoordinator.onNewPendingMessage(sessionId, message)
@@ -62,6 +64,13 @@ class InboxZeroApplication : Application() {
             aiAnalysisCoordinator.onRulesOrSessionOverrideChanged(targetSessionId = null)
         }
         userPreferenceSettings.onCapabilitySwitchesChanged = { switchedAt, usage, listening, ai, trigger ->
+            ExperimentTelemetry.recordStageSwitch(
+                switchedAtMs = switchedAt,
+                usageTracking = usage,
+                inboxEnabled = listening,
+                aiEnabled = ai,
+                trigger = trigger
+            )
             appScope.launch(Dispatchers.IO) {
                 database.capabilitySwitchLogDao().appendSwitchLogIfChanged(
                     switchedAt = switchedAt,
@@ -74,6 +83,7 @@ class InboxZeroApplication : Application() {
         }
         appScope.launch(Dispatchers.IO) {
             bootstrapCapabilitySwitchTimelineTable()
+            ExperimentTelemetry.triggerPiggybackUsageSync("app_bootstrap")
         }
         NotificationProcessScheduler.messageRepository = repository
 

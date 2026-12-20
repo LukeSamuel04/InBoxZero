@@ -70,6 +70,7 @@ import com.example.inboxzero.core.notificationlistening.service.WindowLaunchOutc
 import com.example.inboxzero.data.model.InboxSession
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.repository.RuleRepository
+import com.example.inboxzero.experiment.ExperimentTelemetry
 import com.example.inboxzero.ui.components.inbox.InboxPendingProcessBox
 import com.example.inboxzero.ui.components.inbox.InboxSessionCard
 import com.example.inboxzero.ui.components.inbox.SourceRuleCardArchetype
@@ -90,12 +91,40 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /**
- * 非响应式触控时钟持有者：避免 120Hz 手指拖动期间每像素写入 Compose Snapshot 状态触发写锁开销
+ * 非响应式触控时钟与访问批次持有者：避免 120Hz 手指拖动期间每像素写入 Compose Snapshot 状态触发写锁开销
  */
 private class TelemetryClockHolder(
     var lastTouchElapsedMs: Long,
-    var lastSampleElapsedMs: Long
+    var lastSampleElapsedMs: Long,
+    var currentVisitId: String = "",
+    var visitStartElapsedMs: Long = 0L,
+    var visitActiveDurationMs: Long = 0L,
+    var visitJumpedExternal: Boolean = false,
+    var activeExpandSessionId: String? = null,
+    var activeExpandStartElapsedMs: Long = 0L
 )
+
+private data class InboxBacklogCounts(
+    val activeSessions: Int,
+    val unreadSessions: Int,
+    val foldedSessions: Int,
+    val expiredAuthSessions: Int
+)
+
+private fun computeBacklogCounts(state: InboxUiState): InboxBacklogCounts {
+    val allBySession = LinkedHashMap<String, InboxSession>()
+    state.pendingSessions.forEach { allBySession.putIfAbsent(it.sessionId, it) }
+    state.activeGoldenSessions.forEach { allBySession[it.sessionId] = it }
+    state.expiredGoldenSessions.forEach { allBySession[it.sessionId] = it }
+    state.focusSessions.forEach { allBySession[it.sessionId] = it }
+    state.foldedNoiseSessions.forEach { allBySession[it.sessionId] = it }
+    return InboxBacklogCounts(
+        activeSessions = allBySession.size,
+        unreadSessions = allBySession.values.count { !it.isRead },
+        foldedSessions = state.foldedNoiseSessions.size,
+        expiredAuthSessions = state.expiredGoldenSessions.size
+    )
+}
 
 /**
  * InboxZero 首页智能防焦虑看板 (Tab 0: Inbox Screen)
@@ -153,6 +182,12 @@ fun InboxScreen(
         TelemetryClockHolder(lastTouchElapsedMs = now, lastSampleElapsedMs = now)
     }
     val pendingDwellMap = remember { LinkedHashMap<String, Long>() }
+    val pendingCollapsedGlanceMap = remember { LinkedHashMap<String, Long>() }
+    val pendingExpandedReadMap = remember { LinkedHashMap<String, Long>() }
+    val pendingRawVisibleMap = remember { LinkedHashMap<String, Long>() }
+    val knownPackageBySessionMap = remember { LinkedHashMap<String, String>() }
+    val knownZoneBySessionMap = remember { LinkedHashMap<String, String>() }
+    val lastExpandedPostTimeBySession = remember { LinkedHashMap<String, Long>() }
 
     val latestUiState by rememberUpdatedState(uiState)
     val latestExpiredExpanded by rememberUpdatedState(isExpiredAuthExpanded)
@@ -161,23 +196,93 @@ fun InboxScreen(
         isLifecycleResumed &&
         uiState.isUsageTrackingEnabled &&
         uiState.isMessageListeningEnabled
+    val isVisitEpisodeActive = isTelemetryActive && !uiState.isLoading
+
+    fun cacheSessionPackages(snap: InboxUiState) {
+        if (knownPackageBySessionMap.size > 600) {
+            knownPackageBySessionMap.clear()
+            knownZoneBySessionMap.clear()
+        }
+        snap.pendingSessions.forEach {
+            knownPackageBySessionMap[it.sessionId] = it.packageName
+            knownZoneBySessionMap[it.sessionId] = InboxCardZone.PENDING.name
+        }
+        snap.activeGoldenSessions.forEach {
+            knownPackageBySessionMap[it.sessionId] = it.packageName
+            knownZoneBySessionMap[it.sessionId] = InboxCardZone.ACTIVE_GOLDEN.name
+        }
+        snap.expiredGoldenSessions.forEach {
+            knownPackageBySessionMap[it.sessionId] = it.packageName
+            knownZoneBySessionMap[it.sessionId] = InboxCardZone.EXPIRED_GOLDEN.name
+        }
+        snap.focusSessions.forEach {
+            knownPackageBySessionMap[it.sessionId] = it.packageName
+            knownZoneBySessionMap[it.sessionId] = InboxCardZone.FOCUS.name
+        }
+        snap.foldedNoiseSessions.forEach {
+            knownPackageBySessionMap[it.sessionId] = it.packageName
+            knownZoneBySessionMap[it.sessionId] = InboxCardZone.NOISE_VAULT.name
+        }
+    }
+
+    fun clearAllPendingDwellBuffers() {
+        pendingDwellMap.clear()
+        pendingCollapsedGlanceMap.clear()
+        pendingExpandedReadMap.clear()
+        pendingRawVisibleMap.clear()
+    }
+
+    fun commitBufferedDwellMapsToStorage() {
+        if (pendingDwellMap.isNotEmpty()) {
+            viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+            pendingDwellMap.clear()
+        }
+        if (pendingCollapsedGlanceMap.isNotEmpty() ||
+            pendingExpandedReadMap.isNotEmpty() ||
+            pendingRawVisibleMap.isNotEmpty()
+        ) {
+            ExperimentTelemetry.recordCardDwellBatch(
+                visitId = clockHolder.currentVisitId.ifBlank { "V_NO_EPISODE" },
+                packageBySessionId = HashMap(knownPackageBySessionMap),
+                zoneBySessionId = HashMap(knownZoneBySessionMap),
+                collapsedGlanceBySession = HashMap(pendingCollapsedGlanceMap),
+                expandedReadBySession = HashMap(pendingExpandedReadMap),
+                rawVisibleBySession = HashMap(pendingRawVisibleMap)
+            )
+            pendingCollapsedGlanceMap.clear()
+            pendingExpandedReadMap.clear()
+            pendingRawVisibleMap.clear()
+        }
+    }
 
     fun sampleActiveDwellSlice() {
         val now = SystemClock.elapsedRealtime()
         val rawDelta = (now - clockHolder.lastSampleElapsedMs).coerceIn(0L, 5_000L)
         clockHolder.lastSampleElapsedMs = now
         if (rawDelta <= 0L) return
-        if (now - clockHolder.lastTouchElapsedMs > INBOX_IDLE_CAP_MILLIS) return
 
         val snap = latestUiState
         if (snap.isLoading) return
+        cacheSessionPackages(snap)
+
+        val isActiveAttention = (now - clockHolder.lastTouchElapsedMs) <= INBOX_IDLE_CAP_MILLIS
+        if (isActiveAttention) {
+            clockHolder.visitActiveDurationMs += rawDelta
+        }
 
         val expandedSessionId = snap.expandedCardKey
             ?.substringAfter('|', missingDelimiterValue = "")
             ?.takeIf { it.isNotBlank() }
 
         if (expandedSessionId != null) {
-            pendingDwellMap[expandedSessionId] = (pendingDwellMap[expandedSessionId] ?: 0L) + rawDelta
+            pendingRawVisibleMap[expandedSessionId] =
+                (pendingRawVisibleMap[expandedSessionId] ?: 0L) + rawDelta
+            if (isActiveAttention) {
+                pendingDwellMap[expandedSessionId] =
+                    (pendingDwellMap[expandedSessionId] ?: 0L) + rawDelta
+                pendingExpandedReadMap[expandedSessionId] =
+                    (pendingExpandedReadMap[expandedSessionId] ?: 0L) + rawDelta
+            }
         } else {
             // 优先直接从 LazyListState 读取屏幕当前真实可见的会话卡片 key，实现精确视口归因
             val visibleSessionIdsFromViewport = listState.layoutInfo.visibleItemsInfo
@@ -206,7 +311,12 @@ fun InboxScreen(
             if (attributedIds.isNotEmpty()) {
                 val perCardShareMs = (rawDelta / attributedIds.size).coerceAtLeast(1L)
                 for (sid in attributedIds) {
-                    pendingDwellMap[sid] = (pendingDwellMap[sid] ?: 0L) + perCardShareMs
+                    pendingRawVisibleMap[sid] = (pendingRawVisibleMap[sid] ?: 0L) + perCardShareMs
+                    if (isActiveAttention) {
+                        pendingDwellMap[sid] = (pendingDwellMap[sid] ?: 0L) + perCardShareMs
+                        pendingCollapsedGlanceMap[sid] =
+                            (pendingCollapsedGlanceMap[sid] ?: 0L) + perCardShareMs
+                    }
                 }
             }
         }
@@ -214,22 +324,35 @@ fun InboxScreen(
 
     fun flushPendingDwellToDb(boostedSessionId: String? = null, minActionFloorMs: Long = 0L) {
         if (!latestUiState.isUsageTrackingEnabled || !latestUiState.isMessageListeningEnabled) {
-            pendingDwellMap.clear()
+            clearAllPendingDwellBuffers()
             return
         }
         if (isTelemetryActive) {
             sampleActiveDwellSlice()
         }
+        cacheSessionPackages(latestUiState)
         if (boostedSessionId != null && minActionFloorMs > 0L) {
             val currentRecorded = pendingDwellMap[boostedSessionId] ?: 0L
             if (currentRecorded < minActionFloorMs) {
+                val deltaBoost = minActionFloorMs - currentRecorded
                 pendingDwellMap[boostedSessionId] = minActionFloorMs
+                val isCurrentlyExpanded = latestUiState.expandedCardKey
+                    ?.substringAfter('|', missingDelimiterValue = "") == boostedSessionId
+                if (isCurrentlyExpanded) {
+                    pendingExpandedReadMap[boostedSessionId] =
+                        (pendingExpandedReadMap[boostedSessionId] ?: 0L) + deltaBoost
+                } else {
+                    pendingCollapsedGlanceMap[boostedSessionId] =
+                        (pendingCollapsedGlanceMap[boostedSessionId] ?: 0L) + deltaBoost
+                }
+                val minTotal = (pendingCollapsedGlanceMap[boostedSessionId] ?: 0L) +
+                    (pendingExpandedReadMap[boostedSessionId] ?: 0L)
+                if ((pendingRawVisibleMap[boostedSessionId] ?: 0L) < minTotal) {
+                    pendingRawVisibleMap[boostedSessionId] = minTotal
+                }
             }
         }
-        if (pendingDwellMap.isNotEmpty()) {
-            viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
-            pendingDwellMap.clear()
-        }
+        commitBufferedDwellMapsToStorage()
     }
 
     LaunchedEffect(isTelemetryActive) {
@@ -246,20 +369,63 @@ fun InboxScreen(
             val idleMs = SystemClock.elapsedRealtime() - clockHolder.lastTouchElapsedMs
             // 仅当手指已停止滑动静置 >= 3s 且累计满 20s 时做一次低频后台单事务检查点，滑动途中 0 次数据库打断
             if (quietCheckpointTicks >= 20 && idleMs >= 3_000L && pendingDwellMap.isNotEmpty()) {
-                viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
-                pendingDwellMap.clear()
+                commitBufferedDwellMapsToStorage()
                 quietCheckpointTicks = 0
             }
         }
     }
 
-    DisposableEffect(isTelemetryActive) {
-        onDispose {
-            if (pendingDwellMap.isNotEmpty()) {
-                if (latestUiState.isUsageTrackingEnabled && latestUiState.isMessageListeningEnabled) {
-                    viewModel.recordSessionViewDurations(HashMap(pendingDwellMap))
+    DisposableEffect(isVisitEpisodeActive) {
+        if (!isVisitEpisodeActive) {
+            onDispose { }
+        } else {
+            val enterElapsed = SystemClock.elapsedRealtime()
+            val newVisitId = "V_${System.currentTimeMillis().toString(36)}_${(enterElapsed % 9000L + 1000L)}"
+            clockHolder.currentVisitId = newVisitId
+            clockHolder.visitStartElapsedMs = enterElapsed
+            clockHolder.visitActiveDurationMs = 0L
+            clockHolder.visitJumpedExternal = false
+            clockHolder.lastTouchElapsedMs = enterElapsed
+            clockHolder.lastSampleElapsedMs = enterElapsed
+
+            val openSnap = latestUiState
+            cacheSessionPackages(openSnap)
+            val openCounts = computeBacklogCounts(openSnap)
+            ExperimentTelemetry.recordInboxVisitOpen(
+                visitId = newVisitId,
+                activeSessions = openCounts.activeSessions,
+                unreadSessions = openCounts.unreadSessions,
+                foldedSessions = openCounts.foldedSessions,
+                expiredAuthSessions = openCounts.expiredAuthSessions
+            )
+
+            onDispose {
+                val exitElapsed = SystemClock.elapsedRealtime()
+                val tailDelta = (exitElapsed - clockHolder.lastSampleElapsedMs).coerceIn(0L, 5_000L)
+                clockHolder.lastSampleElapsedMs = exitElapsed
+                if (tailDelta > 0L && (exitElapsed - clockHolder.lastTouchElapsedMs) <= INBOX_IDLE_CAP_MILLIS) {
+                    clockHolder.visitActiveDurationMs += tailDelta
                 }
-                pendingDwellMap.clear()
+                if (latestUiState.isUsageTrackingEnabled && latestUiState.isMessageListeningEnabled) {
+                    commitBufferedDwellMapsToStorage()
+                } else {
+                    clearAllPendingDwellBuffers()
+                }
+
+                val closeCounts = computeBacklogCounts(latestUiState)
+                val rawVisitMs = (exitElapsed - clockHolder.visitStartElapsedMs)
+                    .coerceAtLeast(clockHolder.visitActiveDurationMs)
+                ExperimentTelemetry.recordInboxVisitClose(
+                    visitId = newVisitId,
+                    activeDurationMs = clockHolder.visitActiveDurationMs,
+                    rawDurationMs = rawVisitMs,
+                    activeSessionsAtClose = closeCounts.activeSessions,
+                    unreadSessionsAtClose = closeCounts.unreadSessions,
+                    foldedSessionsAtClose = closeCounts.foldedSessions,
+                    jumpedExternal = clockHolder.visitJumpedExternal
+                )
+                clockHolder.activeExpandSessionId = null
+                clockHolder.activeExpandStartElapsedMs = 0L
             }
         }
     }
@@ -285,6 +451,13 @@ fun InboxScreen(
     fun handleCopyInstantCode(session: InboxSession, code: String) {
         triggerHaptic()
         flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
+        ExperimentTelemetry.recordCardAction(
+            visitId = clockHolder.currentVisitId.ifBlank { null },
+            action = "COPY_CODE",
+            sessionId = session.sessionId,
+            packageName = session.packageName,
+            messageCount = session.messages.size
+        )
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("InboxZeroCode", code))
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = false)
@@ -297,10 +470,20 @@ fun InboxScreen(
 
     fun handleOpenTargetWindow(session: InboxSession, isFromPending: Boolean) {
         triggerHaptic()
+        clockHolder.visitJumpedExternal = true
         flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = isFromPending)
         viewModel.collapseExpandedCardIfMatching(session.sessionId)
-        when (NotificationIntentCache.launchTargetWindow(context = context, session = session)) {
+        val outcome = NotificationIntentCache.launchTargetWindow(context = context, session = session)
+        ExperimentTelemetry.recordCardAction(
+            visitId = clockHolder.currentVisitId.ifBlank { null },
+            action = "JUMP_WINDOW",
+            sessionId = session.sessionId,
+            packageName = session.packageName,
+            messageCount = session.messages.size,
+            extraTag = outcome.name
+        )
+        when (outcome) {
             WindowLaunchOutcome.OPENED_TARGET_WINDOW -> Unit
             WindowLaunchOutcome.FELL_BACK_TO_APP_HOME -> {
                 Toast.makeText(context, strings.inboxToastWindowFallbackApp, Toast.LENGTH_SHORT).show()
@@ -313,12 +496,21 @@ fun InboxScreen(
 
     fun handleOpenSourceApp(session: InboxSession, isFromPending: Boolean) {
         triggerHaptic()
+        clockHolder.visitJumpedExternal = true
         flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_200L)
         viewModel.markSessionAsRead(sessionId = session.sessionId, isFromPendingBox = isFromPending)
         viewModel.collapseExpandedCardIfMatching(session.sessionId)
         val launched = NotificationIntentCache.launchAppHome(
             context = context,
             packageName = session.packageName
+        )
+        ExperimentTelemetry.recordCardAction(
+            visitId = clockHolder.currentVisitId.ifBlank { null },
+            action = "JUMP_APP",
+            sessionId = session.sessionId,
+            packageName = session.packageName,
+            messageCount = session.messages.size,
+            extraTag = if (launched) "LAUNCHED" else "APP_UNAVAILABLE"
         )
         if (!launched) {
             Toast.makeText(context, strings.inboxToastAppUnavailable, Toast.LENGTH_SHORT).show()
@@ -373,7 +565,42 @@ fun InboxScreen(
                 handleOpenSourceApp(session = session, isFromPending = isFromPending)
             },
             onExpandToggle = {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val wasExpanded = (uiState.expandedCardKey == cardKey)
                 flushPendingDwellToDb()
+                if (wasExpanded) {
+                    val stayMs = if (clockHolder.activeExpandSessionId == session.sessionId &&
+                        clockHolder.activeExpandStartElapsedMs > 0L
+                    ) {
+                        (nowElapsed - clockHolder.activeExpandStartElapsedMs).coerceAtLeast(0L)
+                    } else null
+                    clockHolder.activeExpandSessionId = null
+                    clockHolder.activeExpandStartElapsedMs = 0L
+                    ExperimentTelemetry.recordCardAction(
+                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                        action = "COLLAPSE",
+                        sessionId = session.sessionId,
+                        packageName = session.packageName,
+                        messageCount = session.messages.size,
+                        singleExpandStayMs = stayMs,
+                        zone = zone.name
+                    )
+                } else {
+                    val prevSeenPostTime = lastExpandedPostTimeBySession[session.sessionId]
+                    val isRedundant = (prevSeenPostTime != null && prevSeenPostTime == session.latestPostTime)
+                    lastExpandedPostTimeBySession[session.sessionId] = session.latestPostTime
+                    clockHolder.activeExpandSessionId = session.sessionId
+                    clockHolder.activeExpandStartElapsedMs = nowElapsed
+                    ExperimentTelemetry.recordCardAction(
+                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                        action = "EXPAND",
+                        sessionId = session.sessionId,
+                        packageName = session.packageName,
+                        messageCount = session.messages.size,
+                        isRedundantExpand = isRedundant,
+                        zone = zone.name
+                    )
+                }
                 viewModel.toggleCardExpanded(
                     cardKey = cardKey,
                     session = session,
@@ -383,6 +610,14 @@ fun InboxScreen(
             onDoubleTapReadAndExpand = {
                 triggerHaptic()
                 flushPendingDwellToDb(boostedSessionId = session.sessionId, minActionFloorMs = 1_000L)
+                ExperimentTelemetry.recordCardAction(
+                    visitId = clockHolder.currentVisitId.ifBlank { null },
+                    action = "DOUBLE_TAP_READ",
+                    sessionId = session.sessionId,
+                    packageName = session.packageName,
+                    messageCount = session.messages.size,
+                    zone = zone.name
+                )
                 viewModel.markSessionAsRead(
                     sessionId = session.sessionId,
                     isFromPendingBox = isFromPending
@@ -402,6 +637,14 @@ fun InboxScreen(
             onArchiveConfirmed = { sessionId ->
                 triggerHaptic()
                 flushPendingDwellToDb(boostedSessionId = sessionId, minActionFloorMs = 900L)
+                ExperimentTelemetry.recordCardAction(
+                    visitId = clockHolder.currentVisitId.ifBlank { null },
+                    action = "SWIPE_ARCHIVE",
+                    sessionId = sessionId,
+                    packageName = session.packageName,
+                    messageCount = session.messages.size,
+                    zone = zone.name
+                )
                 viewModel.archiveSession(
                     sessionId = sessionId,
                     isFromPendingBox = isFromPending
@@ -414,13 +657,43 @@ fun InboxScreen(
                 { code -> handleCopyInstantCode(session, code) }
             } else null,
             onConfirmFeedbackAccurate = if (!isFromPending && uiState.isAiEnabled) {
-                { viewModel.confirmSessionFeedbackAccurate(session.sessionId) }
+                {
+                    ExperimentTelemetry.recordCardAction(
+                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                        action = "FEEDBACK",
+                        sessionId = session.sessionId,
+                        packageName = session.packageName,
+                        zone = zone.name,
+                        extraTag = "ACCURATE"
+                    )
+                    viewModel.confirmSessionFeedbackAccurate(session.sessionId)
+                }
             } else null,
             onSelectFeedbackTier = if (!isFromPending && uiState.isAiEnabled) {
-                { tier -> viewModel.submitSessionTierCorrection(session.sessionId, tier) }
+                { tier ->
+                    ExperimentTelemetry.recordCardAction(
+                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                        action = "FEEDBACK",
+                        sessionId = session.sessionId,
+                        packageName = session.packageName,
+                        zone = zone.name,
+                        extraTag = "CORRECTION_${tier.name}"
+                    )
+                    viewModel.submitSessionTierCorrection(session.sessionId, tier)
+                }
             } else null,
             onResetFeedback = if (!isFromPending && uiState.isAiEnabled) {
-                { viewModel.resetSessionFeedback(session.sessionId) }
+                {
+                    ExperimentTelemetry.recordCardAction(
+                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                        action = "FEEDBACK",
+                        sessionId = session.sessionId,
+                        packageName = session.packageName,
+                        zone = zone.name,
+                        extraTag = "RESET"
+                    )
+                    viewModel.resetSessionFeedback(session.sessionId)
+                }
             } else null,
             activeSourceRuleAction = uiState.sessionRuleActions[session.sessionId],
             directSourceRuleAction = uiState.directSessionRuleActions[session.sessionId],
@@ -434,10 +707,18 @@ fun InboxScreen(
                     } else {
                         session.resolveLocalizedTitle(strings)
                     }
-                    viewModel.toggleSessionSourceRule(
+                        viewModel.toggleSessionSourceRule(
                         session = session,
                         targetAction = targetAction
                     ) { resultingAction ->
+                        ExperimentTelemetry.recordCardAction(
+                            visitId = clockHolder.currentVisitId.ifBlank { null },
+                            action = "SOURCE_RULE",
+                            sessionId = session.sessionId,
+                            packageName = session.packageName,
+                            zone = zone.name,
+                            extraTag = resultingAction?.name ?: "REMOVED"
+                        )
                         val toastTemplate = when (resultingAction) {
                             RuleActionType.WHITELIST -> strings.sourceRuleToastWhitelisted
                             RuleActionType.BLACKLIST -> strings.sourceRuleToastBlacklisted
@@ -465,6 +746,14 @@ fun InboxScreen(
                             muted = false,
                             clearMainCardSourceMute = (archetype == SourceRuleCardArchetype.SERVICE_APP_MAIN)
                         ) {
+                            ExperimentTelemetry.recordCardAction(
+                                visitId = clockHolder.currentVisitId.ifBlank { null },
+                                action = "MUTE_APP_PACKAGE",
+                                sessionId = session.sessionId,
+                                packageName = session.packageName,
+                                zone = zone.name,
+                                extraTag = "UNMUTED"
+                            )
                             Toast.makeText(
                                 context,
                                 strings.sourceRuleToastAppUnmuted.replace("%s", session.appDisplayName),
@@ -642,6 +931,11 @@ fun InboxScreen(
                                                 onClick = {
                                                     triggerHaptic()
                                                     flushPendingDwellToDb()
+                                                    ExperimentTelemetry.recordCardAction(
+                                                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                                                        action = "OPEN_RULE_MANAGE",
+                                                        extraTag = "FROM_INBOX_PILL"
+                                                    )
                                                     onOpenRuleManage?.invoke()
                                                 }
                                             )
@@ -694,6 +988,11 @@ fun InboxScreen(
                                             onClick = {
                                                 triggerHaptic()
                                                 flushPendingDwellToDb()
+                                                ExperimentTelemetry.recordCardAction(
+                                                    visitId = clockHolder.currentVisitId.ifBlank { null },
+                                                    action = "OPEN_ARCHIVE_VAULT",
+                                                    extraTag = "FROM_INBOX_PILL"
+                                                )
                                                 onOpenArchiveVault()
                                             }
                                         )
@@ -722,6 +1021,13 @@ fun InboxScreen(
                         options = strings.inboxCategoryTabs,
                         selectedIndex = uiState.selectedCategoryTab,
                         onOptionSelected = { index ->
+                            if (index != uiState.selectedCategoryTab) {
+                                ExperimentTelemetry.recordCardAction(
+                                    visitId = clockHolder.currentVisitId.ifBlank { null },
+                                    action = "TAB_SWITCH",
+                                    extraTag = "TAB_$index"
+                                )
+                            }
                             viewModel.selectCategoryTab(index)
                             revealedArchiveCardKey = null
                         },
@@ -794,10 +1100,23 @@ fun InboxScreen(
                                 summarySubtitle = null,
                                 highlightColor = MorandiGoldDeep,
                                 isExpanded = isExpiredAuthExpanded,
-                                onExpandToggle = { isExpiredAuthExpanded = !isExpiredAuthExpanded },
+                                onExpandToggle = {
+                                    val nextExpanded = !isExpiredAuthExpanded
+                                    isExpiredAuthExpanded = nextExpanded
+                                    ExperimentTelemetry.recordCardAction(
+                                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                                        action = if (nextExpanded) "EXPIRED_AUTH_EXPAND" else "EXPIRED_AUTH_COLLAPSE",
+                                        batchAffectedCount = uiState.expiredGoldenSessions.size
+                                    )
+                                },
                                 clearActionLabel = strings.inboxExpiredAuthBtnClear,
                                 onClearAction = {
                                     triggerHaptic()
+                                    ExperimentTelemetry.recordCardAction(
+                                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                                        action = "EXPIRED_AUTH_CLEAR_ALL",
+                                        batchAffectedCount = uiState.expiredGoldenSessions.size
+                                    )
                                     viewModel.clearAllExpiredGolden()
                                     isExpiredAuthExpanded = false
                                 }
@@ -872,10 +1191,23 @@ fun InboxScreen(
                                 summarySubtitle = safetyPeekNames.ifBlank { null },
                                 highlightColor = MorandiGreen,
                                 isExpanded = isNoiseVaultExpanded,
-                                onExpandToggle = { isNoiseVaultExpanded = !isNoiseVaultExpanded },
+                                onExpandToggle = {
+                                    val nextExpanded = !isNoiseVaultExpanded
+                                    isNoiseVaultExpanded = nextExpanded
+                                    ExperimentTelemetry.recordCardAction(
+                                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                                        action = if (nextExpanded) "VAULT_EXPAND" else "VAULT_COLLAPSE",
+                                        batchAffectedCount = uiState.foldedNoiseSessions.size
+                                    )
+                                },
                                 clearActionLabel = strings.inboxVaultBtnClearAll,
                                 onClearAction = {
                                     triggerHaptic()
+                                    ExperimentTelemetry.recordCardAction(
+                                        visitId = clockHolder.currentVisitId.ifBlank { null },
+                                        action = "VAULT_CLEAR_ALL",
+                                        batchAffectedCount = uiState.foldedNoiseSessions.size
+                                    )
                                     viewModel.clearAllFoldedNoise()
                                     isNoiseVaultExpanded = false
                                 }
@@ -913,6 +1245,13 @@ fun InboxScreen(
                     muted = true
                 ) { isNowMuted ->
                     if (isNowMuted) {
+                        ExperimentTelemetry.recordCardAction(
+                            visitId = clockHolder.currentVisitId.ifBlank { null },
+                            action = "MUTE_APP_PACKAGE",
+                            sessionId = targetSession.sessionId,
+                            packageName = targetSession.packageName,
+                            extraTag = "MUTED_WHOLE_APP"
+                        )
                         Toast.makeText(
                             context,
                             strings.sourceRuleToastAppMuted.replace("%s", targetSession.appDisplayName),
@@ -927,6 +1266,13 @@ fun InboxScreen(
                     val pushCardLabel = targetSession.resolveLocalizedTitle(strings)
                     viewModel.ensureSessionPushOnlyMuted(targetSession) { applied ->
                         if (applied) {
+                            ExperimentTelemetry.recordCardAction(
+                                visitId = clockHolder.currentVisitId.ifBlank { null },
+                                action = "SOURCE_RULE",
+                                sessionId = targetSession.sessionId,
+                                packageName = targetSession.packageName,
+                                extraTag = "BLACKLIST_PUSH_ONLY"
+                            )
                             Toast.makeText(
                                 context,
                                 strings.sourceRuleToastBlacklisted.replace("%s", pushCardLabel),

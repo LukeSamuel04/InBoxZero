@@ -23,6 +23,12 @@ import com.example.inboxzero.data.local.switches.CapabilityTimelineResolver
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.repository.RuleRepository
+import com.example.inboxzero.experiment.CompactJsonBuilder
+import com.example.inboxzero.experiment.EventTypeCountTuple
+import com.example.inboxzero.experiment.ExperimentDatabase
+import com.example.inboxzero.experiment.ExperimentEventDao
+import com.example.inboxzero.experiment.ExperimentTelemetry
+import com.example.inboxzero.experiment.UsageStatsCollector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -38,6 +44,7 @@ import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -64,7 +71,8 @@ data class ExportedDiagnosticArchive(
     val totalRawLogs: Int,
     val totalInterceptRules: Int,
     val dbSnapshotIncluded: Boolean,
-    val privacyMode: ExportPrivacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW
+    val privacyMode: ExportPrivacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW,
+    val totalExperimentEvents: Int = 0
 )
 
 /**
@@ -82,6 +90,7 @@ object ExperimentDataExporter {
     private const val DB_NAME = "inboxzero_db"
     private const val MESSAGE_PAGE_SIZE = 250
     private const val RAW_LOG_PAGE_SIZE = 80
+    private const val EXPERIMENT_EVENT_PAGE_SIZE = 400
 
     private const val ENTRY_MANIFEST = "01_device_manifest.json"
     private const val ENTRY_MESSAGES_CSV = "02_messages_diagnostic.csv"
@@ -90,11 +99,16 @@ object ExperimentDataExporter {
     private const val ENTRY_RULES_CSV = "05_intercept_rules.csv"
     private const val ENTRY_DB_SNAPSHOT = "06_inboxzero_db_snapshot.sqlite"
     private const val ENTRY_DIAG_TIMELINE_CSV = "07_capability_timeline.csv"
+    private const val ENTRY_DIAG_EVENTS_JSONL = "08_experiment_events.jsonl"
+    private const val ENTRY_DIAG_APP_CATALOG_CSV = "09_app_catalog.csv"
+    private const val ENTRY_DIAG_EXPERIMENT_DB_SNAPSHOT = "10_inboxzero_experiment_db_snapshot.sqlite"
 
     private const val ENTRY_STUDY_MANIFEST = "01_study_manifest.json"
     private const val ENTRY_STUDY_MESSAGES_CSV = "02_messages_anonymized.csv"
     private const val ENTRY_STUDY_RULES_CSV = "03_rules_anonymized.csv"
     private const val ENTRY_STUDY_TIMELINE_CSV = "04_capability_timeline.csv"
+    private const val ENTRY_STUDY_EVENTS_JSONL = "05_experiment_events.jsonl"
+    private const val ENTRY_STUDY_APP_CATALOG_CSV = "06_app_catalog.csv"
     private const val HMAC_ALGORITHM = "HmacSHA256"
     private const val HEX_CHARS = "0123456789abcdef"
 
@@ -110,6 +124,8 @@ object ExperimentDataExporter {
     ): ExportedDiagnosticArchive = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? InboxZeroApplication
             ?: throw IllegalStateException("InboxZeroApplication context unavailable")
+
+        ExperimentTelemetry.forceFlushBeforeExport()
 
         val exportDir = outputDirectoryOverride ?: File(app.cacheDir, EXPORT_SUBDIR)
         if (!exportDir.exists()) {
@@ -136,15 +152,22 @@ object ExperimentDataExporter {
         var latestPostTime: Long? = null
         val distinctSessions = HashSet<String>()
         val countByPackage = LinkedHashMap<String, Int>()
+        val observedPackages = LinkedHashSet<String>()
         var totalRules = 0
+        var totalExperimentEvents = 0
+        var totalCatalogApps = 0
+        var earliestEventTime: Long? = null
+        var latestEventTime: Long? = null
 
         val messageDao = app.database.messageDao()
         val ruleDao = app.database.ruleDao()
+        val experimentDb = ExperimentDatabase.getDatabase(app)
+        val experimentEventDao = experimentDb.experimentEventDao()
         val repository = app.repository
         val timelineLogs = loadOrFallbackCapabilityTimelineLogs(app, nowMillis)
         val actualRoomVersion = runCatching {
             app.database.openHelper.readableDatabase.version
-        }.getOrDefault(12)
+        }.getOrDefault(13)
 
         ZipOutputStream(BufferedOutputStream(FileOutputStream(tempZipFile))).use { zipOut ->
             zipOut.setLevel(Deflater.BEST_SPEED)
@@ -174,6 +197,7 @@ object ExperimentDataExporter {
                     }
                     distinctSessions.add(entity.sessionId)
                     countByPackage[entity.packageName] = (countByPackage[entity.packageName] ?: 0) + 1
+                    observedPackages.add(entity.packageName)
 
                     earliestPostTime = earliestPostTime?.let { minOf(it, entity.postTime) } ?: entity.postTime
                     latestPostTime = latestPostTime?.let { maxOf(it, entity.postTime) } ?: entity.postTime
@@ -228,7 +252,36 @@ object ExperimentDataExporter {
             writer.flush()
             zipOut.closeEntry()
 
-            // 4. 01_study_manifest.json
+            // 4. 05_experiment_events.jsonl (唯一单表追加式实验黑匣子事件流，100% 零文本原文)
+            zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_EVENTS_JSONL))
+            val eventStreamSummary = streamExperimentEventsJsonl(
+                writer = writer,
+                experimentEventDao = experimentEventDao,
+                fullTimeFmt = fullTimeFmt,
+                timelineLogsAsc = timelineLogs,
+                observedPackagesOut = observedPackages
+            )
+            totalExperimentEvents = eventStreamSummary.totalEvents
+            earliestEventTime = eventStreamSummary.earliestTimestampMs
+            latestEventTime = eventStreamSummary.latestTimestampMs
+            writer.flush()
+            zipOut.closeEntry()
+
+            // 5. 06_app_catalog.csv (本机观测应用、桌面 Launcher 与输入法 IME 元数据字典)
+            zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_APP_CATALOG_CSV))
+            totalCatalogApps = writeAppCatalogCsv(
+                writer = writer,
+                app = app,
+                observedPackages = observedPackages
+            )
+            writer.flush()
+            zipOut.closeEntry()
+
+            val eventCountsByType = runCatching {
+                experimentEventDao.getEventCountsByType()
+            }.getOrDefault(emptyList())
+
+            // 6. 01_study_manifest.json
             val manifestJson = buildDeviceManifestJson(
                 app = app,
                 privacyMode = ExportPrivacyMode.STUDY_ANONYMIZED,
@@ -246,8 +299,11 @@ object ExperimentDataExporter {
                 explicitFeedbackMessages = explicitFeedbackMessages,
                 totalRawLogs = 0,
                 totalRules = totalRules,
-                earliestPostTime = earliestPostTime,
-                latestPostTime = latestPostTime,
+                totalExperimentEvents = totalExperimentEvents,
+                totalCatalogApps = totalCatalogApps,
+                eventCountsByType = eventCountsByType,
+                earliestPostTime = earliestPostTime ?: earliestEventTime,
+                latestPostTime = latestPostTime ?: latestEventTime,
                 countByPackage = countByPackage
             )
             zipOut.putNextEntry(ZipEntry(ENTRY_STUDY_MANIFEST))
@@ -258,9 +314,11 @@ object ExperimentDataExporter {
         }
 
         val brandModelSlug = sanitizeFileSegment("${Build.MANUFACTURER}-${Build.MODEL}")
-        val spanSlug = if (earliestPostTime != null && latestPostTime != null) {
-            val startDay = fileDateFmt.format(Date(earliestPostTime))
-            val endDay = fileDateFmt.format(Date(latestPostTime))
+        val effectiveStartMs = earliestPostTime ?: earliestEventTime
+        val effectiveEndMs = latestPostTime ?: latestEventTime
+        val spanSlug = if (effectiveStartMs != null && effectiveEndMs != null) {
+            val startDay = fileDateFmt.format(Date(effectiveStartMs))
+            val endDay = fileDateFmt.format(Date(effectiveEndMs))
             if (startDay == endDay) startDay else "${startDay}-${endDay}"
         } else {
             "empty"
@@ -284,7 +342,8 @@ object ExperimentDataExporter {
             totalRawLogs = 0,
             totalInterceptRules = totalRules,
             dbSnapshotIncluded = false,
-            privacyMode = ExportPrivacyMode.STUDY_ANONYMIZED
+            privacyMode = ExportPrivacyMode.STUDY_ANONYMIZED,
+            totalExperimentEvents = totalExperimentEvents
         )
     }
 
@@ -301,6 +360,8 @@ object ExperimentDataExporter {
         ) {
             throw SecurityException("开发者模式未开启，禁止导出包含个人通知原文的诊断数据包")
         }
+
+        ExperimentTelemetry.forceFlushBeforeExport()
 
         val exportDir = outputDirectoryOverride ?: File(app.cacheDir, EXPORT_SUBDIR)
         if (!exportDir.exists()) {
@@ -326,14 +387,27 @@ object ExperimentDataExporter {
         var latestPostTime: Long? = null
         val distinctSessions = HashSet<String>()
         val countByPackage = LinkedHashMap<String, Int>()
+        val observedPackages = LinkedHashSet<String>()
 
         var totalRawLogs = 0
         var totalRules = 0
+        var totalExperimentEvents = 0
+        var totalCatalogApps = 0
+        var earliestEventTime: Long? = null
+        var latestEventTime: Long? = null
         var dbSnapshotIncluded = false
+
+        val experimentDb = ExperimentDatabase.getDatabase(app)
+        val experimentEventDao = experimentDb.experimentEventDao()
 
         // 预先推进 SQLite WAL 检查点（注意 Android SQLiteCursor 为惰性求值，必须调用 moveToFirst 才会真正执行 PRAGMA）
         runCatching {
             app.database.openHelper.writableDatabase
+                .query("PRAGMA wal_checkpoint(FULL)")
+                .use { cursor -> cursor.moveToFirst() }
+        }
+        runCatching {
+            experimentDb.openHelper.writableDatabase
                 .query("PRAGMA wal_checkpoint(FULL)")
                 .use { cursor -> cursor.moveToFirst() }
         }
@@ -374,6 +448,7 @@ object ExperimentDataExporter {
                     }
                     distinctSessions.add(entity.sessionId)
                     countByPackage[entity.packageName] = (countByPackage[entity.packageName] ?: 0) + 1
+                    observedPackages.add(entity.packageName)
 
                     earliestPostTime = earliestPostTime?.let { minOf(it, entity.postTime) } ?: entity.postTime
                     latestPostTime = latestPostTime?.let { maxOf(it, entity.postTime) } ?: entity.postTime
@@ -386,20 +461,22 @@ object ExperimentDataExporter {
             zipOut.closeEntry()
 
             // -----------------------------------------------------------------
-            // 2. 03_raw_notification_logs.jsonl (全量冷库原始 Notification.extras)
+            // 2. 03_raw_notification_logs.jsonl (全量 30 天解绑冷库原始 Notification.extras)
             // -----------------------------------------------------------------
             zipOut.putNextEntry(ZipEntry(ENTRY_RAW_LOGS_JSONL))
-            var lastRawMsgId = 0L
+            var lastRawId = 0L
             while (true) {
-                val rawPage = rawLogDao.getRawLogsPageByIdAsc(afterMessageId = lastRawMsgId, limit = RAW_LOG_PAGE_SIZE)
+                val rawPage = rawLogDao.getRawLogsPageByIdAsc(afterRawLogId = lastRawId, limit = RAW_LOG_PAGE_SIZE)
                 if (rawPage.isEmpty()) break
 
                 for (rawLog in rawPage) {
-                    lastRawMsgId = rawLog.messageId
+                    lastRawId = rawLog.rawLogId
                     totalRawLogs++
+                    observedPackages.add(rawLog.packageName)
                     val appDisplayName = repository.resolveAppDisplayName(rawLog.packageName)
                     val rowJson = JSONObject().apply {
-                        put("messageId", rawLog.messageId)
+                        put("rawLogId", rawLog.rawLogId)
+                        put("messageId", rawLog.messageId ?: JSONObject.NULL)
                         put("postTimeLocal", formatMillisOrEmpty(rawLog.postTime, fullTimeFmt))
                         put("postTime", rawLog.postTime)
                         put("packageName", rawLog.packageName)
@@ -429,19 +506,28 @@ object ExperimentDataExporter {
             } else {
                 var mdCursorId = 0L
                 while (true) {
-                    val rawPage = rawLogDao.getRawLogsPageByIdAsc(afterMessageId = mdCursorId, limit = RAW_LOG_PAGE_SIZE)
+                    val rawPage = rawLogDao.getRawLogsPageByIdAsc(afterRawLogId = mdCursorId, limit = RAW_LOG_PAGE_SIZE)
                     if (rawPage.isEmpty()) break
 
-                    val msgMap = messageDao.getMessagesByIds(rawPage.map { it.messageId })
-                        .associateBy { it.id }
+                    val linkedMessageIds = rawPage.mapNotNull { it.messageId }
+                    val msgMap = if (linkedMessageIds.isNotEmpty()) {
+                        messageDao.getMessagesByIds(linkedMessageIds).associateBy { it.id }
+                    } else {
+                        emptyMap()
+                    }
 
                     for (rawLog in rawPage) {
-                        mdCursorId = rawLog.messageId
-                        val msg = msgMap[rawLog.messageId]
+                        mdCursorId = rawLog.rawLogId
+                        val msg = rawLog.messageId?.let { msgMap[it] }
                         val appLabel = repository.resolveAppDisplayName(rawLog.packageName)
                         val timeText = formatMillisOrEmpty(rawLog.postTime, fullTimeFmt)
+                        val idLabel = if (rawLog.messageId != null) {
+                            "#${rawLog.messageId} (raw#${rawLog.rawLogId})"
+                        } else {
+                            "#raw_${rawLog.rawLogId} (Stage A 独立冷库抓包)"
+                        }
 
-                        writer.write("## #${rawLog.messageId} · $appLabel (`${rawLog.packageName}`) · $timeText\n\n")
+                        writer.write("## $idLabel · $appLabel (`${rawLog.packageName}`) · $timeText\n\n")
                         if (msg != null) {
                             val typeLabel = formatMessageTypeLabel(msg.senderInfo.messageType)
                             val catLabel = formatCategoryLabel(msg.appCategory)
@@ -503,11 +589,41 @@ object ExperimentDataExporter {
             zipOut.closeEntry()
 
             // -----------------------------------------------------------------
+            // 4c. 08_experiment_events.jsonl & 09_app_catalog.csv
+            // -----------------------------------------------------------------
+            zipOut.putNextEntry(ZipEntry(ENTRY_DIAG_EVENTS_JSONL))
+            val eventStreamSummary = streamExperimentEventsJsonl(
+                writer = writer,
+                experimentEventDao = experimentEventDao,
+                fullTimeFmt = fullTimeFmt,
+                timelineLogsAsc = timelineLogs,
+                observedPackagesOut = observedPackages
+            )
+            totalExperimentEvents = eventStreamSummary.totalEvents
+            earliestEventTime = eventStreamSummary.earliestTimestampMs
+            latestEventTime = eventStreamSummary.latestTimestampMs
+            writer.flush()
+            zipOut.closeEntry()
+
+            zipOut.putNextEntry(ZipEntry(ENTRY_DIAG_APP_CATALOG_CSV))
+            totalCatalogApps = writeAppCatalogCsv(
+                writer = writer,
+                app = app,
+                observedPackages = observedPackages
+            )
+            writer.flush()
+            zipOut.closeEntry()
+
+            val eventCountsByType = runCatching {
+                experimentEventDao.getEventCountsByType()
+            }.getOrDefault(emptyList())
+
+            // -----------------------------------------------------------------
             // 5. 01_device_manifest.json (设备系统环境、权限状态与分应用统计摘要)
             // -----------------------------------------------------------------
             val actualRoomVersion = runCatching {
                 app.database.openHelper.readableDatabase.version
-            }.getOrDefault(12)
+            }.getOrDefault(13)
             val manifestJson = buildDeviceManifestJson(
                 app = app,
                 privacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW,
@@ -525,8 +641,11 @@ object ExperimentDataExporter {
                 explicitFeedbackMessages = explicitFeedbackMessages,
                 totalRawLogs = totalRawLogs,
                 totalRules = totalRules,
-                earliestPostTime = earliestPostTime,
-                latestPostTime = latestPostTime,
+                totalExperimentEvents = totalExperimentEvents,
+                totalCatalogApps = totalCatalogApps,
+                eventCountsByType = eventCountsByType,
+                earliestPostTime = earliestPostTime ?: earliestEventTime,
+                latestPostTime = latestPostTime ?: latestEventTime,
                 countByPackage = countByPackage
             )
             zipOut.putNextEntry(ZipEntry(ENTRY_MANIFEST))
@@ -579,12 +698,54 @@ object ExperimentDataExporter {
                     runCatching { snapshotTempFile.delete() }
                 }
             }
+
+            // -----------------------------------------------------------------
+            // 7. 10_inboxzero_experiment_db_snapshot.sqlite (实验黑匣子数据库单文件快照)
+            // -----------------------------------------------------------------
+            val expSnapshotTempFile = File(exportDir, "exp_db_vacuum_snapshot_$nowMillis.sqlite")
+            try {
+                if (expSnapshotTempFile.exists()) {
+                    expSnapshotTempFile.delete()
+                }
+                val expVacuumOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                        val escapedPath = expSnapshotTempFile.absolutePath.replace("'", "''")
+                        experimentDb.openHelper.writableDatabase.execSQL("VACUUM INTO '$escapedPath'")
+                        expSnapshotTempFile.exists() && expSnapshotTempFile.length() > 0L
+                    }.getOrDefault(false)
+                } else {
+                    false
+                }
+                val expSourceDbFile = if (expVacuumOk) {
+                    expSnapshotTempFile
+                } else {
+                    app.getDatabasePath(ExperimentDatabase.DB_NAME)
+                }
+                if (expSourceDbFile.exists() && expSourceDbFile.length() > 0L) {
+                    zipOut.putNextEntry(ZipEntry(ENTRY_DIAG_EXPERIMENT_DB_SNAPSHOT))
+                    BufferedInputStream(FileInputStream(expSourceDbFile)).use { input ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val readBytes = input.read(buffer)
+                            if (readBytes <= 0) break
+                            zipOut.write(buffer, 0, readBytes)
+                        }
+                    }
+                    zipOut.closeEntry()
+                }
+            } finally {
+                if (expSnapshotTempFile.exists()) {
+                    runCatching { expSnapshotTempFile.delete() }
+                }
+            }
         }
 
         val brandModelSlug = sanitizeFileSegment("${Build.MANUFACTURER}-${Build.MODEL}")
-        val spanSlug = if (earliestPostTime != null && latestPostTime != null) {
-            val startDay = fileDateFmt.format(Date(earliestPostTime))
-            val endDay = fileDateFmt.format(Date(latestPostTime))
+        val effectiveStartMs = earliestPostTime ?: earliestEventTime
+        val effectiveEndMs = latestPostTime ?: latestEventTime
+        val spanSlug = if (effectiveStartMs != null && effectiveEndMs != null) {
+            val startDay = fileDateFmt.format(Date(effectiveStartMs))
+            val endDay = fileDateFmt.format(Date(effectiveEndMs))
             if (startDay == endDay) startDay else "${startDay}-${endDay}"
         } else {
             "empty"
@@ -608,7 +769,8 @@ object ExperimentDataExporter {
             totalRawLogs = totalRawLogs,
             totalInterceptRules = totalRules,
             dbSnapshotIncluded = dbSnapshotIncluded,
-            privacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW
+            privacyMode = ExportPrivacyMode.DIAGNOSTIC_RAW,
+            totalExperimentEvents = totalExperimentEvents
         )
     }
 
@@ -650,6 +812,9 @@ object ExperimentDataExporter {
         explicitFeedbackMessages: Int,
         totalRawLogs: Int,
         totalRules: Int,
+        totalExperimentEvents: Int,
+        totalCatalogApps: Int,
+        eventCountsByType: List<EventTypeCountTuple>,
         earliestPostTime: Long?,
         latestPostTime: Long?,
         countByPackage: Map<String, Int>
@@ -707,6 +872,10 @@ object ExperimentDataExporter {
                     put("roomDatabaseVersion", roomDatabaseVersion)
                     put("isNotificationListenerEnabled", listenerEnabled)
                     put(
+                        "isUsageStatsPermissionGranted",
+                        UsageStatsCollector.hasUsageStatsPermission(app)
+                    )
+                    put(
                         "isBatteryOptimizationIgnored",
                         BackgroundKeepAliveHelper.isIgnoringBatteryOptimizations(app)
                     )
@@ -728,6 +897,9 @@ object ExperimentDataExporter {
                     put("androidRelease", Build.VERSION.RELEASE)
                     put("sdkInt", Build.VERSION.SDK_INT)
                     put("locale", Locale.getDefault().toLanguageTag())
+                    val tz = TimeZone.getDefault()
+                    put("timezoneId", tz.id)
+                    put("utcOffsetMinutes", tz.getOffset(nowMillis) / 60_000)
                 }
             )
             put(
@@ -767,6 +939,16 @@ object ExperimentDataExporter {
                     put("totalRawLogs", totalRawLogs)
                     put("totalInterceptRules", totalRules)
                     put("totalCapabilitySwitchSegments", timelineLogsAsc.size)
+                    put("totalExperimentEvents", totalExperimentEvents)
+                    put("totalAppCatalogEntries", totalCatalogApps)
+                    put(
+                        "experimentEventsByType",
+                        JSONObject().apply {
+                            eventCountsByType.forEach { tuple ->
+                                put(tuple.eventType, tuple.cnt)
+                            }
+                        }
+                    )
                     put("earliestPostTimeMillis", earliestPostTime ?: JSONObject.NULL)
                     put(
                         "earliestPostTimeLocal",
@@ -1451,6 +1633,136 @@ object ExperimentDataExporter {
         "userTargetTier",
         "feedbackAtLocal",
         "feedbackAt"
+    ).joinToString(",")
+
+    private data class EventStreamSummary(
+        val totalEvents: Int,
+        val earliestTimestampMs: Long?,
+        val latestTimestampMs: Long?
+    )
+
+    private suspend fun streamExperimentEventsJsonl(
+        writer: BufferedWriter,
+        experimentEventDao: ExperimentEventDao,
+        fullTimeFmt: SimpleDateFormat,
+        timelineLogsAsc: List<CapabilitySwitchLogEntity>,
+        observedPackagesOut: MutableSet<String>
+    ): EventStreamSummary {
+        var totalEvents = 0
+        var earliestTs: Long? = null
+        var latestTs: Long? = null
+        var lastEventId = 0L
+        val lineBuilder = StringBuilder(256)
+
+        while (true) {
+            val page = experimentEventDao.getEventsPageByIdAsc(
+                afterId = lastEventId,
+                limit = EXPERIMENT_EVENT_PAGE_SIZE
+            )
+            if (page.isEmpty()) break
+
+            for (ev in page) {
+                lastEventId = ev.id
+                totalEvents++
+                if (ev.timestampMs > 0L) {
+                    earliestTs = earliestTs?.let { minOf(it, ev.timestampMs) } ?: ev.timestampMs
+                    latestTs = latestTs?.let { maxOf(it, ev.timestampMs) } ?: ev.timestampMs
+                }
+                ev.packageName?.trim()?.takeIf { it.isNotEmpty() }?.let { observedPackagesOut.add(it) }
+
+                val (segId, timelineStage) = resolveStagePairForTimestamp(timelineLogsAsc, ev.timestampMs)
+                val effectiveStage = when {
+                    ev.stageSnapshot == "PRE_INSTALL" -> "PRE_INSTALL"
+                    timelineStage.isNotEmpty() -> timelineStage
+                    else -> ev.stageSnapshot
+                }
+
+                lineBuilder.setLength(0)
+                lineBuilder.append("{\"id\":").append(ev.id)
+                lineBuilder.append(",\"timestampMs\":").append(ev.timestampMs)
+                lineBuilder.append(",\"timeLocal\":\"")
+                    .append(CompactJsonBuilder.escapeJson(formatMillisOrEmpty(ev.timestampMs, fullTimeFmt)))
+                    .append('"')
+                lineBuilder.append(",\"elapsedRealtimeMs\":").append(ev.elapsedRealtimeMs)
+                if (segId.isNotEmpty()) {
+                    lineBuilder.append(",\"segmentId\":").append(segId)
+                }
+                lineBuilder.append(",\"stage\":\"")
+                    .append(CompactJsonBuilder.escapeJson(effectiveStage))
+                    .append('"')
+                lineBuilder.append(",\"stageSnapshot\":\"")
+                    .append(CompactJsonBuilder.escapeJson(ev.stageSnapshot))
+                    .append('"')
+                lineBuilder.append(",\"flagsMask\":").append(ev.flagsMask)
+                lineBuilder.append(",\"eventType\":\"")
+                    .append(CompactJsonBuilder.escapeJson(ev.eventType))
+                    .append('"')
+                if (!ev.packageName.isNullOrBlank()) {
+                    lineBuilder.append(",\"packageName\":\"")
+                        .append(CompactJsonBuilder.escapeJson(ev.packageName))
+                        .append('"')
+                }
+                if (!ev.sessionToken.isNullOrBlank()) {
+                    lineBuilder.append(",\"sessionToken\":\"")
+                        .append(CompactJsonBuilder.escapeJson(ev.sessionToken))
+                        .append('"')
+                }
+                val payloadText = ev.payloadJson.trim().ifEmpty { "{}" }
+                lineBuilder.append(",\"payload\":").append(payloadText)
+                lineBuilder.append("}\n")
+                writer.write(lineBuilder.toString())
+            }
+        }
+
+        return EventStreamSummary(
+            totalEvents = totalEvents,
+            earliestTimestampMs = earliestTs,
+            latestTimestampMs = latestTs
+        )
+    }
+
+    private fun writeAppCatalogCsv(
+        writer: BufferedWriter,
+        app: InboxZeroApplication,
+        observedPackages: Set<String>
+    ): Int {
+        writer.write("\uFEFF")
+        writer.write(APP_CATALOG_CSV_HEADER)
+        writer.write("\r\n")
+        val catalogEntries = UsageStatsCollector.collectAppCatalogEntries(
+            context = app,
+            observedPackages = observedPackages
+        )
+        for (entry in catalogEntries) {
+            val inferredCat = AppCategory.fromPackageName(entry.packageName)
+            val cols = arrayOf(
+                entry.packageName,
+                entry.appDisplayName,
+                inferredCat.code.toString(),
+                formatCategoryLabel(inferredCat.code),
+                entry.osCategoryCode.toString(),
+                entry.osCategoryLabel,
+                boolToDigit(entry.isSystemApp),
+                boolToDigit(entry.isUpdatedSystemApp),
+                boolToDigit(entry.isLauncher),
+                boolToDigit(entry.isIme)
+            )
+            writeCsvColumns(writer, cols)
+        }
+        return catalogEntries.size
+    }
+
+    private val APP_CATALOG_CSV_HEADER = listOf(
+        "packageName",
+        "appDisplayName",
+        "inferredInboxCategory",
+        "inferredInboxCategoryLabel",
+        "osCategoryCode",
+        "osCategoryLabel",
+        "isSystemApp",
+        "isUpdatedSystemApp",
+        "isLauncher",
+        "isIme"
     ).joinToString(",")
 
     private val RULES_CSV_HEADER = listOf(

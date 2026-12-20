@@ -58,14 +58,14 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
   - ❌ 黑白名单规则明文 `matchValue`、`normalizedMatchKey`、`displayLabel`
   - ❌ 细分系统固件构建号 `device.device`、`device.product`、`device.romDisplay`
 
-### 2.3 脱敏导出包内 4 个文件的完整字典
+### 2.3 脱敏导出包内 6 个文件的完整字典
 
 #### 文件 1：`01_study_manifest.json`（实验环境与汇总清单）
 - `exportMode`：固定为 `"STUDY_ANONYMIZED"`。
 - `privacyGuarantee`：脱敏算法与零明文隐私声明字符串。
 - `exportedAtMillis` / `exportedAtIso`：导出时刻毫秒时间戳与带时区 ISO-8601 字符串。
-- `app`：`packageName`、`versionName`（如 `"1.4"`）、`versionCode`（如 `5`）、`buildType`、`roomDatabaseVersion`（如 `10`）、`isNotificationListenerEnabled`、`isBatteryOptimizationIgnored`（是否已开启后台无限制耗电 / 忽略系统电池优化）、`isKeepAliveGuideConfirmed`（是否已确认分品牌后台自启动与卡片锁定指引）、`isDeveloperModeEnabled`（`false`）。
-- `device`：`manufacturer`、`brand`、`model`、`androidRelease`、`sdkInt`、`locale`（不含具体 ROM 小版本指纹）。
+- `app`：`packageName`、`versionName`、`versionCode`、`buildType`、`roomDatabaseVersion`（`13`）、`isNotificationListenerEnabled`、`isUsageStatsPermissionGranted`（是否已授权屏幕使用时间统计 `PACKAGE_USAGE_STATS`）、`isBatteryOptimizationIgnored`、`isKeepAliveGuideConfirmed`、`isDeveloperModeEnabled`（`false`）。
+- `device`：`manufacturer`、`brand`、`model`、`androidRelease`、`sdkInt`、`locale`、`timezoneId`、`utcOffsetMinutes`（不含具体 ROM 小版本指纹）。
 - `experimentSettings`：导出时刻的实验控制变量快照与能力切换时间轴：
   - `isUsageTrackingEnabled`（开关 1：是否记录用户应用与看板操作）
   - `isMessageListeningEnabled`（开关 2：是否监听并聚合系统通知消息）
@@ -157,13 +157,33 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
 由 Room 数据库 `capability_switch_logs` 表直接导出，每一行构成左闭右开的有效运行区间 `[startTimeMs, endTimeMs)`：
 `segmentId`、`startTimeLocal`、`startTimeMs`、`endTimeLocal`、`endTimeMs`、`durationSeconds`、`isOngoing`、`usageTrackingEnabled`、`messageListeningEnabled`、`aiEngineEnabled`、`mappedStage`（`STAGE_A / STAGE_B / STAGE_C / CUSTOM`）、`triggerSource`。
 
+#### 文件 5：`05_experiment_events.jsonl`（独立实验黑匣子追加式事件流，零文本原文）
+
+由物理独立的 SQLite 数据库 `inboxzero_experiment.db`（单表 `experiment_events`）游标流式导出（导出前自动执行一次 `UsageStats` 强制增量冲刷）。每行一个 JSON 对象：
+- 公共外层信封：`id`、`timestampMs`、`timeLocal`、`elapsedRealtimeMs`（单调运行毫秒钟，防改系统时间/跨时区扭曲）、`segmentId`、`stage`（`PRE_INSTALL / STAGE_A / STAGE_B / STAGE_C / CUSTOM`）、`stageSnapshot`、`flagsMask`（位掩码：`1`=遥测开启, `2`=收件箱开启, `4`=AI 开启）、`eventType`、`packageName`（可选）、`sessionToken`（与 `02_messages_anonymized.csv` 完全同盐同域的 `SES_xxx` 令牌，可选）、`payload`（结构化 JSON 字典）。
+- 10 类标准 `eventType`：
+  1. `STAGE_SWITCH`：三项正交能力开关变更快照（`usage / inbox / ai / trigger`）；
+  2. `NOTIF_POSTED`：阶段 A / B / C 全通采通知到达结构特征（`sysKeyHash / msgId / receivedWallMs / localResync / cat / msgType / track / groupToken / senderToken / mentioned / attach / hasCode / redacted / titleChars / bodyChars / screenOn / unlocked / importance / audioMode`，**零标题与正文原文**）；
+  3. `NOTIF_REMOVED`：系统通知栏消失归因（`sysKeyHash / msgId / notifPostTimeMs / reason / reasonLabel / rawOsReason / autoSuppressed / lifeMs`；区分 `1=SHADE_CLICK` 原生通知栏点击、`2=USER_SWIPE_CANCEL / 3=USER_CANCEL_ALL` 手划清除、`8=SOURCE_APP_CANCEL / 9=SOURCE_APP_CANCEL_ALL` 宿主应用内已读消去、`100=INBOXZERO_AUTO_SUPPRESSED` 阶段 C 本应用静默消除已折叠低优杂音）；
+  4. `INBOX_VISIT_OPEN` / `INBOX_VISIT_CLOSE`：看板单次访问批次进出快照（待办积压会话数、未读数、收纳舱折叠数、30s 防发呆净活跃时长 `activeDurationMs`、毛时长 `rawDurationMs`、是否跳出外部应用 `jumpedExternal`）；
+  5. `CARD_DWELL`：会话卡片微观双态停留拆分（所属分区 `zone`、折叠列表扫视 `collapsedGlanceMs` vs 展开详情细读 `expandedReadMs` vs 未截断可见时长 `rawVisibleMs`）；
+  6. `CARD_ACTION`：看板与归档处细粒度交互锚点（`EXPAND` 含 `redundantExpand` 无新消息重复展开标记、`COLLAPSE` 含 `expandStayMs`、`JUMP_WINDOW`、`JUMP_APP`、`COPY_CODE`、`DOUBLE_TAP_READ`、`SWIPE_ARCHIVE`、`VAULT_EXPAND / VAULT_CLEAR_ALL`、`EXPIRED_AUTH_CLEAR_ALL`、`TAB_SWITCH`、`SOURCE_RULE`、`MUTE_APP_PACKAGE`、`FEEDBACK`、`OPEN_ARCHIVE_VAULT`、`ARCHIVE_RESTORE`、`OPEN_RULE_MANAGE`）；
+  7. `USAGE_EVENT`：Android `UsageStatsManager.queryEvents` 全应用 + 全 `Activity className` 前后台切换与系统屏幕/解锁事件流（精确保留事件码 `1, 2, 5, 7, 15, 16, 17, 18, 19, 20, 23, 26, 27`，如微信内部 `LauncherUI` 聊天 vs `Finder*` 视频号 vs `ImproveSnsTimelineUI` 朋友圈切换；首次授权自动回溯最长 10 天 `PRE_INSTALL` 历史基线）；
+  8. `DAILY_USAGE_STAT`：Android 官方 `INTERVAL_DAILY` 日度包级前台总时长对账账本（`bucketStart / bucketEnd / foregroundMs / visibleMs`，首次回溯 14 天）；
+  9. `COLLECTOR_HEALTH`：采集器同步时间窗与进程存活心跳（`syncStart / syncEnd / fetched / dailyBuckets / bootCount / audioMode / music / charging / screenOn / unlocked`）。
+
+#### 文件 6：`06_app_catalog.csv`（UTF-8 with BOM，共 10 列）
+
+动态扫描本机已观测包名、启动器应用以及通过 `<queries>` 精确识别的系统桌面（`CATEGORY_HOME`）与输入法（`android.view.InputMethod`），供后期脚本精准剔除桌面过场与输入法弹窗噪声：
+`packageName,appDisplayName,inferredInboxCategory,inferredInboxCategoryLabel,osCategoryCode,osCategoryLabel,isSystemApp,isUpdatedSystemApp,isLauncher,isIme`。
+
 ---
 
 ## 3. 开发者模式：原始排障诊断包（`DIAGNOSTIC_RAW`）
 
 仅当用户在设置页手动确认开启 **「开发者模式」**（或开发机在 `debug` 构建下通过 `ADB` 向 `DebugSeedReceiver` 发送本地诊断广播）时方可生成。**严禁在正式受试者数据回收中使用此模式。**
 
-### 3.1 排障导出包内 7 个文件的完整清单
+### 3.1 排障导出包内 10 个文件的完整清单
 
 1. **`01_device_manifest.json`**
    - `exportMode` 标记为 `"DIAGNOSTIC_RAW"`；
@@ -173,8 +193,9 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
      - 会话与系统标识：`sessionId`、`dedupKey`、`systemKey`、`groupName`、`senderName`、`senderId`
      - 内容与 AI 生成物：`extractedCode`、`title`、`content`、`aiSummary`、`smartRepliesRaw`
      - 历史兼容列：`isReplied`、`repliedAtLocal`、`repliedAt`
-3. **`03_raw_notification_logs.jsonl`（冷库原始系统通知抓包流）**
-   - 每行一个 JSON 对象（`messageId`、`postTimeLocal`、`postTime`、`packageName`、`appDisplayName`、`rawDataLog`），完整记录 `NotificationRawInspector` 抓取的原始 `sbn.key`、`channelId`、`shortcutId`、`category`、`flags`、`RemoteInput` 动作以及 `Notification.extras`（`android.title`、`android.text`、`android.bigText`、`android.conversationTitle`、`android.isGroupConversation` 等），供离线 100% 复现重跑各应用 Parser。
+3. **`03_raw_notification_logs.jsonl`（30 天解绑冷库原始系统通知抓包流）**
+   - 冷库表 `notification_raw_logs`（`AppDatabase v13`）采用独立自增主键 `rawLogId` + 可空 `messageId`（阶段 A 静默基线期 `messageId = null`，阶段 B/C 关联对应 `messages.id`），本地滚动保留提升至 **30 天 / 25,000 条**；
+   - 每行一个 JSON 对象（`rawLogId`、`messageId`、`postTimeLocal`、`postTime`、`packageName`、`appDisplayName`、`rawDataLog`），完整记录 `NotificationRawInspector` 抓取的原始 `Notification.extras`，供离线 100% 复现重跑各应用 Parser。
 4. **`04_raw_notifications_readable.md`（人工走查对照报告）**
    - 将每条消息的 **解析后入库字段（`sessionId / groupName / senderName / title / content / AI 评分摘要`）** 与折叠块内的 **原始 `Notification.extras` 抓包文本** 并排排版为 Markdown，方便直接用编辑器搜索核对解析准确性。
 5. **`05_intercept_rules.csv`（UTF-8 with BOM，共 12 列）**
@@ -183,3 +204,9 @@ App 安装后 **`isDeveloperModeEnabled` 默认强制为 `false`（关闭）**�
    - 导出前先执行 `PRAGMA wal_checkpoint(FULL)` 并在 Android 11+ 上优先采用 `VACUUM INTO` 热备生成独立单文件 `.sqlite`，可直接拖入 Android Studio *Database Inspector* 或 *DB Browser for SQLite* 复现现场数据库状态与迁移行为。
 7. **`07_capability_timeline.csv`（UTF-8 with BOM，共 12 列）**
    - 与脱敏包 `04_capability_timeline.csv` 同构的三项正交能力开关变更时间轴表。
+8. **`08_experiment_events.jsonl`**
+   - 与脱敏包 `05_experiment_events.jsonl` 同构的实验黑匣子事件流。
+9. **`09_app_catalog.csv`**
+   - 与脱敏包 `06_app_catalog.csv` 同构的本机应用/桌面/输入法元数据字典。
+10. **`10_inboxzero_experiment_db_snapshot.sqlite`**
+   - 独立实验黑匣子数据库 `inboxzero_experiment.db` 的 `VACUUM INTO` 单文件 SQLite 二进制快照。

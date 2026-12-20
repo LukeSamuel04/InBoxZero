@@ -6,14 +6,25 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 允许一键拉起系统“忽略电池优化 / 后台无限制耗电”原生确认框，防止息屏 Doze 冻结监听与云端评分 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 官方屏幕使用时间与前台 Activity 生命周期统计权限（需用户在系统“有权查看使用情况的应用”中手动授权） -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Android 17 (API 37+) 新增本地子网设备访问权限，供模拟器直连 10.0.2.2 与后续局域网模式使用 -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <!-- Android 11+ (API 30+) 包可见性声明：允许真机读取已安装来源应用的中文名称与兜底启动入口 -->
+    <!-- Android 11+ (API 30+) 包可见性声明：允许真机读取已安装应用名称、系统桌面 (HOME) 与输入法服务 (InputMethod) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
         </intent>
     </queries>
 

@@ -39,7 +39,9 @@ import java.util.concurrent.ConcurrentHashMap
 data class InsertedMessageReceipt(
     val rowId: Long,
     val sessionId: String,
-    val isDuplicate: Boolean = (rowId == -1L)
+    val isDuplicate: Boolean = (rowId == -1L),
+    val isInPlaceRefresh: Boolean = false,
+    val targetMessageId: Long? = rowId.takeIf { it > 0L }
 )
 
 /**
@@ -130,6 +132,14 @@ class MessageRepository(
             resolvedSessionId = resolvedSessionId
         )
         if (mergedApprovalReceipt != null) {
+            if (mergedApprovalReceipt.isInPlaceRefresh) {
+                persistRawColdLogIfPresent(
+                    messageId = mergedApprovalReceipt.targetMessageId,
+                    packageName = deduplicatedMessage.packageName,
+                    postTime = deduplicatedMessage.postTime,
+                    rawDataLog = rawDataLog
+                )
+            }
             return mergedApprovalReceipt
         }
 
@@ -139,6 +149,14 @@ class MessageRepository(
             resolvedSessionId = resolvedSessionId
         )
         if (refreshedOneWayReceipt != null) {
+            if (refreshedOneWayReceipt.isInPlaceRefresh) {
+                persistRawColdLogIfPresent(
+                    messageId = refreshedOneWayReceipt.targetMessageId,
+                    packageName = deduplicatedMessage.packageName,
+                    postTime = deduplicatedMessage.postTime,
+                    rawDataLog = rawDataLog
+                )
+            }
             return refreshedOneWayReceipt
         }
 
@@ -151,8 +169,8 @@ class MessageRepository(
             return droppedPlaceholderReceipt
         }
 
-        // 4b. Android 15+ 解锁后同 systemKey 明文补发原地替换：若 15 分钟内同槽位曾落盘未读脱敏占位行，自动清理临时占位行由明文接管
-        supersedeUnreadRedactedPlaceholderOnSameSystemKey(deduplicatedMessage)
+        // 4b. Android 15+ 解锁后同 systemKey 明文补发原地替换：若 15 分钟内同槽位曾落盘未读脱敏占位行，结转已扫视时长后清理临时占位行由明文接管
+        val carriedRedactedDwellMs = supersedeUnreadRedactedPlaceholderOnSameSystemKey(deduplicatedMessage)
 
         // 5. 议题 2.1：跨通道同会话同内容重复广播幂等防重（普通推送 15s；系统短信横幅+免打扰双通道重刷扩展至 60s）
         if (!isSimulatedSystemKey(deduplicatedMessage.systemKey)) {
@@ -177,25 +195,25 @@ class MessageRepository(
             }
         }
 
-        val entity = mapToEntity(deduplicatedMessage, resolvedSessionIdOverride = resolvedSessionId)
+        val rawEntity = mapToEntity(deduplicatedMessage, resolvedSessionIdOverride = resolvedSessionId)
+        val entity = if (carriedRedactedDwellMs > 0L) {
+            rawEntity.copy(
+                interactionState = rawEntity.interactionState.copy(
+                    viewDurationMs = carriedRedactedDwellMs
+                )
+            )
+        } else {
+            rawEntity
+        }
         val rowId = messageDao.insertMessage(entity)
 
         if (rowId != -1L && !rawDataLog.isNullOrBlank() && rawLogDao != null) {
-            rawLogDao.insertRawLog(
-                NotificationRawLogEntity(
-                    messageId = rowId,
-                    packageName = entity.packageName,
-                    postTime = entity.postTime,
-                    rawDataLog = rawDataLog
-                )
+            persistRawColdLogIfPresent(
+                messageId = rowId,
+                packageName = entity.packageName,
+                postTime = entity.postTime,
+                rawDataLog = rawDataLog
             )
-            if (rowId % RAW_LOG_PRUNE_INTERVAL == 0L) {
-                val expireBefore = System.currentTimeMillis() - RAW_LOG_RETENTION_MILLIS
-                rawLogDao.pruneOldRawLogs(
-                    expireBeforeMillis = expireBefore,
-                    keepCount = RAW_LOG_MAX_COUNT
-                )
-            }
         }
 
         if (rowId != -1L && entity.aiMetadata.aiProcessStatus == 0 && !suppressImmediateAiTrigger) {
@@ -438,6 +456,7 @@ class MessageRepository(
     fun getActiveInboxSnapshot(): Flow<ActiveInboxSnapshot> {
         return messageDao.getAllActiveMessages()
             .map { entities ->
+                val archivedContextMap = loadRecentArchivedContextForResurrectedSessions(entities)
                 val pendingEntities = entities.filter { it.aiMetadata.aiProcessStatus == 0 }
                 val evaluatedEntities = if (pendingEntities.isEmpty()) {
                     entities
@@ -447,7 +466,8 @@ class MessageRepository(
 
                 val evaluatedSessions = aggregateEntitiesToSessions(
                     entities = evaluatedEntities,
-                    isPendingGroup = false
+                    isPendingGroup = false,
+                    archivedContextBySessionId = archivedContextMap
                 )
                 val pendingSessions = if (pendingEntities.isEmpty()) {
                     emptyList()
@@ -463,7 +483,8 @@ class MessageRepository(
                 } else {
                     aggregateEntitiesToSessions(
                         entities = entities,
-                        isPendingGroup = false
+                        isPendingGroup = false,
+                        archivedContextBySessionId = archivedContextMap
                     )
                 }
 
@@ -481,10 +502,44 @@ class MessageRepository(
     fun getActiveSessions(): Flow<List<InboxSession>> {
         return messageDao.getAllActiveMessages()
             .map { entities ->
-                aggregateEntitiesToSessions(entities = entities, isPendingGroup = false)
+                val archivedContextMap = loadRecentArchivedContextForResurrectedSessions(entities)
+                aggregateEntitiesToSessions(
+                    entities = entities,
+                    isPendingGroup = false,
+                    archivedContextBySessionId = archivedContextMap
+                )
             }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
+    }
+
+    private suspend fun loadRecentArchivedContextForResurrectedSessions(
+        activeEntities: List<MessageEntity>
+    ): Map<String, List<MessageEntity>> {
+        if (activeEntities.isEmpty()) return emptyMap()
+        val candidateIds = activeEntities
+            .filter { row ->
+                val marker = row.senderInfo.senderId.orEmpty()
+                row.senderInfo.messageType == 1 ||
+                    row.senderInfo.messageType == 2 ||
+                    EmailParser.isEmailPackage(row.packageName) ||
+                    marker.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+                    marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+            }
+            .map { it.sessionId }
+            .distinct()
+        if (candidateIds.isEmpty()) return emptyMap()
+
+        val maxActiveTime = activeEntities.maxOf { it.postTime }
+        val minLookbackSince = (maxActiveTime - RESURRECTED_UI_CONTEXT_WINDOW_MILLIS).coerceAtLeast(0L)
+        val rows = candidateIds.chunked(200).flatMap { chunk ->
+            messageDao.getArchivedContextForSessionsSince(
+                sessionIds = chunk,
+                sinceMillis = minLookbackSince
+            )
+        }
+        if (rows.isEmpty()) return emptyMap()
+        return rows.groupBy { it.sessionId }
     }
 
     /**
@@ -513,7 +568,8 @@ class MessageRepository(
 
     private fun aggregateEntitiesToSessions(
         entities: List<MessageEntity>,
-        isPendingGroup: Boolean
+        isPendingGroup: Boolean,
+        archivedContextBySessionId: Map<String, List<MessageEntity>> = emptyMap()
     ): List<InboxSession> {
         val nowMillis = System.currentTimeMillis()
         return entities
@@ -662,6 +718,25 @@ class MessageRepository(
                     feedbackState == UserFeedbackState.CORRECTED ||
                     chronologicalEntities.any { it.aiMetadata.urgencyScore != null }
 
+                val markerForContext = latestEntity.senderInfo.senderId.orEmpty()
+                val isEmailThreadForContext = EmailParser.isEmailPackage(latestEntity.packageName) ||
+                    markerForContext.startsWith(EmailParser.MAIL_ROOT_MARKER_PREFIX) ||
+                    markerForContext.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX)
+                val canAttachArchivedContext = !isPendingGroup &&
+                    (isEmailThreadForContext || resolvedSessionMessageType == 1 || resolvedSessionMessageType == 2)
+                val oldestActivePostTime = chronologicalEntities.first().postTime
+                val minContextTime = (latestEntity.postTime - RESURRECTED_UI_CONTEXT_WINDOW_MILLIS).coerceAtLeast(0L)
+                val prependedContextModels = if (canAttachArchivedContext) {
+                    archivedContextBySessionId[sessionId]
+                        ?.filter { it.postTime in minContextTime until oldestActivePostTime }
+                        ?.sortedBy { it.postTime }
+                        ?.takeLast(RESURRECTED_UI_CONTEXT_MAX_MESSAGES)
+                        ?.map { mapToModel(it) }
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+
                 InboxSession(
                     sessionId = sessionId,
                     packageName = latestEntity.packageName,
@@ -697,7 +772,7 @@ class MessageRepository(
                     isUserPromoted = isUserPromoted,
                     feedbackState = feedbackState,
                     userTargetTier = userTargetTier,
-                    messages = chronologicalEntities.map { mapToModel(it) },
+                    messages = prependedContextModels + chronologicalEntities.map { mapToModel(it) },
                     canInlineReply = (resolvedSessionMessageType != 3) && !isInstantActive,
                     smartReplies = effectiveSmartReplies
                 )
@@ -883,7 +958,7 @@ class MessageRepository(
         val extractedCode = if (isInstantTier) {
             messageDao.getRecentArchivedSessionMessages(sessionId, limit = 5)
                 .firstNotNullOfOrNull { msg ->
-                    InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
+                    InstantNotificationDetector.extractNumericOtpFromTitleAndBody(msg.title, msg.content)
                 }
         } else {
             null
@@ -928,7 +1003,7 @@ class MessageRepository(
         val extractedCode = if (isInstantTier) {
             messageDao.getRecentSessionMessages(sessionId, limit = 5)
                 .firstNotNullOfOrNull { msg ->
-                    InstantNotificationDetector.extractNumericOtpCode("${msg.title} ${msg.content}")
+                    InstantNotificationDetector.extractNumericOtpFromTitleAndBody(msg.title, msg.content)
                 }
         } else {
             null
@@ -962,6 +1037,47 @@ class MessageRepository(
         messageDao.markThreadAsRead(packageName, senderName, messageType)
     }
 
+    /**
+     * 收件箱未启用期（如实验阶段 A）独立写入原始通知抓包冷表：
+     * 不触碰 `messages` 产品业务表（`messageId = null`），确保 15 天全周期冷表抓包无损保留且产品业务表 0 污染。
+     */
+    private suspend fun persistRawColdLogIfPresent(
+        messageId: Long?,
+        packageName: String,
+        postTime: Long,
+        rawDataLog: String?
+    ) {
+        if (rawDataLog.isNullOrBlank() || rawLogDao == null) return
+        val insertedRawId = rawLogDao.insertRawLog(
+            NotificationRawLogEntity(
+                messageId = messageId,
+                packageName = packageName,
+                postTime = postTime,
+                rawDataLog = rawDataLog
+            )
+        )
+        if (insertedRawId > 0L && insertedRawId % RAW_LOG_PRUNE_INTERVAL == 0L) {
+            val expireBefore = System.currentTimeMillis() - RAW_LOG_RETENTION_MILLIS
+            rawLogDao.pruneOldRawLogs(
+                expireBeforeMillis = expireBefore,
+                keepCount = RAW_LOG_MAX_COUNT
+            )
+        }
+    }
+
+    suspend fun insertStandaloneRawLog(
+        packageName: String,
+        postTime: Long,
+        rawDataLog: String?
+    ) {
+        persistRawColdLogIfPresent(
+            messageId = null,
+            packageName = packageName,
+            postTime = postTime,
+            rawDataLog = rawDataLog
+        )
+    }
+
     suspend fun clearAllMessages() {
         messageDao.clearAllMessages()
         rawLogDao?.clearAllRawLogs()
@@ -972,9 +1088,12 @@ class MessageRepository(
     // ==========================================
 
     companion object {
-        private const val RAW_LOG_PRUNE_INTERVAL = 50L
-        private const val RAW_LOG_MAX_COUNT = 1000
-        private const val RAW_LOG_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000L
+        private const val RAW_LOG_PRUNE_INTERVAL = 100L
+        private const val RAW_LOG_MAX_COUNT = 25_000
+        private const val RAW_LOG_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1000L
+        private const val MAIL_CHAIN_RESURRECTION_LOOKBACK_MILLIS = 30L * 24 * 60 * 60 * 1000L
+        private const val RESURRECTED_UI_CONTEXT_WINDOW_MILLIS = 24L * 60 * 60 * 1000L
+        private const val RESURRECTED_UI_CONTEXT_MAX_MESSAGES = 7
         private const val LOCAL_RESYNC_DEDUP_WINDOW_MILLIS = 14L * 24 * 60 * 60 * 1000L
         private const val DINGTALK_COLD_START_RESYNC_WINDOW_MILLIS = 24L * 60 * 60 * 1000L
         private const val DINGTALK_PLACEHOLDER_WINDOW_MILLIS = 3_000L
@@ -1117,13 +1236,18 @@ class MessageRepository(
             } else {
                 marker.removePrefix(EmailParser.MAIL_ROOT_MARKER_PREFIX)
             }
+            val chainSince = (model.postTime - MAIL_CHAIN_RESURRECTION_LOOKBACK_MILLIS).coerceAtLeast(0L)
             val exactMatch = messageDao.findLatestActiveMailChainSessionId(
                 packageName = model.packageName,
                 rootMarker = "${EmailParser.MAIL_ROOT_MARKER_PREFIX}$chainKey",
-                replyMarker = "${EmailParser.MAIL_REPLY_MARKER_PREFIX}$chainKey"
+                replyMarker = "${EmailParser.MAIL_REPLY_MARKER_PREFIX}$chainKey",
+                sinceMillis = chainSince
             )
             val resolvedExisting = exactMatch ?: run {
-                val candidates = messageDao.getActiveMailChainCandidates(model.packageName)
+                val candidates = messageDao.getActiveMailChainCandidates(
+                    packageName = model.packageName,
+                    sinceMillis = chainSince
+                )
                 EmailParser.resolveMatchingChainSessionId(
                     incomingChainKey = chainKey,
                     candidatesNewestFirst = candidates.map { it.sessionId to it.senderId }
@@ -1215,7 +1339,7 @@ class MessageRepository(
         if (!marker.startsWith(EmailParser.MAIL_REPLY_MARKER_PREFIX) || !model.content.contains('\n')) {
             return model
         }
-        val existingEntitiesDesc = messageDao.getRecentSessionMessages(resolvedSessionId, limit = 10)
+        val existingEntitiesDesc = messageDao.findLatestMessagesForSessionAnyState(resolvedSessionId, limit = 10)
         if (existingEntitiesDesc.isEmpty()) return model
 
         val existingContentsChronological = existingEntitiesDesc
@@ -1347,7 +1471,9 @@ class MessageRepository(
         return InsertedMessageReceipt(
             rowId = -1L,
             sessionId = resolvedSessionId,
-            isDuplicate = true
+            isDuplicate = true,
+            isInPlaceRefresh = true,
+            targetMessageId = existingMatch.id
         )
     }
 
@@ -1407,7 +1533,9 @@ class MessageRepository(
         return InsertedMessageReceipt(
             rowId = -1L,
             sessionId = resolvedSessionId,
-            isDuplicate = true
+            isDuplicate = true,
+            isInPlaceRefresh = true,
+            targetMessageId = existingMatch.id
         )
     }
 
@@ -1544,27 +1672,28 @@ class MessageRepository(
      */
     private suspend fun supersedeUnreadRedactedPlaceholderOnSameSystemKey(
         cleartextModel: InboxMessage
-    ) {
-        if (PrivacyRedactionDetector.isRedactedMessage(cleartextModel)) return
-        if (cleartextModel.systemKey.isBlank() || isSimulatedSystemKey(cleartextModel.systemKey)) return
+    ): Long {
+        if (PrivacyRedactionDetector.isRedactedMessage(cleartextModel)) return 0L
+        if (cleartextModel.systemKey.isBlank() || isSimulatedSystemKey(cleartextModel.systemKey)) return 0L
 
         val recentOnSameSlot = messageDao.findRecentMessagesBySystemKey(
             packageName = cleartextModel.packageName,
             systemKey = cleartextModel.systemKey,
             limit = 6
         )
-        val placeholderIds = recentOnSameSlot
-            .filter { row ->
-                !row.interactionState.isArchived &&
-                    !row.interactionState.isRead &&
-                    PrivacyRedactionDetector.isRedactedEntity(row) &&
-                    kotlin.math.abs(cleartextModel.postTime - row.postTime) <= PRIVACY_CLEARTEXT_SUPERSEDE_WINDOW_MILLIS
-            }
-            .map { it.id }
+        val placeholderRows = recentOnSameSlot.filter { row ->
+            !row.interactionState.isArchived &&
+                !row.interactionState.isRead &&
+                PrivacyRedactionDetector.isRedactedEntity(row) &&
+                kotlin.math.abs(cleartextModel.postTime - row.postTime) <= PRIVACY_CLEARTEXT_SUPERSEDE_WINDOW_MILLIS
+        }
+        val carriedDwellMs = placeholderRows.sumOf { it.interactionState.viewDurationMs.coerceAtLeast(0L) }
+        val placeholderIds = placeholderRows.map { it.id }
 
         if (placeholderIds.isNotEmpty()) {
             messageDao.deleteMessagesByIds(placeholderIds)
         }
+        return carriedDwellMs
     }
 
     private fun mapToEntity(

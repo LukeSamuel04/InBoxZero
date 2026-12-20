@@ -21,23 +21,29 @@ import com.example.inboxzero.core.notificationlistening.parser.implementations.E
 import com.example.inboxzero.core.notificationlistening.parser.implementations.QqParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.SmsParser
 import com.example.inboxzero.core.notificationlistening.parser.implementations.WeChatParser
+import com.example.inboxzero.core.notificationlistening.scheduler.NotificationProcessScheduler
 import com.example.inboxzero.core.notificationlistening.service.NotificationIntentCache
 import com.example.inboxzero.data.local.messages.AiMetadata
+import com.example.inboxzero.data.local.messages.ArchiveMethodCode
 import com.example.inboxzero.data.local.messages.InteractionState
 import com.example.inboxzero.data.local.messages.MessageEntity
 import com.example.inboxzero.data.local.messages.SenderInfo
 import com.example.inboxzero.data.local.messages.UserFeedbackRecord
 import com.example.inboxzero.data.local.rawlogs.NotificationRawLogEntity
+import com.example.inboxzero.data.local.switches.CapabilitySwitchLogEntity
 import com.example.inboxzero.data.model.AppCategory
 import com.example.inboxzero.data.model.InboxMessage
 import com.example.inboxzero.data.model.RuleActionType
 import com.example.inboxzero.data.model.RuleTargetType
 import com.example.inboxzero.data.repository.MessageRepository
+import com.example.inboxzero.experiment.ExperimentDatabase
+import com.example.inboxzero.experiment.ExperimentTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -207,13 +213,31 @@ class DebugSeedReceiver : BroadcastReceiver() {
                                 overwrite = true
                             )
                         }
-                        val summary = "OK|file=${internalArchive.zipFile.name}|msgs=${internalArchive.totalMessages}|raws=${internalArchive.totalRawLogs}|rules=${internalArchive.totalInterceptRules}"
+                        val summary = "OK|file=${internalArchive.zipFile.name}|msgs=${internalArchive.totalMessages}|raws=${internalArchive.totalRawLogs}|rules=${internalArchive.totalInterceptRules}|events=${internalArchive.totalExperimentEvents}"
                         pendingResult.resultData = summary
                         Log.i(TAG, "📦 全量测试诊断包已生成: $summary")
                     } catch (e: Exception) {
                         val errMsg = "ERROR|${e.javaClass.simpleName}: ${e.message}"
                         pendingResult.resultData = errMsg
                         Log.e(TAG, "生成全量测试诊断包失败: ${e.message}", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_E2E_HARNESS -> {
+                val cmd = intent.getStringExtra("cmd")?.trim().orEmpty()
+                val pendingResult = goAsync()
+                DebugReplayCoordinator.scope.launch {
+                    try {
+                        val out = handleE2eHarnessCommand(app = app, intent = intent, cmd = cmd)
+                        pendingResult.resultData = out
+                        Log.i(TAG, "🧪 E2E Harness [$cmd] -> $out")
+                    } catch (e: Exception) {
+                        val err = "ERROR|${e.javaClass.simpleName}: ${e.message}"
+                        pendingResult.resultData = err
+                        Log.e(TAG, "E2E Harness [$cmd] 失败: ${e.message}", e)
                     } finally {
                         pendingResult.finish()
                     }
@@ -227,6 +251,7 @@ class DebugSeedReceiver : BroadcastReceiver() {
         const val ACTION_INJECT_SEED = "com.example.inboxzero.debug.ACTION_INJECT_SEED"
         const val ACTION_DUMP_RAW_LOGS = "com.example.inboxzero.debug.ACTION_DUMP_RAW_LOGS"
         const val ACTION_EXPORT_DIAGNOSTIC_ZIP = "com.example.inboxzero.debug.ACTION_EXPORT_DIAGNOSTIC_ZIP"
+        const val ACTION_E2E_HARNESS = "com.example.inboxzero.debug.ACTION_E2E_HARNESS"
 
         const val EXTRA_FILE_NAME = "file_name"
         const val EXTRA_RESET_PREFS = "reset_prefs"
@@ -252,6 +277,271 @@ class DebugSeedReceiver : BroadcastReceiver() {
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
             }
+        }
+
+        private suspend fun handleE2eHarnessCommand(
+            app: InboxZeroApplication,
+            intent: Intent,
+            cmd: String
+        ): String {
+            val prefs = app.userPreferenceSettings
+            val expDao = ExperimentDatabase.getDatabase(app).experimentEventDao()
+
+            return when (cmd) {
+                "INIT_CLEAN_STAGE_A" -> {
+                    val stageAStartMs = intent.getLongExtra(
+                        "stage_start_ms",
+                        System.currentTimeMillis() - 2L * 3_600_000L
+                    )
+                    DebugReplayCoordinator.cancelActiveReplay()
+                    app.aiAnalysisCoordinator.cancelAllPendingTimers()
+                    NotificationIntentCache.clearAll()
+                    app.repository.clearAllMessages()
+                    app.ruleRepository.clearAllRules()
+                    app.database.capabilitySwitchLogDao().clearAllSwitchLogs()
+                    expDao.clearAllExperimentEvents()
+
+                    if (prefs.getActiveCloudProfile() != null) {
+                        prefs.setSelectedEndpointChannel(AiEndpointChannel.CLOUD_API)
+                    }
+                    prefs.setAutoFoldNoise(true)
+                    prefs.setThresholdIndex(1)
+                    prefs.resetCapabilityTimelineToSingleStage(
+                        switchedAtMs = stageAStartMs,
+                        usageTracking = true,
+                        messageListening = false,
+                        aiEnabled = false,
+                        trigger = "INITIAL_STATE"
+                    )
+                    app.database.capabilitySwitchLogDao().insertSwitchLog(
+                        CapabilitySwitchLogEntity(
+                            switchedAt = stageAStartMs,
+                            usageTrackingEnabled = true,
+                            messageListeningEnabled = false,
+                            aiEngineEnabled = false,
+                            triggerSource = "INITIAL_STATE"
+                        )
+                    )
+                    ExperimentTelemetry.recordStageSwitch(
+                        switchedAtMs = stageAStartMs,
+                        usageTracking = true,
+                        inboxEnabled = false,
+                        aiEnabled = false,
+                        trigger = "INITIAL_STATE"
+                    )
+                    ExperimentTelemetry.triggerPiggybackUsageSync("e2e_init_stage_a", force = true)
+                    delay(500L)
+                    "OK|stage=STAGE_A|startMs=$stageAStartMs|channel=${prefs.selectedEndpointChannel.value.name}"
+                }
+
+                "SWITCH_STAGE" -> {
+                    val target = intent.getStringExtra("stage")?.trim()?.uppercase(Locale.ROOT).orEmpty()
+                    val customSwitchedAt = intent.getLongExtra("switched_at_ms", 0L)
+                        .takeIf { it > 0L } ?: System.currentTimeMillis()
+                    val (u, m, a) = when (target) {
+                        "STAGE_A", "A" -> Triple(true, false, false)
+                        "STAGE_B", "B" -> Triple(true, true, false)
+                        "STAGE_C", "C" -> Triple(true, true, true)
+                        else -> throw IllegalArgumentException("Unknown stage: $target")
+                    }
+                    prefs.applyCapabilitySwitches(
+                        usageTracking = u,
+                        messageListening = m,
+                        aiEnabled = a,
+                        trigger = "STAGE_PRESET_$target",
+                        nowMillis = customSwitchedAt
+                    )
+                    delay(450L)
+                    "OK|switchedTo=$target|switchedAt=$customSwitchedAt|unarchived=${app.repository.countActiveUnarchivedSessions()}"
+                }
+
+                "SHADE_REMOVE" -> {
+                    val pkg = intent.getStringExtra("pkg")?.trim().orEmpty()
+                    val sysKey = intent.getStringExtra("sys_key")?.trim().orEmpty()
+                    val reason = intent.getIntExtra("reason", 1)
+                    val postMs = intent.getLongExtra("post_ms", 0L).takeIf { it > 0L }
+                    ExperimentTelemetry.recordNotificationRemoved(
+                        packageName = pkg,
+                        systemKey = sysKey,
+                        rawOsReason = reason,
+                        notifPostTimeMs = postMs
+                    )
+                    if (prefs.isMessageListeningEnabled.value) {
+                        NotificationProcessScheduler.onSystemNotificationRemoved(
+                            packageName = pkg,
+                            systemKey = sysKey
+                        )
+                    }
+                    delay(200L)
+                    "OK|removed=$sysKey|reason=$reason"
+                }
+
+                "ARCHIVE_SESSION" -> {
+                    val sid = intent.getStringExtra("session_id")?.trim().orEmpty()
+                    val method = intent.getIntExtra("method", ArchiveMethodCode.MANUAL_SWIPE)
+                    val pkg = sid.substringBefore('|', "")
+                    app.repository.archiveSession(sessionId = sid, archiveMethod = method)
+                    ExperimentTelemetry.recordCardAction(
+                        visitId = "V_E2E_TRIAGE",
+                        action = if (method == ArchiveMethodCode.VAULT_BATCH_CLEAR) "VAULT_CLEAR_ALL" else "SWIPE_ARCHIVE",
+                        sessionId = sid,
+                        packageName = pkg.ifEmpty { null }
+                    )
+                    delay(200L)
+                    "OK|archived=$sid|activeLeft=${app.repository.countActiveUnarchivedSessions()}"
+                }
+
+                "EXPORT_STUDY_ZIP" -> {
+                    prefs.setShowAllChannelsDebug(false)
+                    val diagRejected = try {
+                        ExperimentDataExporter.exportDiagnosticZip(
+                            context = app,
+                            allowBypassDeveloperGateForDebugReceiver = false
+                        )
+                        false
+                    } catch (_: SecurityException) {
+                        true
+                    }
+                    val studyArchive = ExperimentDataExporter.exportStudyAnonymizedZip(context = app)
+                    app.externalCacheDir?.let { extRoot ->
+                        val extExportsDir = File(extRoot, "exports").apply { mkdirs() }
+                        studyArchive.zipFile.copyTo(
+                            File(extExportsDir, studyArchive.zipFile.name),
+                            overwrite = true
+                        )
+                    }
+                    "OK|studyFile=${studyArchive.zipFile.name}|diagBlockedWhenDevOff=$diagRejected|msgs=${studyArchive.totalMessages}|events=${studyArchive.totalExperimentEvents}"
+                }
+
+                "DUMP_STATE" -> {
+                    val tag = intent.getStringExtra("tag")?.trim().ifNullOrBlank { "latest" }
+                    delay(250L)
+                    val activeSnap = app.repository.getActiveInboxSnapshot().first()
+                    val archivedList = app.repository.getArchivedSessions().first()
+                    val archivedCount = app.repository.getArchivedSessionCount().first()
+                    val allDbMsgs = app.database.messageDao().getAllMessagesSnapshot()
+                    val rawCount = app.database.rawLogDao().getTotalRawLogCount()
+                    val switchLogs = app.database.capabilitySwitchLogDao().getAllSwitchLogsAsc()
+                    val expTotal = expDao.getTotalEventCount()
+                    val expByType = expDao.getEventCountsByType()
+
+                    val dumpJson = JSONObject().apply {
+                        put("tag", tag)
+                        put("currentStage", ExperimentTelemetry.currentStageLabel())
+                        put("flagsMask", ExperimentTelemetry.computeFlagsMask())
+                        put("totalMessagesInDb", allDbMsgs.size)
+                        put("totalRawColdLogs", rawCount)
+                        put("archivedSessionCountFlow", archivedCount)
+                        put("pendingMessageCount", activeSnap.pendingMessageCount)
+                        put("totalExperimentEvents", expTotal)
+                        put(
+                            "experimentEventsByType",
+                            JSONObject().apply {
+                                expByType.forEach { put(it.eventType, it.cnt) }
+                            }
+                        )
+                        put(
+                            "switchTimeline",
+                            JSONArray().apply {
+                                switchLogs.forEach { seg ->
+                                    put(
+                                        JSONObject().apply {
+                                            put("segmentId", seg.segmentId)
+                                            put("switchedAt", seg.switchedAt)
+                                            put("usage", seg.usageTrackingEnabled)
+                                            put("inbox", seg.messageListeningEnabled)
+                                            put("ai", seg.aiEngineEnabled)
+                                            put("trigger", seg.triggerSource)
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                        put(
+                            "activeChronoSessions",
+                            JSONArray().apply {
+                                activeSnap.allChronologicalSessions
+                                    .sortedByDescending { it.latestPostTime }
+                                    .forEach { s ->
+                                        put(
+                                            JSONObject().apply {
+                                                put("sessionId", s.sessionId)
+                                                put("packageName", s.packageName)
+                                                put("latestPostTime", s.latestPostTime)
+                                                put("messageBubbleCount", s.messages.size)
+                                                put("unreadCount", s.unreadCount)
+                                                put("hasEvaluatedScore", s.hasEvaluatedScore)
+                                                put("urgencyScore", s.urgencyScore)
+                                                put("aiScore", s.aiScore ?: JSONObject.NULL)
+                                                put("aiSummary", s.aiSummary ?: JSONObject.NULL)
+                                                put("extractedCode", s.extractedCode ?: JSONObject.NULL)
+                                                put("isInstantActive", s.isInstantActive)
+                                                put(
+                                                    "bubbleContents",
+                                                    JSONArray(s.messages.map { it.content })
+                                                )
+                                            }
+                                        )
+                                    }
+                            }
+                        )
+                        put(
+                            "archivedSessions",
+                            JSONArray().apply {
+                                archivedList.forEach { s ->
+                                    put(
+                                        JSONObject().apply {
+                                            put("sessionId", s.sessionId)
+                                            put("messageBubbleCount", s.messages.size)
+                                            put("hasEvaluatedScore", s.hasEvaluatedScore)
+                                            put("aiScore", s.aiScore ?: JSONObject.NULL)
+                                            put("aiSummary", s.aiSummary ?: JSONObject.NULL)
+                                            put("latestArchivedAt", s.latestArchivedAt ?: JSONObject.NULL)
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                        put(
+                            "dbRows",
+                            JSONArray().apply {
+                                allDbMsgs.forEach { row ->
+                                    put(
+                                        JSONObject().apply {
+                                            put("id", row.id)
+                                            put("sessionId", row.sessionId)
+                                            put("postTime", row.postTime)
+                                            put("content", row.content)
+                                            put("aiStatus", row.aiMetadata.aiProcessStatus)
+                                            put("urgencyScore", row.aiMetadata.urgencyScore ?: JSONObject.NULL)
+                                            put("aiScore", row.aiMetadata.aiScore ?: JSONObject.NULL)
+                                            put("aiSummary", row.aiMetadata.aiSummary ?: JSONObject.NULL)
+                                            put("isBaselineSnapshot", row.interactionState.isBaselineSnapshot)
+                                            put("isArchived", row.interactionState.isArchived)
+                                            put("archivedAt", row.interactionState.archivedAt ?: JSONObject.NULL)
+                                            put("archiveMethod", row.interactionState.archiveMethod)
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+
+                    app.externalCacheDir?.let { extRoot ->
+                        File(extRoot, "e2e_state_${tag}.json").writeText(
+                            dumpJson.toString(2),
+                            StandardCharsets.UTF_8
+                        )
+                    }
+                    "OK|tag=$tag|stage=${ExperimentTelemetry.currentStageLabel()}|dbMsgs=${allDbMsgs.size}|activeSessions=${activeSnap.allChronologicalSessions.size}|archivedSessions=$archivedCount|rawLogs=$rawCount|expEvents=$expTotal"
+                }
+
+                else -> "ERROR|Unknown cmd: $cmd"
+            }
+        }
+
+        private fun String?.ifNullOrBlank(fallback: () -> String): String {
+            return if (this.isNullOrBlank()) fallback() else this
         }
     }
 }
@@ -363,9 +653,16 @@ private object DebugReplayCoordinator {
                         val sbnTicker = if (rawSbnObj.isNull("tickerText")) null else rawSbnObj.optString("tickerText", "").ifEmpty { null }
                         val sbnConvTitle = if (rawSbnObj.isNull("conversationTitle")) null else rawSbnObj.optString("conversationTitle", "").ifEmpty { null }
                         val sbnIsGroup = rawSbnObj.optBoolean("isSystemGroup", false)
-                        val sbnRawLog = rawSbnObj.optString("rawDataLog", "")
+                        val sbnIsLocalResync = rawSbnObj.optBoolean("isLocalResync", false)
+                        val sbnUseLivePipeline = rawSbnObj.optBoolean("useLivePipeline", false)
+                        val sbnReceivedWallMs = rawSbnObj.optLong("receivedWallMs", System.currentTimeMillis())
+                        val sbnScreenOn = rawSbnObj.optBoolean("isScreenOn", true)
+                        val sbnImportance = rawSbnObj.optInt("importance", 4)
+                        val sbnRawLog = rawSbnObj.optString("rawDataLog", "").ifBlank {
+                            "=== [SBN 深度抓包快照 | $rawPkg] ===\npostTime: $rawPostTime\nsbn.key: $rawSysKey\nandroid.title = $sbnTitle\nandroid.text = ${sbnPrimaryText.ifEmpty { sbnBigText }}"
+                        }
 
-                        val parsedMsg = when {
+                        val baseParsedMsg = when {
                             DingTalkParser.isDingTalkPackage(rawPkg) -> {
                                 val effectiveBody = if (sbnBigText.trim().length > sbnPrimaryText.trim().length) sbnBigText else sbnPrimaryText
                                 dingTalkParser.parseFields(
@@ -423,7 +720,7 @@ private object DebugReplayCoordinator {
                                     subText = sbnSubText,
                                     summaryText = sbnSummaryText,
                                     tickerText = sbnTicker,
-                                    hasLocalResyncExtra = false
+                                    hasLocalResyncExtra = sbnIsLocalResync
                                 )
                             }
                             SmsParser.isSmsPackage(rawPkg) -> {
@@ -466,7 +763,25 @@ private object DebugReplayCoordinator {
                             }
                         }
 
-                        if (parsedMsg.content.isNotBlank()) {
+                        val parsedMsg = if (sbnIsLocalResync && !baseParsedMsg.isLocalResync) {
+                            baseParsedMsg.copy(isLocalResync = true)
+                        } else {
+                            baseParsedMsg
+                        }
+
+                        if (sbnUseLivePipeline) {
+                            NotificationProcessScheduler.dispatchParsedNotification(
+                                systemKey = rawSysKey,
+                                cleanMessage = parsedMsg,
+                                rawDataLog = sbnRawLog,
+                                isScreenOnAtArrival = sbnScreenOn,
+                                osChannelImportance = sbnImportance,
+                                deliverToProductInbox = app.userPreferenceSettings.isMessageListeningEnabled.value,
+                                captureExperimentTelemetry = ExperimentTelemetry.isTelemetryEnabled,
+                                captureRawColdLog = ExperimentTelemetry.shouldCaptureRawColdLog,
+                                receivedWallMs = sbnReceivedWallMs
+                            )
+                        } else if (parsedMsg.content.isNotBlank()) {
                             app.repository.insertMessage(
                                 inboxMessage = parsedMsg,
                                 rawDataLog = sbnRawLog,
@@ -760,7 +1075,7 @@ private object DebugSnifferExporter {
         val messageMap: Map<Long, MessageEntity> = if (filteredLogs.isEmpty()) {
             emptyMap()
         } else {
-            filteredLogs.map { it.messageId }
+            filteredLogs.mapNotNull { it.messageId }
                 .chunked(200)
                 .flatMap { batchIds -> app.database.messageDao().getMessagesByIds(batchIds) }
                 .associateBy { it.id }
@@ -798,7 +1113,7 @@ private object DebugSnifferExporter {
                 appendLine("## 🔍 逐条通知解析对照与底层原始报文")
                 appendLine()
                 filteredLogs.forEachIndexed { idx, raw ->
-                    val msg = messageMap[raw.messageId]
+                    val msg = raw.messageId?.let { messageMap[it] }
                     val appLabel = resolveLabel(app, raw.packageName)
                     val postTimeStr = timeFmt.format(Date(raw.postTime))
                     appendLine("### [${idx + 1}/${filteredLogs.size}] $appLabel (`${raw.packageName}`) — `$postTimeStr`")
@@ -834,9 +1149,10 @@ private object DebugSnifferExporter {
             put("packageFilter", packageFilter)
             val itemsArr = JSONArray()
             for (raw in filteredLogs) {
-                val msg = messageMap[raw.messageId]
+                val msg = raw.messageId?.let { messageMap[it] }
                 val obj = JSONObject().apply {
-                    put("messageId", raw.messageId)
+                    put("rawLogId", raw.rawLogId)
+                    put("messageId", raw.messageId ?: JSONObject.NULL)
                     put("packageName", raw.packageName)
                     put("appName", resolveLabel(app, raw.packageName))
                     put("postTime", raw.postTime)

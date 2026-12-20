@@ -24,6 +24,9 @@ interface CapabilitySwitchLogDao {
     @Query("SELECT COUNT(*) FROM capability_switch_logs")
     suspend fun getSwitchLogCount(): Int
 
+    @Query("DELETE FROM capability_switch_logs")
+    suspend fun clearAllSwitchLogs()
+
     /**
      * 幂等追加一条能力开关切换记录：若与数据库最新一条的三项有效布尔组合完全一致，则不重复插入冗余区间。
      */

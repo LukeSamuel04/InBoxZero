@@ -9,9 +9,9 @@ import androidx.room.Query
 interface RawLogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRawLog(log: NotificationRawLogEntity)
+    suspend fun insertRawLog(log: NotificationRawLogEntity): Long
 
-    @Query("SELECT * FROM notification_raw_logs WHERE messageId = :messageId LIMIT 1")
+    @Query("SELECT * FROM notification_raw_logs WHERE messageId = :messageId ORDER BY rawLogId DESC LIMIT 1")
     suspend fun getRawLogByMessageId(messageId: Long): NotificationRawLogEntity?
 
     @Query("SELECT * FROM notification_raw_logs WHERE packageName = :packageName ORDER BY postTime DESC LIMIT :limit")
@@ -21,29 +21,29 @@ interface RawLogDao {
     suspend fun getRecentRawLogs(limit: Int = 100): List<NotificationRawLogEntity>
 
     /**
-     * 按主键游标小批量分页扫描全表原始通知抓包，彻底规避单批多行大文本突破 Android 2MB CursorWindow 限制
+     * 按独立自增主键 [rawLogId] 游标小批量分页扫描全表原始通知抓包（同时覆盖阶段 A `messageId IS NULL` 与阶段 B/C 记录）
      */
-    @Query("SELECT * FROM notification_raw_logs WHERE messageId > :afterMessageId ORDER BY messageId ASC LIMIT :limit")
-    suspend fun getRawLogsPageByIdAsc(afterMessageId: Long, limit: Int = 80): List<NotificationRawLogEntity>
+    @Query("SELECT * FROM notification_raw_logs WHERE rawLogId > :afterRawLogId ORDER BY rawLogId ASC LIMIT :limit")
+    suspend fun getRawLogsPageByIdAsc(afterRawLogId: Long, limit: Int = 80): List<NotificationRawLogEntity>
 
     @Query("SELECT COUNT(*) FROM notification_raw_logs")
     suspend fun getTotalRawLogCount(): Int
 
     /**
-     * 冷库滚动淘汰策略：仅保留最近 [keepCount] 条且晚于 [expireBeforeMillis] 的抓包快照，防止长期运行占满磁盘
+     * 冷库 30 天全量滚动保留策略：默认保留最近 30 天且不超过 25,000 条抓包快照，确保 15 天实验全程 0 丢失
      */
     @Query(
         """
         DELETE FROM notification_raw_logs 
         WHERE postTime < :expireBeforeMillis 
-           OR messageId NOT IN (
-               SELECT messageId FROM notification_raw_logs ORDER BY postTime DESC LIMIT :keepCount
+           OR rawLogId NOT IN (
+               SELECT rawLogId FROM notification_raw_logs ORDER BY postTime DESC, rawLogId DESC LIMIT :keepCount
            )
         """
     )
     suspend fun pruneOldRawLogs(
         expireBeforeMillis: Long,
-        keepCount: Int = 1000
+        keepCount: Int = 25_000
     )
 
     @Query("DELETE FROM notification_raw_logs")
